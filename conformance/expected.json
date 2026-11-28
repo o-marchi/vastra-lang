@@ -785,6 +785,12 @@
     "stderr": "",
     "stdout": "apply-n : (->? (->? a a) number a a)\nbirthday : (-> {:name a, :age number | r} {:name a, :age number})\n{:name \"Ana\", :age 33} : {:name String, :age Int}\n"
   },
+  "arguments-run-in-the-order-written": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "5 5\n[1 6 2 8]\n{:first 10, :then 18}\n(Pair 1 19)\n"
+  },
   "arity-of-builtin": {
     "exit": 1,
     "mode": "file",

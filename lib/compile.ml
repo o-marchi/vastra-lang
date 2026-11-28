@@ -175,9 +175,26 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
     | _ -> None
   in
   let fresh = ref 0 in
+  (* Whether [e] may change a name or send: a set!, a send!, a call of a ! function. *)
+  let rec acts (e : expr) =
+    match e.kind with
+    | Fn _ -> false
+    | Change _ | Send _ -> true
+    | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
+    | _ -> List.exists acts (Ast.children e)
+  in
   let rec expr locals (e : expr) =
     let go = expr locals in
-    let list items = String.concat "; " (List.map go items) in
+    (* OCaml computes a call's arguments, and a list's items, right to left, and
+       Vastra in the order written: when one of them acts, each is named
+       first, in order. *)
+    let ordered items k =
+      if List.length items > 1 && List.exists acts items then (
+        let names = List.map (fun _ -> incr fresh; p "a%d" !fresh) items in
+        let lets = List.map2 (fun n x -> p "let %s = %s in " n (go x)) names items in
+        p "(%s%s)" (String.concat "" lets) (k names))
+      else k (List.map go items)
+    in
     let steps path =
       String.concat "; "
         (List.map
@@ -201,10 +218,12 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
             match copy e n with
             | Some i -> p "g%d_%s" i (mangle n)
             | None -> at e (global n)))
-    | Vector items -> p "(Value.Vector [| %s |])" (list items)
+    | Vector items ->
+        ordered items (fun xs -> p "(Value.Vector [| %s |])" (String.concat "; " xs))
     | Record fields ->
-        p "(Value.Record [ %s ])"
-          (String.concat "; " (List.map (fun (k, v) -> p "(%S, %s)" k (go v)) fields))
+        let field (k, _) v = p "(%S, %s)" k v in
+        ordered (List.map snd fields) (fun vs ->
+            p "(Value.Record [ %s ])" (String.concat "; " (List.map2 field fields vs)))
     | Get { key; record } -> p "(Rt.get %S %s)" key (go record)
     | Read { target; path } -> p "(Value.get %s [ %s ])" (go target) (steps path)
     | Set { target; path; value } ->
@@ -271,15 +290,19 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
           (String.concat " " (List.map clause clauses))
     | Call { func = { kind = Var n; _ }; args }
       when Analyze.is_upper n && not (List.mem n locals) ->
-        p "(Value.Ctor (%S, [ %s ]))" n (list args)
+        ordered args (fun xs -> p "(Value.Ctor (%S, [ %s ]))" n (String.concat "; " xs))
     | Call { func = { kind = Var n; _ } as func; args }
       when (not (List.mem n locals))
            && Hashtbl.find_opt how n = Some (Direct (List.length args)) -> (
-        let args = if args = [] then [ "()" ] else List.map go args in
-        match copy func n with
-        | Some i -> p "(f%d_%s %s)" i (mangle n) (String.concat " " args)
-        | None -> p "(%s %s)" (direct n) (String.concat " " (types func @ args)))
-    | Call { func; args } -> p "(Rt.apply %s [ %s ])" (go func) (list args)
+        ordered args (fun args ->
+            let args = if args = [] then [ "()" ] else args in
+            match copy func n with
+            | Some i -> p "(f%d_%s %s)" i (mangle n) (String.concat " " args)
+            | None -> p "(%s %s)" (direct n) (String.concat " " (types func @ args))))
+    | Call { func; args } ->
+        ordered (func :: args) (function
+          | f :: xs -> p "(Rt.apply %s [ %s ])" f (String.concat "; " xs)
+          | [] -> assert false)
     | Quote n ->
         p "(Value.Form (Marshal.from_string %S 0 : Reader.node))" (Marshal.to_string n [])
     | Quasi _ -> raise (Unsupported ("quasiquote in a compiled program", e.span))

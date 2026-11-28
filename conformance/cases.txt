@@ -3908,3 +3908,16 @@ twice.vas
 (let jump-twice! (twice jump!))
 @(console/print (str (jump-twice! 1)))
 @(console/print (str score))
+;;; run: arguments-run-in-the-order-written
+order.vas
+;;;; file: order.vas
+; Each value is computed in the order written: a call that changes score comes
+; before the reads written after it.
+(ns order (:require [vastra.console :as console]))
+(type Pair (Pair Int Int))
+(let score 0)
+(fn jump! [x] (set! score (+ score x)) x)
+@(console/print (str (jump! 5) " " score))
+@(console/print (str [(jump! 1) score (jump! 2) score]))
+@(console/print (str {:first (jump! 10) :then score}))
+@(console/print (str (Pair (jump! 1) score)))
