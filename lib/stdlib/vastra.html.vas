@@ -1,4 +1,4 @@
-(ns vastra.html "HTML values for vastra.browser, and the html macro to write them.")
+(ns vastra.html "HTML values for a page's views, and the html macro to write them.")
 
 (type (Attribute msg)
   (Attribute String String)

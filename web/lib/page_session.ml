@@ -1,6 +1,5 @@
 (* Vastra's checker and interpreter in a page: vastra.js runs the page's
-   <script type="text/vastra"> programs with them, and browser/submit is a
-   page's REPL into itself. *)
+   <script type="text/vastra"> programs with them. *)
 
 open Js_of_ocaml
 open Vastra
@@ -50,12 +49,6 @@ type script = {
 
 let scripts : script list ref = ref []
 
-(* What a recording starts from: the names the page's file changes. *)
-let () =
-  cells :=
-    fun () ->
-      match List.rev !scripts with script :: _ -> Session.cells script.session | [] -> []
-
 (* The page's programs run once the ES modules they import are loaded. *)
 let run_scripts () =
   let found = document##querySelectorAll (Js.string "script[type=\"text/vastra\"]") in
@@ -91,41 +84,10 @@ let eval source =
   | Error d -> Diagnostic.render d source "repl"
   | exception e -> "internal error: " ^ Printexc.to_string e
 
-(* browser/submit: a page's REPL into itself. The source goes to the
-   page's session as from vastra serve's terminal, on a later turn, so
-   the program asking has finished its own turn first. *)
-let submit = function
-  | [ Str source ] ->
-      Task
-        (fun k ->
-          let later () =
-            let s =
-              match List.rev !scripts with
-              | script :: _ -> script.session
-              | [] -> Lazy.force repl
-            in
-            let reply c args = ctor ("vastra.browser/" ^ c) (List.map (fun t -> Str t) args) in
-            let shown = function
-              | Session.Outcome (Defined { name; ty }) -> reply "Value" [ name; ty ]
-              | Outcome (Evaluated { value; ty }) -> reply "Value" [ value; ty ]
-              | Outcome (Failed (e, _)) -> reply "Problem" [ "task failed: " ^ e ]
-              | Problem p -> reply "Problem" [ p.text ]
-              | Outcome (Declared t) | Note t | Output t -> reply "Note" [ t ]
-            in
-            let parts = Session.respond s "eval 60" source in
-            render_all ();
-            k (Ok (Vector (Array.of_list (List.map shown parts))))
-          in
-          ignore (Dom_html.setTimeout later 0.))
-  | _ -> raise (Internal "browser/submit")
-
-(* The interpreter reaches the page's ES modules, and browser/submit is provided. *)
+(* The interpreter reaches the page's ES modules. *)
 let install () =
-  (Session.imported :=
-     fun spec -> Option.map (fun v -> Opaque (Js v)) (Hashtbl.find_opt modules spec));
-  Builtins.extra :=
-    ("vastra.browser/submit", Builtin { builtin_name = "submit"; run = submit })
-    :: !Builtins.extra
+  Session.imported :=
+    fun spec -> Option.map (fun v -> Opaque (Js v)) (Hashtbl.find_opt modules spec)
 
 (* The page runtime: runs the page's scripts, and offers vastra.eval for a REPL. *)
 let run_page () =

@@ -509,11 +509,3 @@ reaches it, is what to report.
 Ctrl+C stops what the prompt is running, and nothing from that submission
 is kept: it is put back as a failed submission is, so the session is
 as it was before it.
-
-## recording
-A recording keeps each name the program changes by its own name, so
-two names that print alike, from two modules, can't both be in it. Renaming
-one keeps both.
-
-  ;; a.vas and b.vas both (let score 0), and both change it
-  ;; rename one: (let points 0)

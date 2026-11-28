@@ -3739,9 +3739,6 @@ par/reduce
 ;;; file: es-modules-need-javascript
 (ns app (:import [dayjs "dayjs"]))
 
-;;; file: browser-modules-need-the-browser
-(ns app (:require [vastra.browser :as browser]))
-
 ;;; file: storage-needs-the-browser
 (ns app (:require [vastra.storage :as storage]))
 

@@ -1465,17 +1465,6 @@ let source st name =
       else def.text
   | _ -> def.text
 
-(* The names the file's code changes, by their own names, and their cells: what
-   a recording starts from. *)
-let cells s =
-  let st = s.state in
-  Env.fold
-    (fun n _ acc ->
-      match Env.find_opt (key st n) st.values with
-      | Some cell -> (List.hd (List.rev (String.split_on_char '/' n)), cell) :: acc
-      | None -> acc)
-    st.env.changing []
-
 (* The user's definitions as source, types first, each after what it uses. *)
 let export s =
   let user = List.filter (fun n -> (Env.find n s.state.defs).user) s.state.order in

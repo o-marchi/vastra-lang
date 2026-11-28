@@ -5,8 +5,7 @@
 ;; vastra.send, and through window.pick, which sends Picked.
 
 (ns page
-  (:require [vastra.js :as js] [vastra.html :as html :refer [html]]
-            [vastra.browser :as browser])
+  (:require [vastra.js :as js] [vastra.html :as html :refer [html]])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]))
 
 (let greeting "")

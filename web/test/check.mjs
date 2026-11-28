@@ -2,8 +2,7 @@
 // fixtures/: a counter, a fetch-and-decode page, answers decoded by the type
 // written on their let (in a page and in Node), requests that wait together,
 // stopping a request, a timer, html, pointer events, a page's state changed
-// from the prompt and recorded, a page's REPL into itself, the REPL and
-// `vastra serve`.
+// from the prompt, the REPL and `vastra serve`.
 //
 //   dune build @browser
 //   (or: node web/test/check.mjs PATH/TO/vastra PATH/TO/compiled-counter.js)
@@ -588,11 +587,6 @@ since = rewrite(mainVas, "(on Empty (set! cart/items []))", "(on Empty (cart/cle
 await heard("main.vas: reloaded", since);
 await click("Empty");
 check("it calls one of the module's ! functions", await total(), "total $0");
-since = terminal.length;
-await open("/fixtures/files/recording.html");
-check("a recording refuses two files' names it can't tell apart",
-  await heard("type error: a recording can't tell `cart/items` from `items`", since),
-  true);
 
 // A save restarts the values computed from a line that changed, through the
 // functions that read them, and in the page when a module is saved.
@@ -694,11 +688,6 @@ check("its arguments decoded by the constructor's types",
 check("js/message refuses what isn't a constructor of the file's messages",
   await heard("type error: js/message takes a constructor of the file's messages",
     ask("(js/message inc [(Err _) unit])")), true);
-await heard("unit : Unit", ask("browser/record"));
-await sent('vastra.send("Zoomed", 3.0)');
-await shows("#zoom", "zoom 3.0");
-check("a recording holds what JavaScript sent",
-  await heard("[(Zoomed 3.0)]", ask("(map :msg (:messages @browser/stop))")), true);
 await open("/fixtures/counter/index.html");
 check("a program without js/receive takes no messages from JavaScript",
   await sent('vastra.send("Increment")'),
@@ -758,83 +747,12 @@ check("the rest of the state survives", await table(), before);
 check("the state has the new key, from the file", await heard('"dark" : String', ask("(:theme table)")), true);
 check("and keeps its other keys", await looks(), "table lattice");
 
-// Recording and replaying, from the REPL, with real mouse input. Each
-// recording waits before its press, so a replay shows the names put back.
-console.log("recording and replaying:");
-const face = async (i) => (await table())[i][1];
-check("with nothing recorded, stop says so",
-  await heard("browser/NotRecording", ask("browser/stop")), true);
-await heard("unit : Unit", ask("browser/record"));
-await sleep(600);
-await drag(".card:nth-child(2)", 1, 0);
-ask("(let rec @browser/stop)");
-ask('(fn kind [m] (match (:msg m) [(CardPressed _ _ _) "press"] [(PointerMoved _ _) "move"] [(PointerReleased _ _) "release"]))');
-check("a recording holds the messages the handlers got, typed by the file",
-  await heard('["press" "move" "release"] : [String]', ask("(map kind (:messages rec))")), true);
-check("each at its time from the start, in seconds",
-  await heard("true : Bool", ask("(let ats (map :at (:messages rec))) " +
-    "(and (> (option/or (first ats) 0.0) 0.5) (< (reduce max 0.0 ats) 30.0))")), true);
-await drag(".card:nth-child(2)", 1, 0);
-check("turned back by hand", await face(1), "card");
-ask("(browser/replay rec)");
-check("a replay puts the names back and turns the card over again",
-  await until(async () => (await face(1)) === "card face-up"), true);
-await heard("unit : Unit", ask("(browser/loop rec)"));
-ask("(set! table :feel :sway 7.0)");
-check("a loop starts again from the recorded names",
-  (await until(async () => (await face(1)) === "card face-up")) && (await until(async () => (await face(1)) === "card")), true);
-check("keeping a change made meanwhile", await feel(), "7.0");
-await mouse("mouseMoved", 5, 5, "none", 0);
-await mouse("mouseMoved", 300, 200, "none", 0);
-check("moves don't stop it; stop gives the recording, with the change",
-  await heard(":sway 7.0", ask("browser/stop")), true);
-await heard("unit : Unit", ask("(browser/loop rec)"));
-await sleep(200);
-const third = await face(2);
-await drag(".card:nth-child(3)", 1, 0);
-check("a press stops it, and reaches the program", (await face(2)) !== third, true);
-check("then nothing is left to stop",
-  await heard("browser/NotRecording", ask("browser/stop")), true);
-
 // What a change of type in table.vas leaves behind.
 console.log("what a change of type leaves behind:");
 await heard("theme! : (-> String)", ask("(fn theme! [] (:theme table))"));
-await heard("unit : Unit", ask("(browser/loop rec)"));
 since = rewrite(tableVas, ':theme   "dark"', ':mood    "calm"');
-check("a loop that is playing stops when a type changes, and says so",
-  await heard("note: the replay stopped: the type of its names or messages changed", since), true);
 check("a definition typed at the prompt that no longer checks is removed, and the REPL says so",
   await heard("note: removed `theme!`, typed at the prompt, which no longer checks: missing key :theme", since), true);
-check("then nothing is left to stop",
-  await heard("browser/NotRecording", ask("browser/stop")), true);
-check("a recording made before keeps its type, which the program no longer takes",
-  await heard("type error:", ask("(browser/replay rec)")), true);
-
-// A page's REPL into itself (browser/submit): what it submits runs in its own
-// session, so a definition it submits replaces the one its code uses.
-console.log("a page's REPL into itself:");
-await open("/fixtures/console/index.html");
-const entries = () => evaluate(`[...document.querySelectorAll(".entry")].map((e) => e.textContent)`);
-const prompt = () => evaluate(`document.querySelector("input").value`);
-const enter = async (source) => {
-  await type(source);
-  await evaluate(`document.querySelector("form").requestSubmit()`);
-};
-await enter("(+ 1 2)");
-check("it evaluates what is submitted",
-  await until(async () => (await entries()).at(-1) === "(+ 1 2) 3 : Int"), true);
-check("and clears the prompt", await prompt(), "");
-check("its code uses its own rule", await text(".ruled"), "yes");
-await enter("(fn rule [x] (< x 2))");
-check("a definition it submits replaces the one its code uses",
-  await until(async () => (await text(".ruled")) === "no"), true);
-await enter("(fn rule [x] (mod x 2))");
-check("a definition its code cannot take is refused",
-  await until(async () => (await entries()).at(-1).includes("redefining `rule` breaks")), true);
-check("and the one before stays", await text(".ruled"), "no");
-await enter('(set! page :input "from the page")');
-check("what it submits reaches the page's own state",
-  await until(async () => (await prompt()) === "from the page"), true);
 
 // Two pages: the REPL talks to the one whose tab came to the front last,
 // also after the other reloads, and to the other once that one closes.

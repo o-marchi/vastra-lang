@@ -63,21 +63,13 @@ let reload (script : Page_session.script) saved =
   let why = List.fold_left take (if moved then Some "its ns changed" else None) files in
   script.source <- source;
   Vastra_web.clear_errors ();
-  (* A replay or a loop that is playing stops at a change of type. *)
-  let stopped =
-    match (why, !Vastra_web.activity) with
-    | None, Some a when !changed <> [] && a.playing ->
-        Vastra_web.finish a;
-        [ "note: the replay stopped: the type of its names or messages changed" ]
-    | _ -> []
-  in
   match why with
   | None when !changed <> [] ->
       say
         (String.concat "\n"
            (Printf.sprintf "%s: reloaded; %s changed type" saved
               (String.concat ", " (List.map (Printf.sprintf "`%s`") !changed))
-           :: (!notes @ stopped)))
+           :: !notes))
   | None ->
       Vastra_web.render_all ();
       (* What started again; the others keep their values. *)

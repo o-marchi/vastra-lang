@@ -1161,48 +1161,6 @@ let settle c =
   if resolve c c.acts <> acts then
     List.iter (fun k -> if resolve c k.action <> plain then unify c k.action c.acts) calls
 
-(* A recording's types stand for the file's: its start, a map of the
-   names the file's code changes, and its messages. *)
-let recorded c span ty =
-  let start = type_key c.env "vastra.browser/Start"
-  and message = type_key c.env "vastra.browser/Message" in
-  let base n = List.hd (List.rev (String.split_on_char '/' n)) in
-  let rec go = function
-    | Con (k, []) when k = start ->
-        let names =
-          Env.fold
-            (fun n _ acc ->
-              match Env.find_opt n c.env.vars with
-              | Some s -> (n, knowns c s.ty) :: acc
-              | None -> acc)
-            c.env.changing []
-        in
-        (* The start keeps each by its own name, which names in two files can
-           share: how it tells them apart is not decided. *)
-        List.iter
-          (fun (n, _) ->
-            match List.find_opt (fun (m, _) -> m <> n && base m = base n) names with
-            | Some (m, _) ->
-                let what = "it keeps each name the program changes by its own name" in
-                Diagnostic.fail
-                  (Diagnostic.make ~why:"recording" Type span
-                     (Printf.sprintf "a recording can't tell `%s` from `%s`"
-                        (shown c.env n) (shown c.env m))
-                  |> Diagnostic.note (what ^ ": rename one"))
-            | None -> ())
-          names;
-        let names = List.map (fun (n, t) -> (base n, t)) names in
-        Record (List.fold_left (fun row (k, t) -> Row_extend (k, t, row)) Row_empty names)
-    | Con (k, []) when k = message -> (
-        match c.messages with Some m -> knowns c m | None -> fresh c)
-    | Con (n, args) -> Con (n, List.map go args)
-    | Fun (ps, r, e) -> Fun (List.map go ps, go r, e)
-    | Record r -> Record (go r)
-    | Row_extend (k, t, r) -> Row_extend (k, go t, go r)
-    | t -> t
-  in
-  go ty
-
 let lookup c (e : Ast.expr) name =
   let span = e.span in
   (* A generic name is told the number types it is used at; a function's own
@@ -1252,8 +1210,6 @@ let lookup c (e : Ast.expr) name =
                     "`%s` is a plain function, which sees no change; ! functions and \
                      handlers read the names that change"
                     (shown c.env (Option.get c.plain))))
-      | Some s when String.starts_with ~prefix:"vastra.browser/" name ->
-          recorded c span (generic s)
       | Some s -> generic s
       | None when String.starts_with ~prefix:"^" name ->
           Diagnostic.fail

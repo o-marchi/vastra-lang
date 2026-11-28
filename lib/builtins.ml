@@ -88,7 +88,7 @@ let matches_at s i sep =
 
 let form_list v = Array.to_list (Array.map (function Form n -> n | _ -> wrong "form") v)
 
-(* Natives a platform adds (the browser runtime adds vastra.browser/record, ...). *)
+(* Natives a platform adds (the browser runtime adds vastra.http/get, ...). *)
 let extra : (string * Value.t) list ref = ref []
 
 (* Set by the program runner. *)

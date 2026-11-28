@@ -887,12 +887,6 @@
     "stderr": "",
     "stdout": "240 : Int\n48 : U8\n4095 : I16\n-6 : Int\n250 : U8\n-6 : I8\nmask : (-> integer integer)\n52 : U16\n"
   },
-  "browser-modules-need-the-browser": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "name error: the module vastra.browser runs only on js, not on native\n --> browser-modules-need-the-browser.vas:1:19\n  |\n1 | (ns app (:require [vastra.browser :as browser]))\n  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
   "buffer-step-of-the-wrong-kind": {
     "exit": 1,
     "mode": "file",

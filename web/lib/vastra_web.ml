@@ -237,14 +237,9 @@ let in_page = Js.to_string (Js.typeof (get global "document")) <> "undefined"
 let drawn : (string, Dom_html.element Js.t * (Dom.node Js.t * t)) Hashtbl.t =
   Hashtbl.create 4
 
-(* A message from the page goes to the handlers that take it; [heard] lets a
-   recording see it first, and drop it while it plays. *)
-let heard : (t -> bool) ref = ref (fun _ -> true)
-
+(* A message from the page goes to the handlers that take it. *)
 let rec dispatch message =
-  guard ~source:"" ~origin:"page" (fun () ->
-      let message = message () in
-      if !heard message then Value.deliver ~window:false message)
+  guard ~source:"" ~origin:"page" (fun () -> Value.deliver ~window:false (message ()))
 
 (* Draws each page view into its element, changing only what differs. *)
 and draw_views () =
@@ -295,150 +290,7 @@ let schedule () =
 
 (* -- The browser modules' natives ------------------------------------------ *)
 
-let field fields key = List.assoc key fields
 let render_all () = draw_views ()
-
-(* -- Recording and replaying ------------------------------------------ *)
-
-let now () = Js.to_float (new%js Js.date_now)##getTime
-
-(* What the page's program is recording or playing: the names the
-   file's code changes as they were, by name, and the messages with their time
-   from the start in seconds, newest first. *)
-type activity = {
-  mutable start : (string * t) list;
-  mutable messages : (t * float) list;
-  began : float;
-  playing : bool;
-  mutable cancel : unit -> unit;
-}
-
-let activity : activity option ref = ref None
-
-(* The names the page's file changes, and their cells, as its session has them. *)
-let cells : (unit -> (string * t ref) list) ref = ref (fun () -> [])
-
-let finish a =
-  activity := None;
-  a.cancel ()
-
-let recording a =
-  let message (msg, at) = Record [ ("msg", msg); ("at", Float at) ] in
-  let messages = Vector (Array.of_list (List.rev_map message a.messages)) in
-  Record [ ("start", Record a.start); ("messages", messages) ]
-
-(* A message from the page, while recording, up to 30 seconds. While a replay
-   plays, the page's input is dropped. *)
-let hear msg =
-  match !activity with
-  | Some a when a.playing -> false
-  | Some a ->
-      let at = (now () -. a.began) /. 1000. in
-      if at <= 30. then a.messages <- (msg, at) :: a.messages;
-      true
-  | None -> true
-
-(* While a loop plays, a set! that isn't the loop's changes its start too. *)
-let delivering = ref false
-
-let assigned cell =
-  match !activity with
-  | Some a when a.playing && not !delivering ->
-      List.iter
-        (fun (name, c) ->
-          if c == cell then
-            a.start <- List.map (fun (n, v) -> (n, if n = name then !c else v)) a.start)
-        (!cells ())
-  | _ -> ()
-
-let failure name k = k (Error (ctor ("vastra.browser/" ^ name) []))
-
-let record =
-  Task
-    (fun k ->
-      Option.iter finish !activity;
-      let start = List.map (fun (n, c) -> (n, !c)) (!cells ()) in
-      activity :=
-        Some { start; messages = []; began = now (); playing = false; cancel = ignore };
-      k (Ok Unit))
-
-let stop =
-  Task
-    (fun k ->
-      match !activity with
-      | Some a ->
-          finish a;
-          k (Ok (recording a))
-      | None -> failure "NotRecording" k)
-
-(* One message at a time, each timer set when the last fires: a tab the browser
-   slows down plays slower, and never in a burst. A replay stopped while it
-   plays stops. *)
-let play ~looping = function
-  | [ Record recorded ] ->
-      let message = function
-        | Record m ->
-            (field m "msg", match field m "at" with Float s -> s | _ -> 0.)
-        | _ -> raise (Internal "a recorded message")
-      in
-      let messages =
-        match field recorded "messages" with
-        | Vector ms -> List.rev_map message (Array.to_list ms)
-        | _ -> raise (Internal "a recording's messages")
-      in
-      let start =
-        match field recorded "start" with Record f -> f | _ -> raise (Internal "a start")
-      in
-      let run k =
-        Option.iter finish !activity;
-        let a = { start; messages; began = now (); playing = true; cancel = ignore } in
-        activity := Some a;
-        let timer = ref None in
-        let after seconds f = timer := Some (Dom_html.setTimeout f (seconds *. 1000.)) in
-        let deliver msg =
-          guard ~source:"" ~origin:"page" (fun () ->
-              delivering := true;
-              Fun.protect
-                ~finally:(fun () -> delivering := false)
-                (fun () -> Value.deliver ~window:false msg))
-        in
-        let rec turn () =
-          List.iter
-            (fun (n, c) -> Option.iter (fun v -> c := v) (List.assoc_opt n a.start))
-            (!cells ());
-          draw_views ();
-          next 0. (List.rev a.messages)
-        and next last = function
-          | (msg, at) :: rest ->
-              after (at -. last) (fun () ->
-                  deliver msg;
-                  next at rest)
-          | [] -> if looping then after 1. turn else finish a
-        in
-        (* A press or a key on the page stops it, before the page hears it. *)
-        let listen name =
-          Dom_html.addEventListener Dom_html.window (Dom_html.Event.make name)
-            (Dom_html.handler (fun _ ->
-                 finish a;
-                 Js._true))
-            Js._true
-        in
-        let listeners = [ listen "pointerdown"; listen "keydown" ] in
-        a.cancel <-
-          (fun () ->
-            Option.iter Dom_html.clearTimeout !timer;
-            List.iter Dom_html.removeEventListener listeners;
-            if not looping then k (Ok Unit));
-        turn ();
-        fun () -> finish a
-      in
-      Task
-        (fun k ->
-          if looping then (
-            let _cancel = run ignore in
-            k (Ok Unit))
-          else wait run k)
-  | _ -> raise (Internal "browser/replay")
 
 let unreachable k why = k (Error (ctor "vastra.http/NetworkError" [ Str why ]))
 
@@ -895,22 +747,12 @@ let install () =
   (Json.of_opaque :=
      fun shape -> function Js v -> read_as shape v | _ -> raise (Internal "not data"));
   Value.redraw := draw_views;
-  (Value.changed :=
-     fun cell ->
-       schedule ();
-       assigned cell);
-  heard := hear;
+  (Value.changed := fun _ -> schedule ());
   Clock.after := after;
   Clock.elapsed := elapsed;
   Builtins.extra :=
     js_natives
     @ [
-      ("vastra.browser/record", record);
-      ("vastra.browser/stop", stop);
-      ( "vastra.browser/replay",
-        Builtin { builtin_name = "replay"; run = play ~looping:false } );
-      ( "vastra.browser/loop",
-        Builtin { builtin_name = "loop"; run = play ~looping:true } );
       ("vastra.http/get-text", Builtin { builtin_name = "get-text"; run = get_text });
       ("vastra.http/get", Builtin { builtin_name = "get"; run = get_answer });
       ( "vastra.js/to-json",
