@@ -5,11 +5,12 @@ let max_depth = 100_000
 let usage =
   "usage: vastra [FILE]                  run FILE, printing each result (no FILE: the REPL)\n\
   \       vastra run FILE ARGS          run FILE as a program: its tasks run, with ARGS\n\
-  \       vastra build [--show] [--js [--readable]] FILE [-o OUT]\n\
+  \       vastra build [--show] [--js [--readable | --live]] FILE [-o OUT]\n\
   \                                    compile FILE to a native program (like `run`;\n\
   \                                    with --show, like printing each result;\n\
   \                                    with --js, to JavaScript for a page or Node,\n\
-  \                                    laid out for reading with --readable)\n\
+  \                                    laid out for reading with --readable, or with\n\
+  \                                    --live for a page that takes new definitions)\n\
   \       vastra serve [--port N] [FOLDER]\n\
   \                                    develop a web page: serve FOLDER (default: this\n\
   \                                    folder) at http://localhost:8000 (or port N);\n\
@@ -75,13 +76,13 @@ let program path source outcomes =
 
 (* JavaScript is written directly. A native program is OCaml, compiled with
    ocamlfind against the installed vastra library. *)
-let build ~show ~js ~readable path out =
+let build ~show ~js ~readable ~live path out =
   match read_file path with
   | Error m ->
       prerr_endline (Printf.sprintf "cannot read %s: %s" path m);
       1
   | Ok source when js -> (
-      match Vastra_javascript.build ~show ~readable path source with
+      match Vastra_javascript.build ~show ~readable ~live path source with
       | Ok code ->
           Out_channel.with_open_text out (fun oc -> output_string oc code);
           0
@@ -123,16 +124,17 @@ let () =
         (Builtins.ending := fun () -> exit !Builtins.exit_code);
         run path ~program:true (program path)
     | "build" :: rest -> (
-        let flags = [ "--show"; "--js"; "--readable" ] in
+        let flags = [ "--show"; "--js"; "--readable"; "--live" ] in
         let show = List.mem "--show" rest and js = List.mem "--js" rest in
-        let readable = List.mem "--readable" rest in
+        let readable = List.mem "--readable" rest and live = List.mem "--live" rest in
         let rest = List.filter (fun a -> not (List.mem a flags)) rest in
         match rest with
         | _ when readable && not js -> wrong "vastra build: --readable is for --js"
+        | _ when live && not js -> wrong "vastra build: --live is for --js"
         | [ path ] ->
-            build ~show ~js ~readable path
+            build ~show ~js ~readable ~live path
               (Filename.remove_extension path ^ if js then ".js" else "")
-        | [ path; "-o"; out ] -> build ~show ~js ~readable path out
+        | [ path; "-o"; out ] -> build ~show ~js ~readable ~live path out
         | [] -> wrong "vastra build: which file? as in vastra build game.vas"
         | _ -> wrong ("vastra build: unknown arguments: " ^ String.concat " " rest))
     | "serve" :: rest -> (

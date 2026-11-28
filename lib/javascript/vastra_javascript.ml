@@ -19,6 +19,11 @@ let unversioned n = List.hd (String.split_on_char ' ' n)
 (* Compact output is the default; --readable writes it for a reader. *)
 let compact = ref true
 
+(* --live: printed for a page that takes new definitions while it runs. Each of
+   the program's names is an entry of $, called through it, and no work assumes
+   another definition stays as it is. *)
+let live_page = ref false
+
 let reserved =
   [ "new"; "delete"; "default"; "class"; "function"; "var"; "let"; "const"; "in"; "do";
     "for"; "if"; "else"; "return"; "this"; "switch"; "case"; "typeof"; "void"; "with";
@@ -549,6 +554,9 @@ let rec inline small stack scope (e : expr) =
    then holds statements is named itself. A let never moves past code that
    [touches] a buffer if it touches one too. *)
 let floated ~touches =
+  (* A let lifted out of an expression keeps its names out of the way: given new
+     ones, they hide none of the names around it, as (let x 10) would hide x. *)
+  let fresh_names (e : expr) = match e.kind with Let _ -> renamed Fun.id [] e | _ -> e in
   let one (e : expr) =
     match e.kind with
     | Match { scrutinee = { kind = Var _; _ }; clauses } -> List.for_all (fun (_, b) -> simple b) clauses
@@ -560,7 +568,7 @@ let floated ~touches =
     | If _ | Match _ -> let bs, e = branching e in let_ bs e
     | _ -> let bs, e = lift e in let_ bs e
   and value (b, (v : expr)) =
-    match v.kind with
+    match (fresh_names v).kind with
     | Let { bindings; body; how = Names | Changes } -> List.concat_map value bindings @ value (b, body)
     | If _ | Match _ -> let bs, v = branching v in bs @ [ (b, v) ]
     | _ -> let bs, v = lift v in bs @ [ (b, v) ]
@@ -574,7 +582,7 @@ let floated ~touches =
         (bs, { e with kind = Match { scrutinee; clauses = List.map (fun (q, b) -> (q, stmt b)) clauses } })
     | _ -> ([], e)
   and lift (e : expr) =
-    match e.kind with
+    match (fresh_names e).kind with
     | Let { bindings; body; how = Names | Changes } ->
         let bs = List.concat_map value bindings in
         let more, e = lift body in
@@ -830,7 +838,9 @@ let program ~show path source =
       vastra ^ "." ^ String.concat "." path)
     else js
   in
-  let own_js n = if !compact then short shorts fresh n else camel (shown n) in
+  let own_js n = if !live_page then "$." ^ camel (shown n) else if !compact then short shorts fresh n else camel (shown n) in
+  (* const x = v, or for an entry of $, $.x = v. *)
+  let declare kw js v = if String.starts_with ~prefix:"$." js then p "%s = %s;" js v else p "%s %s = %s;" kw js v in
   let typed_copies = Hashtbl.create 4 and hoisted = Hashtbl.create 4 in
   let natives = Hashtbl.create 16 in
   let native n = Hashtbl.replace natives (internal n) (); reach ~runtime:true n (internal n) in
@@ -853,6 +863,7 @@ let program ~show path source =
         | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ } when mentions n l.body -> Hashtbl.replace loops n ()
         | _ -> ())
       entries;
+    if not !live_page then
     List.iter
       (fun (top, _, _) ->
         match top with
@@ -908,8 +919,8 @@ let program ~show path source =
         | _ -> ())
       entries;
     let kept (top, _, _) = match top with Def { name = { name; _ }; _ } -> Hashtbl.mem live name || not (Hashtbl.mem bodies name) | _ -> true in
-    (* --show shows every definition, used or not. *)
-    if show then entries else List.filter kept entries
+    (* --show shows every definition, used or not; --live keeps them for later. *)
+    if show || !live_page then entries else List.filter kept entries
   in
   let entries =
     let typed t = is_buffer (Some t) && typed_array (element (Some t)) <> None in
@@ -948,7 +959,17 @@ let program ~show path source =
     List.iter (fun (n, _, _) -> Hashtbl.replace bouncy n ()) fresh;
     if fresh <> [] then settle_bouncy ()
   in
+  (* A name given its value by a call, as (let jump-twice! (twice jump!)) is,
+     holds whatever the call made: a function that may hand a call back. *)
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = { kind = Fn _; _ }; _ } -> ()
+      | Def { name; _ } -> Hashtbl.replace bouncy name.name ()
+      | _ -> ())
+    entries;
   settle_bouncy ();
+  if !live_page then List.iter (fun (n, _, _) -> if Hashtbl.mem own n then Hashtbl.replace bouncy n ()) functions;
   let written = Hashtbl.create 64 in
   List.iter (fun (n, _, _) -> Hashtbl.replace written n ()) functions;
   (* A function generic over number gets a copy per number types it is used at. *)
@@ -1088,6 +1109,7 @@ let program ~show path source =
   let is_literal (e : expr) = match e.kind with Int _ | Hex _ | Float _ | Str _ | Bool _ -> true | _ -> false in
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in
+  if not !live_page then
   List.iter
     (fun (top, _, _) ->
       match top with
@@ -1346,7 +1368,7 @@ let program ~show path source =
     || Hashtbl.fold (fun _ ((_, _, _, a) as d) moved -> moved || offset d <> !a) derived false
   in
   let rec settle k = if k = 0 then Nodes.reset ranges else if pass () then settle (k - 1) in
-  settle 100;
+  if not !live_page then settle 100;
 
   (* A loop called from one place is printed there, inside its caller: no call,
      and a record it gives back can be its fields instead. *)
@@ -1360,6 +1382,7 @@ let program ~show path source =
     | _ -> []
   in
   let loops = Hashtbl.create 16 in
+  if not !live_page then
   Hashtbl.iter
     (fun n (l : lambda) ->
       if tail_calls n l.body && (not (closes l.body)) && (not (gives_task n || Hashtbl.mem as_value n))
@@ -1411,6 +1434,7 @@ let program ~show path source =
     | _ -> List.for_all (index_only x) (Ast.children e)
   in
   let columns = Hashtbl.create 4 in
+  if not !live_page then
   List.iter
     (fun (top, _, _) ->
       match top with
@@ -1905,7 +1929,7 @@ let program ~show path source =
        buffer made from it each time copies that, in one block. *)
     | "buffer/from", [ ({ kind = Var v; _ } as xs) ]
       when typed_array (element (type_of xs)) <> None && not (List.mem_assoc v env)
-           && Hashtbl.mem own v && Hashtbl.find_opt how v = Some Compile.Plain ->
+           && Hashtbl.mem own v && Hashtbl.find_opt how v = Some Compile.Plain && not !live_page ->
         let made = short typed_copies (fun () -> if !compact then fresh () else global v ^ "Typed") v in
         Hashtbl.replace hoisted v (made, Option.get (typed_array (element (type_of xs))));
         if keeps then (p "%s(%s)" (native "copied") made, call) else (made ^ ".slice()", call)
@@ -2267,7 +2291,10 @@ let program ~show path source =
               block [ versioned n l params env loop ]
           | _ -> block (ending (stmts ~task ~back:(not task) env l.body returns))
         in
-        p "function%s %s(%s) {\n%s\n}" (if task then "*" else "") js (String.concat ", " params) body)
+        let star = if task then "*" else "" and params = String.concat ", " params in
+        if String.starts_with ~prefix:"$." js then
+          p "%s = function%s %s(%s) {\n%s\n};" js star (String.sub js 2 (String.length js - 2)) params body
+        else p "function%s %s(%s) {\n%s\n}" star js params body)
   and pattern it (pat : pattern) =
     let sub i ps access =
       List.fold_left (fun (ts, ns) (i, q) -> let t, n = pattern (access i) q in (ts @ t, ns @ n)) ([], []) (List.mapi (fun j q -> (i + j, q)) ps)
@@ -2317,12 +2344,12 @@ let program ~show path source =
           | None ->
               (* A name set! changes is a let. *)
               let kind = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
-              List.iter line (stmts ~task:true [] task (fun v -> [ p "%s %s = %s;" kind n v ]))
+              List.iter line (stmts ~task:true [] task (fun v -> [ declare kind n v ]))
           | Some told ->
-              line (p "let %s;" n);
+              if not (String.starts_with ~prefix:"$." n) then line (p "let %s;" n);
               line (p "try {\n%s\n} catch (x) {\n%s\n}" (block (stmts ~task:true [] task (fun v -> [ p "%s = %s;" n v ])))
                       (block [ told ^ ";"; p "%s();" (native "finish-now") ])))
-      | Def { name; _ } when not (used name.name) -> ()
+      | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
       | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
           pieces := (!mine, fun () -> String.concat "\n" (List.rev (Hashtbl.find_all made name.name))) :: !pieces
       | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.find_opt how name.name <> Some Compile.Cell ->
@@ -2335,7 +2362,7 @@ let program ~show path source =
           let code =
             match Hashtbl.find_opt columns name.name with
             | Some array -> p "%s %s = %s.from(%s);" kw js array (fst (expr [] value))
-            | None -> p "%s %s = %s;" kw js (fst (expr [] value))
+            | None -> declare kw js (fst (expr [] value))
           in
           let n = name.name in
           pieces :=
@@ -2349,19 +2376,20 @@ let program ~show path source =
           List.iter
             (fun (c : Ast.ctor) ->
               let js = if !mine then own_js c.ctor_name else camel (tag c.ctor_name) in
-              let t = js_string (tag c.ctor_name) in
+              let t = js_string (tag c.ctor_name) and ours = !mine in
               constructors :=
                 ( !mine,
                   js,
-                  (fun () -> used c.ctor_name || Hashtbl.mem in_shapes c.ctor_name),
+                  (fun () -> (ours && !live_page) || used c.ctor_name || Hashtbl.mem in_shapes c.ctor_name),
                   if c.fields = [] then
                     match c.word with
-                    | Some w -> p "const %s = { tag: %s, word: %s };" js t (js_string w)
-                    | None -> p "const %s = { tag: %s };" js t
+                    | Some w -> declare "const" js (p "{ tag: %s, word: %s }" t (js_string w))
+                    | None -> declare "const" js (p "{ tag: %s }" t)
                   else
                     let names = List.mapi (fun i _ -> String.make 1 (Char.chr (97 + i))) c.fields in
-                    p "const %s = (%s) => ({ tag: %s, %s });" js (String.concat ", " names) t
-                      (String.concat ", " (List.mapi (fun i a -> p "%d: %s" i a) names)) )
+                    declare "const" js
+                      (p "(%s) => ({ tag: %s, %s })" (String.concat ", " names) t
+                         (String.concat ", " (List.mapi (fun i a -> p "%d: %s" i a) names))) )
                 :: !constructors)
             ctors
       | Expr e when shown && show ->
@@ -2411,7 +2439,7 @@ let program ~show path source =
               let js = global (name ^ "/" ^ i.local) in
               let m = if !compact then fresh () else js ^ "Module" in
               import_lines := p "import * as %s from %s;" m (js_string i.spec) :: !import_lines;
-              line (p "const %s = \"default\" in %s ? %s.default : %s;" js m m m))
+              line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m)))
             imports
       | View { place; draw; _ } ->
           let d = fst (expr [] draw) in
@@ -2478,8 +2506,9 @@ let rec object_ entries =
 
 (* The program [source], read from [path], as JavaScript: compact, or laid out
    for a reader. *)
-let build ~show ~readable path source =
-  compact := not readable;
+let build ~show ~readable ~live:to_live path source =
+  live_page := to_live;
+  compact := not (readable || to_live);
   let written () =
     let ctors, library, code, natives, exports, vastra = program ~show path source in
     let rt, mentioned = runtime natives in
@@ -2500,7 +2529,10 @@ let build ~show ~readable path source =
         p "// Vastra: the parts this program uses.\n\nconst %s = (() => {\n%s\n})();" vastra
           (block (List.map (fun s -> s ^ "\n") inside @ [ "return " ^ object_ exports ^ ";" ]))
     in
-    let all = String.concat "\n\n" (List.filter (( <> ) "") [ vastra; section (Filename.basename path) [ ctors true; code ] ]) in
+    (* The program's names, under a name none of them prints as: camel gives
+       letters, digits and _ only. *)
+    let table = if !live_page then "const $ = {};" else "" in
+    let all = String.concat "\n\n" (List.filter (( <> ) "") [ vastra; section (Filename.basename path) [ table; ctors true; code ] ]) in
     (if !compact then compactify all else all) ^ "\n"
   in
   match written () with

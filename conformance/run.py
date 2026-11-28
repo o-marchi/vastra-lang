@@ -87,7 +87,7 @@ def outcome(result):
             "stderr": result.stderr.decode("utf-8", "replace")}
 
 
-def run_compiled(binary, mode, name, source, workdir, js=False, readable=False):
+def run_compiled(binary, mode, name, source, workdir, js=False, readable=False, live=False):
     """Builds a file or run case with `vastra build`, then runs the program."""
     directory = os.path.join(workdir, name.replace("/", "_"))
     os.makedirs(directory, exist_ok=True)
@@ -99,7 +99,8 @@ def run_compiled(binary, mode, name, source, workdir, js=False, readable=False):
         with open(os.path.join(directory, args[0]), "w", encoding="utf-8") as f:
             f.write(source)
     program = os.path.join(workdir, name.replace("/", "_") + (".js" if js else ".exe"))
-    flags = (["--show"] if mode == "file" else []) + (["--js"] if js else []) + (["--readable"] if readable else [])
+    flags = ((["--show"] if mode == "file" else []) + (["--js"] if js else []) + (["--readable"] if readable else [])
+             + (["--live"] if live else []))
     built = subprocess.run([binary, "build"] + flags + [args[0], "-o", program], cwd=directory,
                            capture_output=True, timeout=300)
     if built.returncode != 0:
@@ -150,6 +151,12 @@ INTERPRETER_ONLY = {
     "deep-recursion-limit",  # compiled code has no depth counter: OCaml's stack is the limit
     "quote-and-quasiquote",  # quasiquote evaluated at run time is not compiled yet
 }
+
+
+# Printed for a page that takes new definitions (--live), these show a gap the
+# build hides by writing small functions out: a function value that comes back
+# from a call shows #<fn>, where vastra run shows its name.
+NOT_LIVE = {"polymorphic-identity"}
 
 
 # Programs whose modules run on some platforms only: built for JavaScript,
@@ -203,6 +210,10 @@ def main():
                     # The readable form is the same program laid out for reading: it behaves the same.
                     got = run_compiled(binaries[0], mode, name, source, workdir, js=True, readable=True)
                     labels = ("expected", "readable")
+                if command == "compiled-js" and got == want and name not in NOT_LIVE:
+                    # So does the form printed for a page that takes new definitions while it runs.
+                    got = run_compiled(binaries[0], mode, name, source, workdir, js=True, live=True)
+                    labels = ("expected", "live    ")
             elif command == "check":
                 if name not in expected:
                     failures += 1

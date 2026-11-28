@@ -227,6 +227,12 @@
     "stderr": "type error: expected Msg, found Other\n --> a-file-has-one-message-type.vas:6:1\n  |\n6 | (on Something (set! total 0))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a file's handlers and views share one type of message\n",
     "stdout": ""
   },
+  "a-function-a-call-made-hands-back-its-last-call": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "1\n2\n"
+  },
   "a-function-calling-a-!-function-ends-in-!": {
     "exit": 1,
     "mode": "file",
@@ -340,6 +346,12 @@
     "mode": "file",
     "stderr": "syntax error: a let's clause ends a function or a handler, and the top of a file is neither\n --> a-let-at-the-top-of-a-file-takes-no-clause.vas:1:1\n  |\n1 | (let n (string/to-int \"4\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n2 |   [None 0])\n  |   ^^^^^^^^^\n  = for example, in a function: (fn age [text] (let a (parse-age text) [(Err why) 0]) a)\n",
     "stdout": ""
+  },
+  "a-let-inside-an-expression-hides-no-outer-name": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "12 13\n"
   },
   "a-let-must-take-every-failure": {
     "exit": 1,
