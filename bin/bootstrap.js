@@ -1,13 +1,16 @@
 // What vastra serve adds to a page's printed program: it keeps the page in
-// touch with serve, which reloads it when one of its files is saved and
-// checks. A save that doesn't check is told in serve's terminal; the page
-// keeps running the version that did.
+// touch with serve. A save of the program that checks sends the code that runs
+// what changed, which runs here, where it reaches the program's names; a save
+// the running page can't take, such as a change of type, reloads it, as does a
+// save of its other files. A save that doesn't check is told in serve's
+// terminal; the page keeps running the version that did.
 function serve(build, files) {
   let me = "";
   const events = new EventSource("/.vastra/live?build=" + build + "&front=0");
   events.onmessage = (event) => {
-    const [kind, about] = event.data.split("\n");
+    const [kind, about, ...rest] = event.data.split("\n");
     if (kind === "page") me = about;
+    else if (kind === "code" && about === files[0]) eval(rest.join("\n"));
     else if (kind === "reload" || (kind === "vas" && files.includes(about))) location.reload();
     else if (kind === "repl") refuse(about);
   };

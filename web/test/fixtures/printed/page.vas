@@ -1,6 +1,6 @@
 ;; A page that runs printed code, for the browser checks: it loads page.js, which
-;; vastra serve prints from this file and parts/label.vas, and a save of either
-;; that checks reloads it.
+;; vastra serve prints from this file and parts/label.vas. A save of this file
+;; that checks reaches the running page; one of parts/label.vas reloads it.
 
 (ns page (:require [vastra.html :as html :refer [html]] [parts.label :as label]))
 

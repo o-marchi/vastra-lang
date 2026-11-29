@@ -764,21 +764,42 @@ check("with no vastra.js in the page", await evaluate("typeof vastraServe"), "un
 check("the program's names are entries of $", await evaluate("typeof $.total"), "number");
 await click("+");
 check("it runs: + counts", await text(".count"), "1");
+// Gone if the page loads again.
+const kept = () => evaluate("window.kept ?? false");
+await evaluate("window.kept = true");
 const printedVas = path.join(site, "fixtures/printed/page.vas");
 since = rewrite(printedVas, '"+"]', '"Add"]');
-check("a save that checks reloads the page",
+check("a save that checks reaches the running page",
   await until(async () => (await evaluate(`document.querySelector("button")?.textContent`)) === "Add"), true);
-since = rewrite(printedVas, "(let total 0)", '(let total "none")');
+check("which keeps its values, without loading again", [await text(".count"), await kept()], ["1", true]);
+check("serve says so", await heard("page.vas: reloaded, state kept", since), true);
+rewrite(printedVas, "(set! total (inc total))", "(set! total (* 2 (inc total)))", '"Add"]', '"Twice"]');
+await until(async () => (await evaluate(`document.querySelector("button")?.textContent`)) === "Twice");
+await click("Twice");
+check("a save can use more of vastra than the page started with",
+  [await text(".count"), await kept()], ["4", true]);
+since = rewrite(printedVas, "(let total 0)", "(let total 10)");
+check("a value whose line changed starts again", await until(async () => (await text(".count")) === "10"), true);
+check("serve names it", await heard("page.vas: reloaded; `total` started again", since), true);
+since = rewrite(printedVas, "(let total 10)", '(let total "none")');
 check("a save that doesn't check is told in the terminal",
   await heard("page.vas: not taken", since), true);
 check("its error stays out of the page", await text(".vastra-error"), null);
-await click("Add");
-check("and the page keeps running", await text(".count"), "1");
+await click("Twice");
+check("and the page keeps running", [await text(".count"), await kept()], ["22", true]);
 rewrite(printedVas, '(let total "none")', "(let total 0)");
 await until(async () => (await text(".count")) === "0");
-rewrite(path.join(site, "fixtures/printed/parts/label.vas"), '"Printed"', '"Printed again"');
-check("a save of a file it requires reloads it too",
+since = rewrite(printedVas, "(type Msg Add)", "(type Msg Add Sub)",
+  "(on Add", "(on Sub (set! total (dec total)))\n(on Add");
+check("a change of type loads the page again", await until(async () => (await kept()) === false), true);
+check("and serve says why",
+  await heard("page.vas: started again, because `Msg` changed type", since), true);
+await until(async () => (await text(".count")) === "0");
+since = rewrite(path.join(site, "fixtures/printed/parts/label.vas"), '"Printed"', '"Printed again"');
+check("a save of a file it requires loads it again",
   await until(async () => (await text("h1")) === "Printed again"), true);
+check("serve says which file",
+  await heard("page.vas: started again, because parts/label.vas changed", since), true);
 check("the REPL says it can't reach the page yet",
   await heard("this page runs printed code, which the REPL doesn't reach yet", ask("(+ 1 2)")), true);
 await open("/fixtures/js/printed.html");

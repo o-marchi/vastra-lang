@@ -93,6 +93,81 @@ let check file p =
   p.reads <- !reads;
   (source, result)
 
+(* Each page program printed with --live, by its file: a session that has
+   checked what the page runs, so it takes each save as the page's own session
+   would; what the page's vastra part gives; and the top-level expressions it
+   ran. *)
+type live = {
+  session : Session.t;
+  kept : string list;
+  expressions : (string option * string) list;
+}
+
+let lives : (string, live) Hashtbl.t = Hashtbl.create 4
+
+(* Prints the program in [vas] with --live, and remembers it as the page has it. *)
+let print_live p vas source =
+  Mutex.protect checking (fun () ->
+      Result.map
+        (fun (live : Vastra_javascript.live) ->
+          let s = Session.create ~base_dir:p.base () in
+          s.check_only <- true;
+          s.run_tasks <- true;
+          s.platform <- "js";
+          ignore (Session.eval_source ~file:(inside p.base vas) s source);
+          Hashtbl.replace lives vas
+            { session = s; kept = live.kept; expressions = s.expressions };
+          live.file)
+        (Vastra_javascript.live vas source))
+
+(* What a save of [saved] sends the pages that run [vas] printed: the code that
+   runs what changed, keeping the values whose lines didn't, as the page's
+   session would; or why they must load it again. None when no page runs it
+   printed. *)
+(* `a`, `b` *)
+let quoted ns = String.concat ", " (List.map (Printf.sprintf "`%s`") ns)
+
+let changes vas saved =
+  Mutex.protect checking (fun () ->
+      (* Pages whose program requires [saved] load it again. *)
+      let readers =
+        Hashtbl.fold
+          (fun v _ acc ->
+            match Hashtbl.find_opt programs v with
+            | Some p when List.mem saved p.reads -> (v, p) :: acc
+            | _ -> acc)
+          lives []
+      in
+      match (Hashtbl.find_opt lives vas, Hashtbl.find_opt programs vas) with
+      | Some l, Some p when saved = vas -> (
+          let source = In_channel.with_open_bin vas In_channel.input_all in
+          let s = l.session in
+          s.definitions_only <- true;
+          let result = Session.eval_source ~file:(inside p.base vas) s source in
+          s.definitions_only <- false;
+          let again = function
+            | Error _, _ -> Error "the running page cannot take it"
+            | _, Error why -> Error why
+            | _ when s.changed <> [] -> Error (quoted s.changed ^ " changed type")
+            | _ when s.expressions <> l.expressions ->
+                Error "a top-level expression changed"
+            | Ok _, Ok (live : Vastra_javascript.live) ->
+                let why = "it needs a part of the runtime the page started without" in
+                Option.to_result ~none:why (live.again l.kept s.fresh)
+          in
+          let name = inside p.base vas in
+          match again (result, Vastra_javascript.live vas source) with
+          | Ok code -> Some (Ok (name, code, s.restarted))
+          | Error why ->
+              Hashtbl.remove lives vas;
+              Some (Error (name, why)))
+      | _ when readers <> [] ->
+          List.iter (fun (v, _) -> Hashtbl.remove lives v) readers;
+          let names = List.map (fun (v, p) -> inside p.base v) readers in
+          let p = snd (List.hd readers) in
+          Some (Error (String.concat ", " names, inside p.base saved ^ " changed"))
+      | _ -> None)
+
 let position source i =
   let line_start = String.rindex_from_opt source (i - 1) '\n' in
   let start = Option.fold ~none:0 ~some:succ line_start in
@@ -234,7 +309,24 @@ let rec watch () =
         match take file with
         | Ok changed ->
             show ();
-            List.iter (send "vas") (path :: List.filter (( <> ) path) changed);
+            let real path =
+              Mutex.protect lock (fun () -> Hashtbl.find_opt watched path)
+            in
+            List.iter
+              (fun path ->
+                match Option.bind (real path) (fun (vas, _) -> changes vas file) with
+                | Some (Ok (name, code, restarted)) ->
+                    send "code" (path ^ "\n" ^ code);
+                    announce
+                      (if restarted = [] then name ^ ": reloaded, state kept"
+                       else
+                         Printf.sprintf "%s: reloaded; %s started again" name
+                           (quoted restarted))
+                | Some (Error (name, why)) ->
+                    send "vas" path;
+                    announce (Printf.sprintf "%s: started again, because %s" name why)
+                | None -> send "vas" path)
+              (path :: List.filter (( <> ) path) changed);
             incr saves;
             tell ~pass:(Spinning, 1.) ()
         | Error (line, error) ->
@@ -426,12 +518,8 @@ let run ~port folder =
       let p = Hashtbl.find programs vas in
       let reads = List.filter (String.starts_with ~prefix:(root ^ "/")) p.reads in
       List.iter register reads;
-      let printing source =
-        Mutex.protect checking (fun () ->
-            Vastra_javascript.build ~show:false ~readable:true ~live:true vas source)
-      in
       let code =
-        match Option.map printing p.good with
+        match Option.map (print_live p vas) p.good with
         | None -> ""
         | Some (Ok code) -> code
         | Some (Error why) ->

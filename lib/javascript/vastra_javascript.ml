@@ -24,6 +24,11 @@ let compact = ref true
    another definition stays as it is. *)
 let live_page = ref false
 
+(* What a save runs again of a piece of a program printed with --live: always (a
+   function, a handler, a view), when its name is among the fresh (a value), or
+   never (a top-level expression). *)
+type again = Always | When of string | Never
+
 let reserved =
   [ "new"; "delete"; "default"; "class"; "function"; "var"; "let"; "const"; "in"; "do";
     "for"; "if"; "else"; "return"; "this"; "switch"; "case"; "typeof"; "void"; "with";
@@ -1012,7 +1017,19 @@ let program ~show path source =
     | None ->
         let count = Hashtbl.fold (fun (m, _) _ k -> if m = n then k + 1 else k) copies 0 in
         let base = if Hashtbl.mem own n then own_js n else internal n in
-        let js = if count = 0 then base else base ^ string_of_int (count + 1) in
+        (* For --live, named by its types, so a save that makes copies in another
+           order names each as the page has it. *)
+        let types () =
+          let namer = Types.namer () in
+          String.concat " " (List.map (fun (_, t) -> Types.show_with namer t) subst)
+        in
+        let js =
+          if !live_page && subst = [] then base
+          else if !live_page then
+            base ^ "_" ^ String.sub (Digest.to_hex (Digest.string (types ()))) 0 6
+          else if count = 0 then base
+          else base ^ string_of_int (count + 1)
+        in
         Hashtbl.add copies (n, subst) js;
         Queue.add (n, subst, js) wanted;
         js
@@ -2330,12 +2347,20 @@ let program ~show path source =
   in
   let constructors = ref [] in
   (* Each piece is printed once the copies of generic functions are known. *)
-  let pieces = ref [] and made = Hashtbl.create 8 in
-  let line s = pieces := (!mine, fun () -> s) :: !pieces in
+  let pieces = ref [] and made = Hashtbl.create 8 and again = ref Never in
+  let line s = pieces := (!mine, !again, fun () -> s) :: !pieces in
   List.iter
     (fun (top, outcome, shown) ->
       (* What the program's file wrote, apart from what the library did. *)
       mine := shown;
+      again :=
+        (match top with
+        | Def { name; value = { kind = Fn _; _ }; _ }
+          when Hashtbl.find_opt how name.name <> Some Compile.Cell ->
+            Always
+        | Def { name; _ } -> When name.name
+        | On _ | View _ -> Always
+        | _ -> Never);
       (match top with
       | Def { name; value = { kind = Run task; span; _ }; _ } -> (
           top_awaits := true;
@@ -2351,11 +2376,17 @@ let program ~show path source =
                       (block [ told ^ ";"; p "%s();" (native "finish-now") ])))
       | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
       | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
-          pieces := (!mine, fun () -> String.concat "\n" (List.rev (Hashtbl.find_all made name.name))) :: !pieces
+          let copies () =
+            String.concat "\n" (List.rev (Hashtbl.find_all made name.name))
+          in
+          pieces := (!mine, !again, copies) :: !pieces
       | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.find_opt how name.name <> Some Compile.Cell ->
           let n = name.name in
           let text = function_ ~env:[] ~task:(gives_task n) ~self:n (if Hashtbl.mem loops n then def_name n else global n) l in
-          pieces := (!mine, fun () -> if Hashtbl.mem loops n && not (Hashtbl.mem needed n) then "" else text) :: !pieces
+          let text () =
+            if Hashtbl.mem loops n && not (Hashtbl.mem needed n) then "" else text
+          in
+          pieces := (!mine, !again, text) :: !pieces
       | Def { name; value; _ } ->
           let kw = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
           let js = global name.name in
@@ -2367,6 +2398,7 @@ let program ~show path source =
           let n = name.name in
           pieces :=
             ( !mine,
+              !again,
               fun () ->
                 match Hashtbl.find_opt hoisted n with
                 | Some (made, array) -> p "%s\nconst %s = %s.from(%s);" code made array js
@@ -2462,18 +2494,50 @@ let program ~show path source =
     copying := []
   done;
   mine := true;
+  again := Never;
   (* After its last line, the program handles the messages it sent; then it
      ends, and what it started stops with it. *)
   let sends = Hashtbl.mem natives (internal "send") in
   if sends then line (p "%s();" (native "handle-sent"));
   if !untaken then line (p "%s();" (native "finish"));
-  List.iter (fun code -> pieces := (true, fun () -> code) :: !pieces) (List.rev !helper_code);
-  let part m = String.concat "\n" (List.filter (( <> ) "") (List.rev (List.filter_map (fun (m', f) -> if m' = m then Some (f ()) else None) !pieces))) in
-  let code = if !top_awaits || sends then p "%s(function* () {\n%s\n});" (native "main") (block [ part true ]) else part true in
-  ( List.rev_map (fun (m, js, used, def) -> (m, js, used (), def)) !constructors, part false, String.concat "\n" (List.rev !import_lines @ [ code ]),
+  List.iter
+    (fun code -> pieces := (true, Always, fun () -> code) :: !pieces)
+    (List.rev !helper_code);
+  let pieces = List.rev !pieces in
+  (* The texts of the pieces [keep] takes, given whether each is the program's
+     own and when a save runs it again. *)
+  let texts keep =
+    List.filter (( <> ) "")
+      (List.filter_map (fun (m, a, f) -> if keep m a then Some (f ()) else None) pieces)
+  in
+  let wraps code =
+    if !top_awaits || sends then
+      p "%s(function* () {\n%s\n});" (native "main") (block [ code ])
+    else code
+  in
+  let code = wraps (String.concat "\n" (texts (fun m _ -> m))) in
+  (* What a save sends a page printed with --live: its handlers and views given
+     again, as are its functions and constructors, and the values in [fresh]. *)
+  let anew = if !live_page then native "anew" else "" in
+  let again_code fresh =
+    let picked m = function
+      | Always -> m
+      | When n -> m && List.mem n fresh
+      | Never -> false
+    in
+    let ctors =
+      List.filter_map
+        (fun (m, _, _, def) -> if m then Some def else None)
+        (List.rev !constructors)
+    in
+    wraps (String.concat "\n" ((p "%s();" anew :: ctors) @ texts picked))
+  in
+  ( List.rev_map (fun (m, js, used, def) -> (m, js, used (), def)) !constructors,
+    texts (fun m _ -> not m),
+    String.concat "\n" (List.rev !import_lines @ [ code ]),
     Hashtbl.fold (fun k () acc -> k :: acc) natives [],
     Hashtbl.fold (fun path js acc -> (path, js) :: acc) exports [],
-    vastra )
+    vastra, again_code )
 
 (* The runtime's functions the program uses, and those they use. *)
 let runtime used =
@@ -2490,7 +2554,7 @@ let runtime used =
   in
   let taken = close [] used in
   let chunks = List.filter_map (fun (n, chunk) -> if List.mem n taken then Some chunk else None) named in
-  ( String.concat "\n\n" (List.map (fun (c, _) -> if !compact then shorten c else c) chunks),
+  ( List.map (fun (c, _) -> if !compact then shorten c else c) chunks,
     fun n -> List.exists (fun (_, words) -> List.mem n words) chunks )
 
 (* What the program reaches in vastra, by path: { on, html: { element: htmlElement } }. *)
@@ -2507,38 +2571,134 @@ let rec object_ entries =
   if String.length line <= 72 && not (String.contains line '\n') then line
   else "{\n" ^ String.concat "\n" (indent (List.map (fun i -> i ^ ",") items)) ^ "\n}"
 
+(* The names a piece of the vastra part gives at its top: function f, const x. *)
+let tops piece =
+  List.filter_map
+    (fun line ->
+      match String.split_on_char ' ' line with
+      | ("function" | "function*" | "const" | "let" | "class") :: w :: _ ->
+          Some (List.hd (String.split_on_char '(' w))
+      | _ -> None)
+    (String.split_on_char '\n' piece)
+
+(* A paragraph of the runtime that holds values, such as the handlers. *)
+let keeps_state piece =
+  List.exists
+    (fun line ->
+      String.starts_with ~prefix:"const " line || String.starts_with ~prefix:"let " line)
+    (String.split_on_char '\n' piece)
+
+(* vastra.html.child = htmlChild, making vastra.html when there is none. *)
+let assign root (path, js) =
+  match List.rev path with
+  | [] -> ""
+  | last :: heads ->
+      let parent = List.fold_left (p "(%s.%s ??= {})") root (List.rev heads) in
+      if String.starts_with ~prefix:"get:" js then
+        p "Object.defineProperty(%s, \"%s\", { get: () => %s, enumerable: true });"
+          parent last (String.sub js 4 (String.length js - 4))
+      else p "%s.%s = %s;" parent last js
+
+(* The program [source], read from [path], as JavaScript: what its vastra part
+   gives, the whole file, and for --live what a save sends. *)
+let printed ~show path source =
+  let ctors, library, code, natives, exports, name, again = program ~show path source in
+  let rt, mentioned = runtime natives in
+  (* A constructor is defined when the program or the runtime uses it. *)
+  let ctors m =
+    List.filter_map
+      (fun (m', js, used, def) ->
+        if m' = m && (used || mentioned js) then Some def else None)
+      ctors
+  in
+  let section title parts =
+    match List.filter (( <> ) "") parts with
+    | [] -> ""
+    | parts -> "// " ^ title ^ "\n\n" ^ String.concat "\n\n" parts
+  in
+  let inside =
+    List.filter (( <> ) "")
+      [
+        section "Its runtime." [ String.concat "\n\n" rt ];
+        section "Its library, compiled."
+          [ String.concat "\n" (ctors false); String.concat "\n" library ];
+      ]
+  in
+  (* For --live, the vastra part runs what a save adds inside it, where it
+     reaches the runtime's state. *)
+  let given =
+    if !live_page then ([ "extend" ], "(code) => eval(code)") :: exports else exports
+  in
+  let vastra =
+    if exports = [] then ""
+    else
+      p "// Vastra: the parts this program uses.\n\nconst %s = (() => {\n%s\n})();" name
+        (block
+           (List.map (fun s -> s ^ "\n") inside @ [ "return " ^ object_ given ^ ";" ]))
+  in
+  (* The program's names, under a name none of them prints as: camel gives
+     letters, digits and _ only. *)
+  let table = if !live_page then "const $ = {};" else "" in
+  let own =
+    section (Filename.basename path) [ table; String.concat "\n" (ctors true); code ]
+  in
+  let all = String.concat "\n\n" (List.filter (( <> ) "") [ vastra; own ]) in
+  (* What the vastra part gives: the names its pieces declare, and its paths
+     (.html.child), which a page keeps while it runs. *)
+  let pieces =
+    List.map (fun c -> (c, true)) rt
+    @ List.map (fun c -> (c, false)) (ctors false @ library)
+  in
+  let path_name path = "." ^ String.concat "." path in
+  let kept =
+    List.sort_uniq compare
+      (List.concat_map (fun (c, _) -> tops c) pieces
+      @ List.map (fun (path, _) -> path_name path) exports)
+  in
+  (* What a save sends a page whose vastra part gives [known]: the pieces it
+     lacks, then the program's code again. None when a piece it lacks holds
+     values, which the page must start with. *)
+  let again known fresh =
+    let lacks names = List.exists (fun n -> not (List.mem n known)) names in
+    let missing = List.filter (fun (c, _) -> lacks (tops c)) pieces in
+    let paths = List.filter (fun (path, _) -> lacks [ path_name path ]) exports in
+    if List.exists (fun (c, runtime) -> runtime && keeps_state c) missing then None
+    else
+      match List.map fst missing @ List.map (assign name) paths with
+      | [] -> Some (again fresh)
+      | added ->
+          let added = js_string (String.concat "\n" added) in
+          Some (p "%s.extend(%s);\n%s" name added (again fresh))
+  in
+  (kept, (if !compact then compactify all else all) ^ "\n", again)
+
+let refusals f =
+  match f () with
+  | x -> Ok x
+  | exception Refused message -> Error message
+  | exception Unsupported what ->
+      Error ("vastra build --js: " ^ what ^ " is not written as JavaScript yet")
+
 (* The program [source], read from [path], as JavaScript: compact, or laid out
    for a reader. *)
 let build ~show ~readable ~live:to_live path source =
   live_page := to_live;
   compact := not (readable || to_live);
-  let written () =
-    let ctors, library, code, natives, exports, vastra = program ~show path source in
-    let rt, mentioned = runtime natives in
-    (* A constructor is defined when the program or the runtime uses it. *)
-    let ctors m = String.concat "\n" (List.filter_map (fun (m', js, used, def) -> if m' = m && (used || mentioned js) then Some def else None) ctors) in
-    let section title parts =
-      match List.filter (( <> ) "") parts with
-      | [] -> ""
-      | parts -> "// " ^ title ^ "\n\n" ^ String.concat "\n\n" parts
-    in
-    let inside =
-      List.filter (( <> ) "")
-        [ section "Its runtime." [ rt ]; section "Its library, compiled." [ ctors false; library ] ]
-    in
-    let vastra =
-      if exports = [] then ""
-      else
-        p "// Vastra: the parts this program uses.\n\nconst %s = (() => {\n%s\n})();" vastra
-          (block (List.map (fun s -> s ^ "\n") inside @ [ "return " ^ object_ exports ^ ";" ]))
-    in
-    (* The program's names, under a name none of them prints as: camel gives
-       letters, digits and _ only. *)
-    let table = if !live_page then "const $ = {};" else "" in
-    let all = String.concat "\n\n" (List.filter (( <> ) "") [ vastra; section (Filename.basename path) [ table; ctors true; code ] ]) in
-    (if !compact then compactify all else all) ^ "\n"
-  in
-  match written () with
-  | code -> Ok code
-  | exception Refused message -> Error message
-  | exception Unsupported what -> Error ("vastra build --js: " ^ what ^ " is not written as JavaScript yet")
+  refusals (fun () -> let _, file, _ = printed ~show path source in file)
+
+(* For vastra serve, a program printed with --live: what its vastra part gives,
+   which a page keeps while it runs; the whole file, for a page that loads it;
+   and what a save sends a page that loaded it, given what the page's vastra
+   part gives and the names fresh since. *)
+type live = {
+  kept : string list;
+  file : string;
+  again : string list -> string list -> string option;
+}
+
+let live path source =
+  live_page := true;
+  compact := false;
+  refusals (fun () ->
+      let kept, file, again = printed ~show:false path source in
+      { kept; file; again })
