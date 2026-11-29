@@ -26,8 +26,10 @@ let live_page = ref false
 
 (* What a save runs again of a piece of a program printed with --live: always (a
    function, a handler, a view), when its name is among the fresh (a value), or
-   never (a top-level expression). *)
-type again = Always | When of string | Never
+   never (a top-level expression). What was typed at a page's prompt is not the
+   file's: [Typed], typed now, runs once; [Before], typed before, is printed for
+   its names and types only. *)
+type again = Always | When of string | Never | Typed | Before
 
 let reserved =
   [ "new"; "delete"; "default"; "class"; "function"; "var"; "let"; "const"; "in"; "do";
@@ -766,7 +768,7 @@ let shorten chunk =
   let renamed i s = match List.assoc_opt s short with Some r when not (is_property t i) -> r | _ -> s in
   join (List.mapi renamed (Array.to_list t))
 
-let program ~show path source =
+let program ~show ?(typed = []) ?entry path source =
   let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
   s.check_only <- true;
   s.run_tasks <- not show;  (* as vastra build: a definition may run a task; --show shows it *)
@@ -774,6 +776,24 @@ let program ~show path source =
   (match Session.eval_source ~file:path s source with
   | Error d -> raise (Refused (Diagnostic.render d source path))
   | Ok _ -> ());
+  (* For a page's prompt: what was typed there before, as its session took it,
+     each with its expressions whose task failed, which gave no value; then
+     [entry], typed now. Where each starts among the forms. *)
+  let traced () = List.length (Option.value s.trace ~default:[]) in
+  let before = traced () in
+  s.elsewhere <- true;
+  List.iter
+    (fun (text, failed) ->
+      let push i r = if not (List.mem i failed) then Session.push_result s r in
+      if Result.is_ok (Session.eval_source s text) then List.iteri push s.results)
+    typed;
+  let now = traced () in
+  Option.iter
+    (fun text ->
+      match Session.eval_source s text with
+      | Error d -> raise (Refused (Diagnostic.render d text "prompt"))
+      | Ok _ -> ())
+    entry;
   let entries = List.rev (Option.value s.trace ~default:[]) in
   let how = Compile.globals entries and needed = Compile.needed entries in
   let used n = Hashtbl.mem needed n in
@@ -795,8 +815,11 @@ let program ~show path source =
   (* The program's own names. Everything else is Vastra's, inside one object, vastra,
      so no name of the program's clashes with one of Vastra's. *)
   let own = Hashtbl.create 32 in
-  List.iter
-    (fun (top, _, shown) ->
+  (* What the prompt gave is the program's own, also the definitions it checked
+     again for a name it gave a new type. *)
+  List.iteri
+    (fun i (top, _, shown) ->
+      let shown = shown || i >= before in
       match top with
       | (Def { name; _ } | Native { name; _ }) when shown -> Hashtbl.replace own name.name ()
       | Type { ctors; _ } when shown -> List.iter (fun (c : Ast.ctor) -> Hashtbl.replace own c.ctor_name ()) ctors
@@ -843,7 +866,15 @@ let program ~show path source =
       vastra ^ "." ^ String.concat "." path)
     else js
   in
-  let own_js n = if !live_page then "$." ^ camel (shown n) else if !compact then short shorts fresh n else camel (shown n) in
+  (* For --live, a later version of a name, typed at the prompt with another
+     type, is an entry of its own: the code running keeps calling the one it
+     calls. *)
+  let version n = match String.split_on_char ' ' n with [ _; v ] -> "_" ^ v | _ -> "" in
+  let own_js n =
+    if !live_page then "$." ^ camel (shown n) ^ version n
+    else if !compact then short shorts fresh n
+    else camel (shown n)
+  in
   (* const x = v, or for an entry of $, $.x = v. *)
   let declare kw js v = if String.starts_with ~prefix:"$." js then p "%s = %s;" js v else p "%s %s = %s;" kw js v in
   let typed_copies = Hashtbl.create 4 and hoisted = Hashtbl.create 4 in
@@ -1006,8 +1037,12 @@ let program ~show path source =
   let def_name n = if Hashtbl.mem own n then own_js n else internal n in
   let needed = Hashtbl.create 64 in
   let global n =
-    if Hashtbl.mem generics n || Hashtbl.mem poly n then fail ("generic " ^ n ^ " used without its types")
-    else (Hashtbl.replace needed n (); reach n (def_name n))
+    match unversioned n with
+    (* At a page's prompt, the values given last, which the page keeps. *)
+    | ("*1" | "*2" | "*3") as r -> p "$[%s]" (js_string r)
+    | _ when Hashtbl.mem generics n || Hashtbl.mem poly n ->
+        fail ("generic " ^ n ^ " used without its types")
+    | _ -> Hashtbl.replace needed n (); reach n (def_name n)
   in
   (* The copy of [n] for the types of its variables [subst]: the first is n itself. *)
   let instance n subst =
@@ -2349,18 +2384,22 @@ let program ~show path source =
   (* Each piece is printed once the copies of generic functions are known. *)
   let pieces = ref [] and made = Hashtbl.create 8 and again = ref Never in
   let line s = pieces := (!mine, !again, fun () -> s) :: !pieces in
+  let at = ref 0 and typed_ctors = ref [] and copied = ref [] in
   List.iter
     (fun (top, outcome, shown) ->
       (* What the program's file wrote, apart from what the library did. *)
-      mine := shown;
+      mine := shown || !at >= before;
       again :=
         (match top with
+        | _ when !at >= now -> Typed
+        | _ when !at >= before -> Before
         | Def { name; value = { kind = Fn _; _ }; _ }
           when Hashtbl.find_opt how name.name <> Some Compile.Cell ->
             Always
         | Def { name; _ } -> When name.name
         | On _ | View _ -> Always
         | _ -> Never);
+      incr at;
       (match top with
       | Def { name; value = { kind = Run task; span; _ }; _ } -> (
           top_awaits := true;
@@ -2379,6 +2418,7 @@ let program ~show path source =
           let copies () =
             String.concat "\n" (List.rev (Hashtbl.find_all made name.name))
           in
+          if !mine then copied := copies :: !copied;
           pieces := (!mine, !again, copies) :: !pieces
       | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.find_opt how name.name <> Some Compile.Cell ->
           let n = name.name in
@@ -2423,7 +2463,33 @@ let program ~show path source =
                       (p "(%s) => ({ tag: %s, %s })" (String.concat ", " names) t
                          (String.concat ", " (List.mapi (fun i a -> p "%d: %s" i a) names))) )
                 :: !constructors)
-            ctors
+            ctors;
+          if !again = Typed then
+            let made = List.filteri (fun i _ -> i < List.length ctors) !constructors in
+            typed_ctors := made @ !typed_ctors
+      | Expr e when !again = Typed -> (
+          (* A function known by name shows it; any other, #<fn>. *)
+          let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
+          let fn = String.starts_with ~prefix:"(->" ty in
+          let as_shown t v =
+            match e.kind with
+            | Keyword k -> js_string (":" ^ k)
+            | Var n when fn -> js_string ("#<fn " ^ written_as n ^ ">")
+            | _ when fn -> js_string "#<fn>"
+            | _ -> show_value ~names:true ~quoted:true t v
+          in
+          let given t v =
+            [ p "results.push(%s);" v; p "shown.push(%s);" (as_shown t "results.at(-1)") ]
+          in
+          match type_of e with
+          | Some (Types.Con ("Task", [ err; result ])) ->
+              let body = stmts ~task:true [] e (given (Some result)) in
+              let why = show_value ~names:true ~quoted:true (Some err) "e" in
+              let failed =
+                p "shown.push({ failed: %s(x, (e) => %s) });" (native "failure") why
+              in
+              line (p "try {\n%s\n} catch (x) {\n%s\n}" (block body) (block [ failed ]))
+          | t -> List.iter line (stmts [] e (given t)))
       | Expr e when shown && show ->
           let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
           (* A function known by name shows it; any other, #<fn>. *)
@@ -2476,7 +2542,9 @@ let program ~show path source =
             imports
       | View { place; draw; _ } ->
           let d = fst (expr [] draw) in
-          line (p "%s(%s, %s);" (native "view") (fst (expr [] place)) (if bounces [] draw then p "%s(%s)" (native "settled") d else d))
+          let view = native (if !again = Typed then "replace-view" else "view") in
+          let d = if bounces [] draw then p "%s(%s)" (native "settled") d else d in
+          line (p "%s(%s, %s);" view (fst (expr [] place)) d)
       | _ -> ());
       (* With --show, each form's line, as vastra FILE shows it. *)
       match top with
@@ -2515,15 +2583,19 @@ let program ~show path source =
       p "%s(function* () {\n%s\n});" (native "main") (block [ code ])
     else code
   in
-  let code = wraps (String.concat "\n" (texts (fun m _ -> m))) in
+  let file m a = m && a <> Typed && a <> Before in
+  let code = wraps (String.concat "\n" (texts file)) in
   (* What a save sends a page printed with --live: its handlers and views given
      again, as are its functions and constructors, and the values in [fresh]. *)
   let anew = if !live_page then native "anew" else "" in
+  (* The REPL into a page runs what was typed through reply, which a page
+     printed with --live has from the start: it runs tasks. *)
+  if !live_page then ignore (native "reply");
   let again_code fresh =
     let picked m = function
       | Always -> m
       | When n -> m && List.mem n fresh
-      | Never -> false
+      | Never | Typed | Before -> false
     in
     let ctors =
       List.filter_map
@@ -2532,12 +2604,34 @@ let program ~show path source =
     in
     wraps (String.concat "\n" ((p "%s();" anew :: ctors) @ texts picked))
   in
+  (* What was typed at the prompt now, as a task for the page's answer: what it
+     shows, a text or { failed }, for each expression; the values it gave
+     become *1, unless it was only to see them. *)
+  let typed_code ~kept =
+    let ctors = List.rev_map (fun (_, _, _, def) -> def) !typed_ctors in
+    (* The copies of the program's generic functions, which the page may lack
+       for the types this asks for. *)
+    let copies = List.filter (( <> ) "") (List.rev_map (fun f -> f ()) !copied) in
+    let given =
+      [ "for (const value of results) {";
+        "  $[\"*3\"] = $[\"*2\"];";
+        "  $[\"*2\"] = $[\"*1\"];";
+        "  $[\"*1\"] = value;";
+        "}" ]
+    in
+    let typed = texts (fun _ a -> a = Typed) in
+    let body =
+      ctors @ copies @ List.rev !helper_code @ typed @ if kept then given else []
+    in
+    let body = ("const shown = [], results = [];" :: body) @ [ "return shown;" ] in
+    p "(function* () {\n%s\n})" (block body)
+  in
   ( List.rev_map (fun (m, js, used, def) -> (m, js, used (), def)) !constructors,
     texts (fun m _ -> not m),
     String.concat "\n" (List.rev !import_lines @ [ code ]),
     Hashtbl.fold (fun k () acc -> k :: acc) natives [],
     Hashtbl.fold (fun path js acc -> (path, js) :: acc) exports [],
-    vastra, again_code )
+    vastra, again_code, typed_code )
 
 (* The runtime's functions the program uses, and those they use. *)
 let runtime used =
@@ -2600,9 +2694,12 @@ let assign root (path, js) =
       else p "%s.%s = %s;" parent last js
 
 (* The program [source], read from [path], as JavaScript: what its vastra part
-   gives, the whole file, and for --live what a save sends. *)
-let printed ~show path source =
-  let ctors, library, code, natives, exports, name, again = program ~show path source in
+   gives, the whole file, and for --live what a save sends, and what a page's
+   prompt sends. *)
+let printed ~show ?typed ?entry path source =
+  let ctors, library, code, natives, exports, name, again, typed_code =
+    program ~show ?typed ?entry path source
+  in
   let rt, mentioned = runtime natives in
   (* A constructor is defined when the program or the runtime uses it. *)
   let ctors m =
@@ -2655,22 +2752,24 @@ let printed ~show path source =
       (List.concat_map (fun (c, _) -> tops c) pieces
       @ List.map (fun (path, _) -> path_name path) exports)
   in
-  (* What a save sends a page whose vastra part gives [known]: the pieces it
-     lacks, then the program's code again. None when a piece it lacks holds
-     values, which the page must start with. *)
-  let again known fresh =
+  (* What a page whose vastra part gives [known] lacks of it, as code that adds
+     it. None when a piece it lacks holds values, which the page must start
+     with. *)
+  let extend known =
     let lacks names = List.exists (fun n -> not (List.mem n known)) names in
     let missing = List.filter (fun (c, _) -> lacks (tops c)) pieces in
     let paths = List.filter (fun (path, _) -> lacks [ path_name path ]) exports in
     if List.exists (fun (c, runtime) -> runtime && keeps_state c) missing then None
     else
       match List.map fst missing @ List.map (assign name) paths with
-      | [] -> Some (again fresh)
-      | added ->
-          let added = js_string (String.concat "\n" added) in
-          Some (p "%s.extend(%s);\n%s" name added (again fresh))
+      | [] -> Some ""
+      | added -> Some (p "%s.extend(%s);\n" name (js_string (String.concat "\n" added)))
   in
-  (kept, (if !compact then compactify all else all) ^ "\n", again)
+  (* What a save sends such a page: what it lacks, then the program's code
+     again; and what the prompt sends it. *)
+  let again known fresh = Option.map (fun e -> e ^ again fresh) (extend known) in
+  let typed known ~kept = Option.map (fun e -> e ^ typed_code ~kept) (extend known) in
+  (kept, (if !compact then compactify all else all) ^ "\n", again, typed)
 
 let refusals f =
   match f () with
@@ -2684,21 +2783,24 @@ let refusals f =
 let build ~show ~readable ~live:to_live path source =
   live_page := to_live;
   compact := not (readable || to_live);
-  refusals (fun () -> let _, file, _ = printed ~show path source in file)
+  refusals (fun () -> let _, file, _, _ = printed ~show path source in file)
 
 (* For vastra serve, a program printed with --live: what its vastra part gives,
    which a page keeps while it runs; the whole file, for a page that loads it;
-   and what a save sends a page that loaded it, given what the page's vastra
-   part gives and the names fresh since. *)
+   what a save sends a page that loaded it, given what the page's vastra part
+   gives and the names fresh since; and what its prompt sends it. *)
 type live = {
   kept : string list;
   file : string;
   again : string list -> string list -> string option;
+  typed : string list -> kept:bool -> string option;
 }
 
-let live path source =
+(* With [entry]: what a page's prompt took before, [typed], then [entry],
+   typed now, which [typed] gives as a task. *)
+let live ?typed ?entry path source =
   live_page := true;
   compact := false;
   refusals (fun () ->
-      let kept, file, again = printed ~show:false path source in
-      { kept; file; again })
+      let kept, file, again, typed = printed ~show:false ?typed ?entry path source in
+      { kept; file; again; typed })

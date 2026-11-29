@@ -94,13 +94,16 @@ let check file p =
   (source, result)
 
 (* Each page program printed with --live, by its file: a session that has
-   checked what the page runs, so it takes each save as the page's own session
-   would; what the page's vastra part gives; and the top-level expressions it
-   ran. *)
+   checked what the page runs, so it takes each save and what is typed at the
+   prompt as the page's own session would; what the page's vastra part gives;
+   the top-level expressions it ran; what its prompt took, each with its
+   expressions whose task failed; and what was typed there, printed. *)
 type live = {
   session : Session.t;
   kept : string list;
   expressions : (string option * string) list;
+  mutable typed : (string * int list) list;
+  printed : (Digest.t, string) Hashtbl.t;
 }
 
 let lives : (string, live) Hashtbl.t = Hashtbl.create 4
@@ -115,8 +118,15 @@ let print_live p vas source =
           s.run_tasks <- true;
           s.platform <- "js";
           ignore (Session.eval_source ~file:(inside p.base vas) s source);
+          s.elsewhere <- true;
           Hashtbl.replace lives vas
-            { session = s; kept = live.kept; expressions = s.expressions };
+            {
+              session = s;
+              kept = live.kept;
+              expressions = s.expressions;
+              typed = [];
+              printed = Hashtbl.create 8;
+            };
           live.file)
         (Vastra_javascript.live vas source))
 
@@ -157,7 +167,7 @@ let changes vas saved =
           in
           let name = inside p.base vas in
           match again (result, Vastra_javascript.live vas source) with
-          | Ok code -> Some (Ok (name, code, s.restarted))
+          | Ok code -> Some (Ok (name, code, s.restarted, s.notes))
           | Error why ->
               Hashtbl.remove lives vas;
               Some (Error (name, why)))
@@ -245,6 +255,9 @@ let seen = ref false
 (* Each page's address as served, for the top row: counter/, about.html. *)
 let names : (int, string) Hashtbl.t = Hashtbl.create 8
 
+(* The program each page that runs one printed runs, its file. *)
+let runs : (int, string) Hashtbl.t = Hashtbl.create 8
+
 (* The page the REPL talks to: the one that came to the front last; of equals,
    the newest. Under [lock]. *)
 let answering () =
@@ -315,13 +328,15 @@ let rec watch () =
             List.iter
               (fun path ->
                 match Option.bind (real path) (fun (vas, _) -> changes vas file) with
-                | Some (Ok (name, code, restarted)) ->
+                | Some (Ok (name, code, restarted, notes)) ->
                     send "code" (path ^ "\n" ^ code);
                     announce
-                      (if restarted = [] then name ^ ": reloaded, state kept"
-                       else
-                         Printf.sprintf "%s: reloaded; %s started again" name
-                           (quoted restarted))
+                      (String.concat "\n"
+                         ((if restarted = [] then name ^ ": reloaded, state kept"
+                           else
+                             Printf.sprintf "%s: reloaded; %s started again" name
+                               (quoted restarted))
+                         :: notes))
                 | Some (Error (name, why)) ->
                     send "vas" path;
                     announce (Printf.sprintf "%s: started again, because %s" name why)
@@ -342,17 +357,20 @@ let build = Digest.to_hex (Digest.string Vastra_js.source)
 let forget page =
   Mutex.protect lock (fun () ->
       pages := List.filter (fun (p, _) -> p <> page) !pages;
-      Hashtbl.remove names page);
+      Hashtbl.remove names page;
+      Hashtbl.remove runs page);
   tell ()
 
 (* A page's connection: its messages since it connected, and now and then a
    ping, whose failure ends a connection the page has closed. *)
-let live ~name front (module Page : H.SERVER_SENT_GENERATOR) =
+let live ~name ?program front (module Page : H.SERVER_SENT_GENERATOR) =
   let me, start, open_ =
     Mutex.protect lock (fun () ->
         let me = fresh () in
         pages := (me, front) :: !pages;
         Hashtbl.replace names me name;
+        let program = Option.bind program (Hashtbl.find_opt watched) in
+        Option.iter (fun (vas, _) -> Hashtbl.replace runs me vas) program;
         (me, Dynarray.length messages, List.length !pages))
   in
   seen := true;
@@ -384,22 +402,11 @@ let live ~name front (module Page : H.SERVER_SENT_GENERATOR) =
    with _ -> ());
   forget me
 
-(* The REPL's requests (Session.respond), answered by the page that came to the
-   front last; of equals (pages never in front, say), the newest. *)
-let ask url request arg =
-  let send () =
-    Mutex.protect lock (fun () ->
-        Option.map
-          (fun page ->
-            let id = fresh () in
-            Dynarray.add_last messages
-              (Some page, Printf.sprintf "repl\n%d\n%s\n%s" id request arg);
-            (id, page))
-          (answering ()))
-  in
-  (* A page that closes before answering (its bye, or a failed ping) ends the
-     wait at once. What it ran is not known, so an evaluation is run again only
-     if you say so, in a tab still open. *)
+(* Waits for [page]'s answer to request [id]. A page that closes before
+   answering (its bye, or a failed ping) ends the wait at once. What it ran is
+   not known, so an evaluation is run again only if you say so, in a tab still
+   open. *)
+let rec waited request (id, page) tries =
   let closed () =
     let left = Mutex.protect lock (fun () -> !pages <> []) in
     if left && String.starts_with ~prefix:"eval" request then Repl.offer_again ();
@@ -407,31 +414,172 @@ let ask url request arg =
         ("the tab closed before answering, so what it ran is not known"
         ^ if left then "; another tab is open" else "") ]
   in
-  let rec wait (id, page) tries =
-    match
-      Mutex.protect lock (fun () ->
-          (Hashtbl.find_opt answers id, List.mem_assoc page !pages))
-    with
-    | Some answer, _ -> Session.decode answer
-    | None, false -> closed ()
-    | None, true when tries = 0 -> [ Session.refused "the page did not answer" ]
-    | None, true ->
-        Thread.delay 0.01;
-        wait (id, page) (tries - 1)
+  match
+    Mutex.protect lock (fun () ->
+        (Hashtbl.find_opt answers id, List.mem_assoc page !pages))
+  with
+  | Some answer, _ -> Session.decode answer
+  | None, false -> closed ()
+  | None, true when tries = 0 -> [ Session.refused "the page did not answer" ]
+  | None, true ->
+      Thread.delay 0.01;
+      waited request (id, page) (tries - 1)
+
+(* [arg], typed at the prompt of a page that runs [vas] printed, as the page
+   runs it, after what its prompt took before; once for each, as the REPL asks
+   again for a result it holds. *)
+let printed_entry l vas source arg ~peek =
+  let key =
+    let typed = string_of_int (List.length l.typed) in
+    Digest.string (String.concat "\000" [ source; arg; typed; string_of_bool peek ])
   in
-  let rec connected () =
-    Thread.delay 0.05;
-    match send () with
-    | Some asked -> wait asked 1000
-    | None when Atomic.get Eval.stop ->
-        [ Session.refused "stopped waiting for a page: nothing ran" ]
-    | None -> connected ()
+  match Hashtbl.find_opt l.printed key with
+  | Some code -> Ok code
+  | None -> (
+      match Vastra_javascript.live ~typed:l.typed ~entry:arg vas source with
+      | Error why -> Error why
+      | Ok live -> (
+          match live.typed l.kept ~kept:(not peek) with
+          | None ->
+              Error "this needs a part of the runtime the page started without"
+          | Some code ->
+              if Hashtbl.length l.printed > 64 then Hashtbl.reset l.printed;
+              Hashtbl.replace l.printed key code;
+              Ok code))
+
+(* The parts serve's session gave an evaluation, each expression's with the
+   value the page gave it, or why its task failed; and the place of each that
+   failed. *)
+let rec filled (parts : Session.part list) (given : Session.part list) i =
+  match (parts, given) with
+  | Outcome (Evaluated { ty; _ }) :: rest, Outcome (Evaluated { value; _ }) :: more ->
+      (Session.Outcome (Evaluated { value; ty }), None) :: filled rest more (i + 1)
+  | Outcome (Evaluated _) :: rest, failed :: more ->
+      (failed, Some i) :: filled rest more (i + 1)
+  | part :: rest, given -> (part, None) :: filled rest given i
+  | [], _ -> []
+
+(* What a page that runs [vas] printed answers to an evaluation: serve's
+   session of it, which runs nothing, checks and types what was typed, and the
+   page runs it printed and gives the values. *)
+let typed_answer page vas request arg =
+  let width =
+    match String.index_opt request ' ' with
+    | Some i -> String.sub request i (String.length request - i)
+    | None -> ""
+  in
+  let peek = String.starts_with ~prefix:"peek" request in
+  let problem = function Session.Problem _ -> true | _ -> false in
+  let checked =
+    Mutex.protect checking (fun () ->
+        match (Hashtbl.find_opt lives vas, Hashtbl.find_opt programs vas) with
+        | Some l, Some { good = Some source; _ } -> (
+            let s = l.session in
+            (* Checked as a peek: what becomes *1 waits for the page's answer. *)
+            let parts = Session.respond s ("peek" ^ width) arg in
+            let asked = (s.results, (if peek then [] else s.notes), s.changed) in
+            if List.exists problem parts then Error parts
+            else
+              match printed_entry l vas source arg ~peek with
+              | Error why -> Error [ Session.refused why ]
+              | Ok code ->
+                  let at = List.length l.typed in
+                  if not peek then l.typed <- l.typed @ [ (arg, []) ];
+                  Ok (l, at, parts, asked, code))
+        | _ -> Error [ Session.refused "this page's program is not known yet" ])
+  in
+  match checked with
+  | Error parts -> parts
+  | Ok (l, at, parts, (results, notes, changed), code) ->
+      let id = fresh () in
+      Mutex.protect lock (fun () ->
+          Dynarray.add_last messages (Some page, Printf.sprintf "run\n%d\n%s" id code));
+      let outcome = function Session.Outcome _ -> true | _ -> false in
+      let given, others = List.partition outcome (waited request (id, page) 1000) in
+      if List.exists problem others then others
+      else
+        let filled = filled parts given 0 in
+        let failed = List.filter_map snd filled in
+        let push i r = if not (List.mem i failed) then Session.push_result l.session r in
+        let failures j (t, f) = if j = at then (t, failed) else (t, f) in
+        if not peek then
+          Mutex.protect checking (fun () ->
+              List.iteri push results;
+              l.typed <- List.mapi failures l.typed);
+        let kept =
+          if changed = [] then []
+          else
+            [ Printf.sprintf
+                "note: %s changed type; the running program keeps the version it started \
+                 with (save the file to start it again)"
+                (quoted changed) ]
+        in
+        others @ List.map fst filled @ List.map (fun n -> Session.Note n) (notes @ kept)
+
+(* What a page that runs [vas] printed answers to the REPL: an evaluation as
+   above, :dir with the page's values, the rest serve's session alone. *)
+let printed_answer page vas request arg =
+  let session () = Option.map (fun l -> l.session) (Hashtbl.find_opt lives vas) in
+  let unknown = [ Session.refused "this page's program is not known yet" ] in
+  match List.hd (String.split_on_char ' ' request) with
+  | "eval" | "peek" -> typed_answer page vas request arg
+  | "dir" ->
+      let names =
+        Mutex.protect checking (fun () ->
+            Option.fold (session ()) ~none:[] ~some:Session.changing)
+      in
+      let values =
+        if arg <> "" || names = [] then []
+        else
+          List.filter_map
+            (function Session.Outcome (Evaluated { value; _ }) -> Some value | _ -> None)
+            (typed_answer page vas "peek" (String.concat "\n" names))
+      in
+      let value name =
+        if List.length values <> List.length names then None
+        else List.assoc_opt name (List.combine names values)
+      in
+      Mutex.protect checking (fun () ->
+          match session () with
+          | Some s ->
+              List.filter_map
+                (fun l -> if l = "" then None else Some (Session.Note l))
+                (String.split_on_char '\n' (Session.dir ~value s arg))
+          | None -> unknown)
+  | _ ->
+      Mutex.protect checking (fun () ->
+          match session () with Some s -> Session.respond s request arg | None -> unknown)
+
+(* The REPL's requests (Session.respond), answered by the page that came to the
+   front last; of equals (pages never in front, say), the newest: as above when
+   it runs printed code, else by its vastra.js. *)
+let rec ask url request arg =
+  let asked =
+    Mutex.protect lock (fun () ->
+        Option.map
+          (fun page ->
+            match Hashtbl.find_opt runs page with
+            | Some vas -> `Printed (page, vas)
+            | None ->
+                let id = fresh () in
+                Dynarray.add_last messages
+                  (Some page, Printf.sprintf "repl\n%d\n%s\n%s" id request arg);
+                `Sent (id, page))
+          (answering ()))
   in
   (* An evaluation given before any page has connected waits for the first
-    . The other requests (checks as you type, completion) don't: they
+     one. The other requests (checks as you type, completion) don't: they
      would hold up the ones behind them. *)
-  match send () with
-  | Some asked -> wait asked 1000
+  let rec connected () =
+    Thread.delay 0.05;
+    if Mutex.protect lock (fun () -> !pages <> []) then ask url request arg
+    else if Atomic.get Eval.stop then
+      [ Session.refused "stopped waiting for a page: nothing ran" ]
+    else connected ()
+  in
+  match asked with
+  | Some (`Printed (page, vas)) -> printed_answer page vas request arg
+  | Some (`Sent sent) -> waited request sent 1000
   | None when String.starts_with ~prefix:"eval" request ->
       (* A Ctrl+C is for what was running when it came. *)
       Atomic.set Eval.stop false;
@@ -610,7 +758,7 @@ let run ~port folder =
       (fun req (module Page : H.SERVER_SENT_GENERATOR) ->
         let query = H.Request.query req in
         if List.assoc_opt "build" query = Some build then
-          live ~name:(page_name req)
+          live ~name:(page_name req) ?program:(List.assoc_opt "program" query)
             (Option.value ~default:0 (Option.bind (List.assoc_opt "front" query) int_of_string_opt))
             (module Page)
         else (

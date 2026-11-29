@@ -800,12 +800,85 @@ check("a save of a file it requires loads it again",
   await until(async () => (await text("h1")) === "Printed again"), true);
 check("serve says which file",
   await heard("page.vas: started again, because parts/label.vas changed", since), true);
-check("the REPL says it can't reach the page yet",
-  await heard("this page runs printed code, which the REPL doesn't reach yet", ask("(+ 1 2)")), true);
+check("the REPL reaches the page loaded again, and its module's new code",
+  await heard('"Printed again" : String', ask("(label/heading)")), true);
 await open("/fixtures/js/printed.html");
 check("its imports are found: a package in node_modules, and a module beside the page",
   await until(async () => (await text("#greeting")) === "hello, printed" && (await text("#area")) === "area 12"),
   true);
+
+// The REPL into a page that runs printed code: serve's session of its program
+// checks and types what is typed, and the page runs it printed and gives the
+// values.
+console.log("vastra serve's terminal, a REPL into a page that runs printed code:");
+since = terminal.length;
+await evaluate("localStorage.clear()");
+await open("/fixtures/counter/printed.html");
+await heard("page connected", since);
+check("an expression", await heard("3 : Int", ask("(+ 1 2)")), true);
+check("a task runs in the page", await heard("42 : Int", ask("(task/map (task/succeed 41) inc)")), true);
+await click("+");
+await click("+");
+check("a name gives its live value", await heard("4 : Int", ask("total")), true);
+check("*1 is that value", await heard("4 : Int", ask("*1")), true);
+check(":dir shows the page's values", await heard("total : Int  = 4", ask(":dir")), true);
+ask("(set! total 100)");
+check("set! changes the page", await until(async () => (await text(".count")) === "100"), true);
+check("a value the program cannot take is rejected before the page runs anything",
+  await heard("type error:", ask('(set! total "a lot")')), true);
+check("and the page is unchanged", await state(), ["100", "2"]);
+ask("@(count-by! +)");
+check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
+check("a task that fails says why", await heard('task failed: "no"', ask('(task/fail "no")')), true);
+check("and gives no value: *1 is the one before", await heard("unit : Unit", ask("*1")), true);
+await type("3");
+ask('(fn parse-step [text] (match (string/to-int (string/trim text)) [(Some n) (if (> n 2) (Err "Too big.") (Ok n))] [None (Err "The step must be a whole number.")]))');
+check("a redefinition reaches the running page",
+  await until(async () => (await text(".error")) === "Too big."), true);
+ask('(view "#app" (html [:h1 "replaced"]))');
+check("a view at the prompt replaces the one of its place",
+  await until(async () => (await text("h1")) === "replaced"), true);
+fs.appendFileSync(counterVas, "\n; saved for the printed page\n");
+check("saving the file brings its own back", await until(async () => (await text("h1")) === "Live counter"), true);
+check("with the state", await state(), ["102", "3"]);
+check("and its own definitions", await text(".error"), null);
+check("the REPL goes on with the new code", await heard('"total 102" : String',
+  ask('(fn shown! [] (str "total " total))\n(shown!)')), true);
+
+// A page that runs printed code, its state changed along paths from the
+// prompt; what it prints comes back with the answer.
+console.log("a page that runs printed code, changed from the prompt:");
+since = terminal.length;
+await open("/fixtures/printed/cards.html");
+await heard("page connected", since);
+const cards = () => evaluate(`[...document.querySelectorAll(".card")].map((c) => [c.textContent, c.className])`);
+ask("(update! table :cards 2 :face-up not)");
+check("update! along a path", await until(async () => (await cards())[2][1] === "card face-up"), true);
+ask('(set! table :cards 0 :name "zero")');
+check("set! along a path", await until(async () => (await cards())[0][0] === "zero"), true);
+ask("(set! table :back Stars)");
+check("set! a constructor",
+  await until(async () => (await evaluate(`document.querySelector("main").className`)) === "table stars"), true);
+check("a value of the wrong type is rejected", await heard("type error:", ask("(set! table :message 3)")), true);
+check("a value is written as the page's session writes it",
+  await heard('{:message "Pick a card.", :cards [{:name "zero", :face-up false}', ask("table")), true);
+check("what the page prints comes back with the answer",
+  await heard("hello from the page\nunit : Unit", ask('(console/print "hello from the page")')), true);
+
+// A save removes the code typed at the prompt that used what it removed.
+console.log("a page that runs printed code, the names a save removes:");
+fs.writeFileSync(namesVas, "(type Mood Calm Busy)\n(let game 1)\n(let score 2)\n");
+since = terminal.length;
+await open("/fixtures/names/printed.html");
+await heard("page connected", since);
+await heard("doubled : ", ask("(fn doubled [] (* 2 score))"));
+await heard("calm : ", ask("(fn calm [] Calm)"));
+since = rewrite(namesVas, "(type Mood Calm Busy)\n", "", "(let score 2)\n", "");
+check("deleting definitions removes the prompt's code that uses them, named",
+  await heard("note: removed `doubled`, typed at the prompt, which used `score`", since), true);
+names = await listed();
+check("and they are gone", ["game : Int", "score", "doubled", "Mood", "calm"]
+  .map((name) => names.includes(name)), [true, false, false, false, false]);
 
 // Two pages: the REPL talks to the one whose tab came to the front last,
 // also after the other reloads, and to the other once that one closes.
@@ -849,6 +922,24 @@ ask("(set! total 10)");
 check("a page that goes away hands the REPL to the one in front before",
   await until(async () => (await count(sessionId)) === "10"), true);
 await send("Target.closeTarget", { targetId: second });
+
+// Two pages that run printed code: the same.
+console.log("vastra serve, two pages that run printed code:");
+since = terminal.length;
+await open("/fixtures/counter/printed.html");
+const third = (await send("Target.createTarget", { url: base + "/fixtures/counter/printed.html" })).result.targetId;
+const beside = (await send("Target.attachToTarget", { targetId: third, flatten: true })).result.sessionId;
+check("serve says which page the REPL talks to",
+  await heard("page connected (2 open: the REPL talks to the one you last looked at)", since), true);
+await toFront(sessionId);
+ask("(set! total 7)");
+check("the REPL talks to the page that came to the front",
+  await until(async () => (await count(sessionId)) === "7"), true);
+await toFront(beside);
+ask("(set! total 8)");
+check("another page coming to the front takes it", await until(async () => (await count(beside)) === "8"), true);
+check("the first page is unchanged", await count(sessionId), "7");
+await send("Target.closeTarget", { targetId: third });
 
 ws.close();
 // Chrome's helper processes outlive the main one: end the whole group.

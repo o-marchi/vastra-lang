@@ -1,7 +1,8 @@
 (* A printed program takes the runtime.js paragraphs it uses, and those they
-   name, by name. So every paragraph has a name the printer reads, and every
-   name it uses is another paragraph's, the platform's or a constructor's:
-   anything else would be missing from a program when it ran. *)
+   name, by name. So every paragraph has a name the printer reads, which no
+   other has, and every name it uses is another paragraph's, the platform's or
+   a constructor's: anything else would be missing from a program when it ran,
+   or another paragraph would run in its place. *)
 
 let platform =
   [ "Array"; "ArrayBuffer"; "BigInt"; "Date"; "Error"; "Math"; "Number"; "Object"; "Set"; "String";
@@ -23,7 +24,10 @@ let () =
         (fun u -> if known u then None else Some (name ^ " uses " ^ u ^ ", which no paragraph defines"))
         (Vastra_javascript.undeclared code)
   in
-  match List.concat_map problems paragraphs with
+  let twice n = List.length (List.filter (( = ) n) named) > 1 in
+  let twice = List.sort_uniq compare (List.filter twice named) in
+  let twice = List.map (( ^ ) "two paragraphs are named ") twice in
+  match List.concat_map problems paragraphs @ twice with
   | [] -> ()
   | found ->
       List.iter (fun p -> prerr_endline ("FAILED: " ^ p)) found;

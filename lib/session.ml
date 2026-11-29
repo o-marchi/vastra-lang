@@ -84,6 +84,10 @@ type t = {
          it (not the prelude's or a required module's), newest first; for Compile *)
   mutable check_only : bool; (* check, but do not evaluate values or expressions *)
   mutable definitions_only : bool; (* check top-level expressions, do not run them *)
+  mutable elsewhere : bool;
+      (* with check_only: the program runs elsewhere, a page that runs it printed,
+         so an expression's task is shown as what it gives and its type is kept
+         for *1, as it would run here *)
   mutable loading : string list; (* the modules being loaded, the innermost first *)
   mutable expressions : (string option * string) list;
       (* the text of the user's top-level expressions in the last accepted submission,
@@ -828,6 +832,14 @@ and run_top s st text node top =
       (st, Declared ("view " ^ v.shown))
   | Expr _ when s.check_only || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
+      let scheme =
+        match scheme.ty with
+        | Con ("Task", [ _; result ]) when s.elsewhere && s.run_tasks ->
+            { scheme with ty = result }
+        | _ -> scheme
+      in
+      if s.elsewhere && (not s.definitions_only) && s.loading = [] then
+        s.results <- s.results @ [ (Value.Unit, scheme) ];
       ( st,
         Evaluated
           {
@@ -1357,6 +1369,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       trace = None;
       check_only = false;
       definitions_only = false;
+      elsewhere = false;
       expressions = [];
       file = None;
       source = "";
@@ -1515,14 +1528,16 @@ let push_result s result =
 (* :dir: the session's own definitions, or every name starting with a
    prefix, each with its type; a name the code changes also shows its live
    value. *)
-let dir s prefix =
+let dir ?value s prefix =
   let st = s.state in
   let line (typed, q) =
     match Env.find_opt q st.env.vars with
     | Some scheme ->
         let value =
-          match Env.find_opt (key st q) st.values with
-          | Some { contents = v } when Env.mem q st.env.changing ->
+          match (value, Env.find_opt (key st q) st.values) with
+          | Some f, _ when Env.mem q st.env.changing ->
+              Option.fold (f typed) ~none:"" ~some:(( ^ ) "  = ")
+          | None, Some { contents = v } when Env.mem q st.env.changing ->
               "  = " ^ Value.to_string ~name:(short st) v
           | _ -> ""
         in
@@ -1548,6 +1563,18 @@ let dir s prefix =
         (List.sort_uniq compare (List.filter (String.starts_with ~prefix) (names s)))
   in
   String.concat "\n" (List.filter_map line names)
+
+(* The names :dir shows with their values, the session's own that the
+   program's code changes, as :dir writes them. For a page that runs the
+   program printed: the values are the page's, given to dir. *)
+let changing s =
+  let st = s.state in
+  List.filter_map
+    (fun q ->
+      if (Env.find q st.defs).user && Env.mem q st.env.changing then
+        Some (if resolve st (short st q) = q then short st q else q)
+      else None)
+    st.order
 
 (* What a REPL request gives. Its terminal shows each part in its own
    way; piped input prints [text]. [Output] is what tasks printed, in a page. *)
