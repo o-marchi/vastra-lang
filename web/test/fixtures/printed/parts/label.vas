@@ -1,0 +1,3 @@
+(ns parts.label)
+
+(fn heading [] "Printed")

@@ -1,0 +1,15 @@
+;; A page that runs printed code, for the browser checks: it loads page.js, which
+;; vastra serve prints from this file and parts/label.vas, and a save of either
+;; that checks reloads it.
+
+(ns page (:require [vastra.html :as html :refer [html]] [parts.label :as label]))
+
+(type Msg Add)
+(let total 0)
+(on Add (set! total (inc total)))
+
+(view "#app"
+  (html [:main
+         [:h1 (html/text (label/heading))]
+         [:p {:class "count"} (html/text (str total))]
+         [:button {:on-click Add} "+"]]))

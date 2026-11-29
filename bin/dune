@@ -5,6 +5,19 @@
  (libraries vastra vastra.window vastra.javascript terminal unix threads.posix
   tiny_httpd))
 
+; vastra serve adds bootstrap.js to a page's printed program.
+
+(rule
+ (target bootstrap_js.ml)
+ (deps bootstrap.js)
+ (action
+  (with-stdout-to
+   %{target}
+   (progn
+    (echo "let source = {bootstrap_js|")
+    (cat bootstrap.js)
+    (echo "|bootstrap_js}\n")))))
+
 ; vastra serve gives pages the vastra.js this command was built with.
 
 (rule

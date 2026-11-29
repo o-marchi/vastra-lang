@@ -754,6 +754,38 @@ since = rewrite(tableVas, ':theme   "dark"', ':mood    "calm"');
 check("a definition typed at the prompt that no longer checks is removed, and the REPL says so",
   await heard("note: removed `theme!`, typed at the prompt, which no longer checks: missing key :theme", since), true);
 
+// A page that loads its program by the name vastra build --js gives it: serve
+// prints the program, with the bootstrap, and the page runs JavaScript only.
+console.log("vastra serve, a page that runs printed code:");
+await open("/fixtures/printed/index.html");
+check("serve prints page.vas, and the page draws it",
+  await until(async () => (await text(".count")) === "0"), true);
+check("with no vastra.js in the page", await evaluate("typeof vastraServe"), "undefined");
+check("the program's names are entries of $", await evaluate("typeof $.total"), "number");
+await click("+");
+check("it runs: + counts", await text(".count"), "1");
+const printedVas = path.join(site, "fixtures/printed/page.vas");
+since = rewrite(printedVas, '"+"]', '"Add"]');
+check("a save that checks reloads the page",
+  await until(async () => (await evaluate(`document.querySelector("button")?.textContent`)) === "Add"), true);
+since = rewrite(printedVas, "(let total 0)", '(let total "none")');
+check("a save that doesn't check is told in the terminal",
+  await heard("page.vas: not taken", since), true);
+check("its error stays out of the page", await text(".vastra-error"), null);
+await click("Add");
+check("and the page keeps running", await text(".count"), "1");
+rewrite(printedVas, '(let total "none")', "(let total 0)");
+await until(async () => (await text(".count")) === "0");
+rewrite(path.join(site, "fixtures/printed/parts/label.vas"), '"Printed"', '"Printed again"');
+check("a save of a file it requires reloads it too",
+  await until(async () => (await text("h1")) === "Printed again"), true);
+check("the REPL says it can't reach the page yet",
+  await heard("this page runs printed code, which the REPL doesn't reach yet", ask("(+ 1 2)")), true);
+await open("/fixtures/js/printed.html");
+check("its imports are found: a package in node_modules, and a module beside the page",
+  await until(async () => (await text("#greeting")) === "hello, printed" && (await text("#area")) === "area 12"),
+  true);
+
 // Two pages: the REPL talks to the one whose tab came to the front last,
 // also after the other reloads, and to the other once that one closes.
 console.log("vastra serve, two pages:");

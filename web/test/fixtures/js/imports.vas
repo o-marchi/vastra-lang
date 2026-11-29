@@ -1,0 +1,21 @@
+;; imports.vas, printed: what it imports is found as vastra.js finds it.
+
+(ns imports
+  (:require [vastra.js :as js] [vastra.html :as html :refer [html]])
+  (:import [greet "greeter"] [shapes "./shapes.mjs"]))
+
+(let greeting "")
+(let area 0)
+
+(fn start! []
+  (let hello::String @(js/call greet ["printed"]) [(Err why) unit])
+  (let a::Int @(js/method shapes "area" [3 4]) [(Err why) unit])
+  (set! greeting hello)
+  (set! area a))
+
+(later (start!))
+
+(view "#app"
+  (html [:main
+         [:p {:id "greeting"} (html/text greeting)]
+         [:p {:id "area"} (html/text (str "area " area))]]))

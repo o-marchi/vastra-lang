@@ -405,6 +405,63 @@ let run ~port folder =
           | None | (exception Unix.Unix_error _) -> Filename.dirname real)
       | _ -> Filename.dirname real
     in
+    (* A program asked for by the name vastra build --js gives it, counter.js
+       beside counter.vas: the version that passed last, printed for a page that
+       takes new definitions, with the bootstrap that keeps the page in touch
+       with serve. Its files are watched, so a save that checks reloads it. *)
+    let printed req vas =
+      let path real = "/" ^ inside root real in
+      let register real =
+        Mutex.protect checking (fun () ->
+            if not (Hashtbl.mem programs real) then
+              Hashtbl.replace programs real
+                { path = path real; base = page_folder req real; good = None;
+                  reads = [] });
+        Mutex.protect lock (fun () ->
+            if not (Hashtbl.mem watched (path real)) then
+              Hashtbl.replace watched (path real) (real, (Unix.stat real).st_mtime))
+      in
+      register vas;
+      (match take vas with Ok _ -> show () | Error (_, error) -> show ?error ());
+      let p = Hashtbl.find programs vas in
+      let reads = List.filter (String.starts_with ~prefix:(root ^ "/")) p.reads in
+      List.iter register reads;
+      let printing source =
+        Mutex.protect checking (fun () ->
+            Vastra_javascript.build ~show:false ~readable:true ~live:true vas source)
+      in
+      let code =
+        match Option.map printing p.good with
+        | None -> ""
+        | Some (Ok code) -> code
+        | Some (Error why) ->
+            announce why;
+            ""
+      in
+      (* A page can't find a package from its name: the bootstrap does, first,
+         as an import is found before any code runs. *)
+      let imported line =
+        match String.split_on_char ' ' line with
+        | "import" :: "*" :: "as" :: m :: "from" :: spec ->
+            let spec = String.concat " " spec in
+            Some (Printf.sprintf "const %s = await serveImport(%s);" m
+                    (String.sub spec 0 (String.length spec - 1)))
+        | _ -> None
+      in
+      let lines = String.split_on_char '\n' code in
+      let imports = List.filter_map imported lines in
+      let rest = List.filter (fun l -> imported l = None) lines in
+      let code = String.concat "\n" (imports @ rest) in
+      let js = Vastra_javascript.js_string in
+      let files = String.concat ", " (List.map (fun f -> js (path f)) (vas :: reads)) in
+      Printf.sprintf "%s\n%s\nserve(%s, [%s]);\n" code Bootstrap_js.source (js build)
+        files
+    in
+    let beside path =
+      match file (Filename.remove_extension path ^ ".vas") with
+      | `File vas when Filename.extension path = ".js" -> Some vas
+      | _ -> None
+    in
     H.add_middleware server ~stage:(`Stage 1) (fun handler req ~resp ->
         let path = H.Util.get_non_query_path req.H.Request.path in
         (* While developing, the browser asks again every time. *)
@@ -412,6 +469,11 @@ let run ~port folder =
         if Filename.basename path = "vastra.js" then
           resp
             (H.Response.make_string ~headers:[ ("Content-Type", "text/javascript") ] (Ok script))
+        else if beside path <> None then
+          resp
+            (H.Response.make_string
+               ~headers:[ ("Content-Type", "text/javascript") ]
+               (Ok (printed req (Option.get (beside path)))))
         else
           match file path with
           | `Outside -> resp (H.Response.make_raw ~code:403 "outside the served folder")
