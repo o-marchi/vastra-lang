@@ -795,7 +795,17 @@ let program ~show ?(typed = []) ?entry path source =
       | Ok _ -> ())
     entry;
   let entries = List.rev (Option.value s.trace ~default:[]) in
-  let how = Compile.globals entries and needed = Compile.needed entries in
+  (* With --live, each definition of the program's own is printed, for the
+     prompt, and so is what it uses. *)
+  let roots =
+    let own i (top, _, shown) =
+      match top with
+      | Def { name; _ } when !live_page && (shown || i >= before) -> [ name.name ]
+      | _ -> []
+    in
+    List.concat (List.mapi own entries)
+  in
+  let how = Compile.globals entries and needed = Compile.needed ~roots entries in
   let used n = Hashtbl.mem needed n in
   let shown n = Infer.shown s.state.env n in
   let tag n = let n = unversioned n in match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
@@ -1580,7 +1590,10 @@ let program ~show ?(typed = []) ?entry path source =
         List.iter (fun (c, _) -> Hashtbl.replace in_shapes c ()) words;
         p "{ words: [%s] }" (String.concat ", " (List.map (fun (c, w) -> p "[%s, %s]" (js_string w) (ctor_js c)) words))
     | Json -> "\"Json\""
-    | Message _ -> fail "a message from JavaScript"
+    | Message ctors ->
+        let values ss = String.concat ", " (List.map shape_js ss) in
+        let ctor (c, ss) = p "[%s, [%s]]" (js_string (tag c)) (values ss) in
+        p "[%s]" (String.concat ", " (List.map ctor ctors))
   in
   let rec expr env (e : expr) : string * int =
     let tail = !tail_call in
@@ -1966,11 +1979,20 @@ let program ~show ?(typed = []) ?entry path source =
     | "sqrt", [ x ] -> (p "Math.sqrt(%s)" (go x), call)
 
     | "#spare", [ b ] -> (p "%s(%s)" (native "spare") (go b), call)
-    (* What JavaScript gives back is decoded by the type on its let, if any. *)
-    | ("vastra.js/global" | "vastra.js/get" | "vastra.js/call*" | "vastra.js/method*" | "vastra.js/new*" | "vastra.http/get"), _ ->
+    (* JavaScript reaches a page's vastra part as vastra.send. *)
+    | "vastra.js/receive*", _ when not (Hashtbl.mem exports [ "send" ]) ->
+        Hashtbl.replace natives "jsSend" ();
+        Hashtbl.replace exports [ "send" ] "jsSend";
+        native_call env n f xs
+    (* What JavaScript gives back is decoded by the type on its let, if any;
+       what it sends the page, by the messages' types. *)
+    | ( "vastra.js/global" | "vastra.js/get" | "vastra.js/call*" | "vastra.js/method*"
+      | "vastra.js/new*" | "vastra.http/get" | "vastra.js/message*"
+      | "vastra.js/receive*" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
         (layout (value_of n ^ "(") (shape :: args xs) ")", call)
     | "vastra.js/value", [ x ] -> js_value x
+    | "vastra.js/to-json", [ x ] -> (p "%s(%s)" (native "json") (go x), call)
     | "vastra.js/set", [ o; k; v ] -> (layout (value_of n ^ "(") [ go o; go k; fst (js_value v) ] ")", call)
     | "vastra.js/reply", [ x ] -> expr env x
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
@@ -2513,21 +2535,31 @@ let program ~show ?(typed = []) ?entry path source =
           (* Run for what it does, a send! or a set!, as vastra run runs it. *)
           | _ -> List.iter line (stmts [] e (fun v -> [ v ^ ";" ])))
       | On { handler; waits; _ } -> (
+          let on takes env params binds body =
+            let ret v = (if v = "undefined" then [] else [ v ^ ";" ]) @ [ "return;" ] in
+            line
+              (p "%s(%s, %s(%s)%s {\n%s\n});" (native "on") takes
+                 (if waits then "function* " else "")
+                 (String.concat ", " params) (if waits then "" else " =>")
+                 (block (binds @ ending (stmts ~task:waits env body ret))))
+          in
+          let var (q : pattern) = match q.pat with PVar _ -> true | _ -> false in
+          let named (env, js) n = let env, j = bind env n in (env, js @ [ j ]) in
           match (Ast.handler_pattern handler, Ast.handler_body handler) with
-          | Some { pat = PCtor (c, ps); _ }, Some body ->
+          | Some { pat = PCtor (c, ps); _ }, Some body when List.for_all var ps ->
               let env, params =
-                List.fold_left
-                  (fun (env, ps) (q : pattern) ->
-                    match q.pat with
-                    | PVar n -> let env, js = bind env n in (env, ps @ [ js ])
-                    | PWild -> (env, ps @ [ "_" ])
-                    | _ -> fail "a handler's pattern")
-                  ([], []) ps
+                List.fold_left named ([], []) (List.concat_map names ps)
               in
-              line
-                (p "%s(%s, %s(%s)%s {\n%s\n});" (native "on") (js_string (tag c)) (if waits then "function* " else "")
-                   (String.concat ", " params) (if waits then "" else " =>")
-                   (block (ending (stmts ~task:waits env body (fun v -> (if v = "undefined" then [] else [ v ^ ";" ]) @ [ "return;" ])))));
+              on (js_string (tag c)) env params [] body
+          (* Any other pattern: a test of the message, which is given whole. *)
+          | Some pat, Some body ->
+              let _, it = bind [] "message" in
+              let tests, names = pattern it pat in
+              let env, js = List.fold_left named ([], []) (List.map fst names) in
+              let bind j (_, access) = p "const %s = %s;" j access in
+              let binds = List.map2 bind js names in
+              let test = if tests = [] then "true" else String.concat " && " tests in
+              on (p "(%s) => %s" it test) env [ it ] binds body
           | _ -> fail "a handler's pattern")
       (* The ES modules the program's files import: each one's default export
          if it has one, else the module. *)
@@ -2651,12 +2683,17 @@ let runtime used =
   ( List.map (fun (c, _) -> if !compact then shorten c else c) chunks,
     fun n -> List.exists (fun (_, words) -> List.mem n words) chunks )
 
-(* What the program reaches in vastra, by path: { on, html: { element: htmlElement } }. *)
+(* What the program reaches in vastra, by path: { on, html: { element: htmlElement } }.
+   A name set! changes is read through a getter; with --live, the prompt sets it
+   through a setter, also a name of another file the page requires. *)
 let rec object_ entries =
   let heads = List.sort_uniq compare (List.map (fun (path, _) -> List.hd path) entries) in
   let item k =
     match List.filter (fun (path, _) -> List.hd path = k) entries with
-    | [ ([ _ ], js) ] when String.starts_with ~prefix:"get:" js -> p "get %s() { return %s; }" k (String.sub js 4 (String.length js - 4))
+    | [ ([ _ ], js) ] when String.starts_with ~prefix:"get:" js ->
+        let x = String.sub js 4 (String.length js - 4) in
+        let set = if !live_page then p ", set %s(v) { %s = v; }" k x else "" in
+        p "get %s() { return %s; }%s" k x set
     | [ ([ _ ], js) ] -> if js = k then k else p "%s: %s" k js
     | group -> p "%s: %s" k (object_ (List.filter_map (fun (path, js) -> match path with _ :: (_ :: _ as rest) -> Some (rest, js) | _ -> None) group))
   in
@@ -2689,8 +2726,10 @@ let assign root (path, js) =
   | last :: heads ->
       let parent = List.fold_left (p "(%s.%s ??= {})") root (List.rev heads) in
       if String.starts_with ~prefix:"get:" js then
-        p "Object.defineProperty(%s, \"%s\", { get: () => %s, enumerable: true });"
-          parent last (String.sub js 4 (String.length js - 4))
+        let x = String.sub js 4 (String.length js - 4) in
+        let set = if !live_page then p ", set: (v) => (%s = v)" x else "" in
+        p "Object.defineProperty(%s, \"%s\", { get: () => %s%s, enumerable: true });"
+          parent last x set
       else p "%s.%s = %s;" parent last js
 
 (* The program [source], read from [path], as JavaScript: what its vastra part

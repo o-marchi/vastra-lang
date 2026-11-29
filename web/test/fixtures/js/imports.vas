@@ -1,4 +1,5 @@
-;; imports.vas, printed: what it imports is found as vastra.js finds it.
+;; imports.vas: what it imports is found beside the page, or in the
+;; node_modules there.
 
 (ns imports
   (:require [vastra.js :as js] [vastra.html :as html :refer [html]])

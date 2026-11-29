@@ -180,7 +180,7 @@ let later task handler =
       within r (fun () ->
           run_task task (fun result ->
               within program (fun () ->
-                  run_task (handler (outcome result)) (fun _ -> !Value.redraw ()))));
+                  run_task (handler (outcome result)) ignore)));
       k (Ok (Running r)))
 
 (* The error kinds, whatever the platform's wording (OCaml's, or Node's under js_of_ocaml). *)
@@ -495,7 +495,7 @@ let all =
               k (Ok Unit))
       | _ -> wrong "print-error");
     ("vastra.clock/now", Task (fun k -> k (Ok (Float (Unix.gettimeofday ())))));
-    ("vastra.clock/elapsed", Task (fun k -> k (Ok (Float (!Clock.elapsed ())))));
+    ("vastra.clock/elapsed", Task (fun k -> k (Ok (Float (Clock.elapsed ())))));
     (* The platform's randomness, made once and drawn from for each seed. *)
     ( "vastra.random/seed",
       Task
@@ -508,7 +508,7 @@ let all =
           Task
             (fun k ->
               if s > 0. then
-                wait (fun ended -> !Clock.after s (fun () -> ended (Ok Unit))) k
+                wait (fun ended -> Clock.after s (fun () -> ended (Ok Unit))) k
               else k (Ok Unit))
       | _ -> wrong "sleep");
     ( "vastra.cli/args",

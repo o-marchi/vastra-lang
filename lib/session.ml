@@ -299,8 +299,7 @@ let install s file =
       mine v.at
       || List.exists (fun (w : Value.view) -> Value.same_place v.place w.place) s.views
     in
-    Value.views := List.filter (fun v -> not (replaced v)) !Value.views @ s.views;
-    !Value.redraw ())
+    Value.views := List.filter (fun v -> not (replaced v)) !Value.views @ s.views)
 
 let evaluator s span =
   let ev = { Eval.depth = 0; max_depth = s.max_depth; globals = s.globals } in
@@ -602,12 +601,8 @@ let path s module_ =
   let file = String.map (fun c -> if c = '.' then '/' else c) module_ ^ ".vas" in
   if s.base_dir = "." then file else Filename.concat s.base_dir file
 
-(* Reads it, or fails with Sys_error. A page reads it from beside itself. *)
+(* Reads it, or fails with Sys_error. vastra serve notes what a check read. *)
 let read = ref (fun path -> In_channel.with_open_bin path In_channel.input_all)
-
-(* An ES module's value, which the JavaScript runtime loaded before the
-   program ran, if it did. *)
-let imported : (string -> Value.t option) ref = ref (fun _ -> None)
 
 let rec run_form s st source (node : Reader.node) =
   let { Reader.start; stop } = node.span in
@@ -885,16 +880,9 @@ and import s st (i : Ast.import) =
       |> Diagnostic.note "a module that imports one says (:target :js)");
   let js = { Ast.module_ = "vastra.js"; alias = None; refer = []; at = i.import_at } in
   let st = require s st js in
-  let value =
-    match !imported i.spec with
-    | Some v -> v
-    (* Checking for `vastra build`: the program loads it when it starts. *)
-    | None when s.check_only -> Value.Unit
-    | None ->
-        Diagnostic.fail
-          (Diagnostic.make ~why:"modules" Name i.import_at (i.spec ^ " is not loaded")
-          |> Diagnostic.note "a page loads its ES modules when it starts: reload it")
-  in
+  (* JavaScript's platform is only checked, for printing: the printed program
+     loads the module when it starts. *)
+  let value = Value.Unit in
   let span = i.import_at in
   let ty = { Reader.form = Symbol "vastra.js/Value"; span; origin = None } in
   set_value s st (qualify st i.local) (Infer.native_scheme st.env ty) value
@@ -1335,12 +1323,6 @@ let check s source =
   s.changed <- changed;
   result
 
-(* The files of the user's modules the program loaded. *)
-let files s =
-  List.filter_map
-    (fun m -> if Stdlib_sources.find m = None then Some (path s m) else None)
-    s.state.loaded
-
 let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
   let empty =
     {
@@ -1660,22 +1642,8 @@ let respond s request arg =
       | None -> [ refused "no error yet" ])
   | _ -> [ refused ("unknown request " ^ request) ]
 
-(* Parts as text and back, a line each, for a page's answers to vastra serve. *)
-let encode parts =
-  String.concat "\n"
-    (List.map
-       (function
-         | Outcome (Defined { name; ty }) -> Printf.sprintf "defined %S %S" name ty
-         | Outcome (Evaluated { value; ty }) -> Printf.sprintf "evaluated %S %S" value ty
-         | Outcome (Declared t) -> Printf.sprintf "declared %S" t
-         | Outcome (Failed (e, _)) -> Printf.sprintf "failed %S" e
-         | Problem p ->
-             Printf.sprintf "problem %S %S %d %d %S %S" p.label p.message p.start p.stop
-               (String.concat "\n" p.notes) p.text
-         | Note t -> Printf.sprintf "note %S" t
-         | Output t -> Printf.sprintf "output %S" t)
-       parts)
-
+(* A page's answers to vastra serve, as parts: a line each, its strings as OCaml
+   writes them. *)
 let decode text =
   let part line =
     Scanf.sscanf line "%s %[^\n]" (fun kind rest ->

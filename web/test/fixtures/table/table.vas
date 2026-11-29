@@ -1,9 +1,10 @@
 ;; A page whose state nests maps in a vector and holds values of its own types,
 ;; for the browser checks: changed along paths from the prompt, turned over
-;; with real mouse input, and its types changed by saving while it runs.
+;; with real mouse input, and its types changed by saving while it runs. What
+;; the prompt prints comes back with its answer.
 
 (ns table
-  (:require [vastra.html :as html :refer [html]]))
+  (:require [vastra.html :as html :refer [html]] [vastra.console :as console]))
 
 (type Back Woven Stars Checks)
 

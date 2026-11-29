@@ -1,15 +1,3 @@
-(executable
- (name vastra_page)
- (modes js)
- (libraries page_session)
- (preprocess
-  (pps js_of_ocaml-ppx)))
-
-(rule
- (target vastra.js)
- (action
-  (copy vastra_page.bc.js vastra.js)))
-
 ; Browser checks, in headless Chrome, of pages served by `vastra serve` and of the
 ; counter compiled with `vastra build --js`: dune build @browser
 
@@ -17,7 +5,6 @@
  (alias browser)
  (deps
   test/check.mjs
-  repl.html
   %{exe:../bin/main.exe}
   (package vastra)
   (source_tree test/fixtures))

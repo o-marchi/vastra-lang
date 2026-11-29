@@ -111,12 +111,6 @@ type view = { at : string option; place : t; draw : t }
 let handlers : handler list ref = ref []
 let views : view list ref = ref []
 
-(* Set by a runtime: draws the views again, after a change. [changed]
-   is told of each set!, so a change no handler made, in a task's last part
-   or at the prompt, is drawn too. *)
-let redraw : (unit -> unit) ref = ref ignore
-let changed : (t ref -> unit) ref = ref ignore
-
 (* Set by vastra.window when it opens one: runs its frames until it closes,
    after the file that opened it has run. *)
 let loop : (unit -> unit) ref = ref ignore
@@ -133,7 +127,7 @@ let outbox : t Queue.t = Queue.create ()
 
 (* Gives [event] to the first handler that takes it, as one match does, and
    runs what it gives: a value, or a task, which cannot fail. Then the
-   messages it sent; the views are drawn again after each. *)
+   messages it sent. *)
 let rec deliver ~window event =
   let taker (h : handler) =
     if h.window <> window then None
@@ -143,14 +137,10 @@ let rec deliver ~window event =
   (match List.find_map taker !handlers with
   | Some run -> (
       match !apply run [] with
-      | Task t ->
-          t (fun _ ->
-              handle_sent ();
-              !redraw ())
+      | Task t -> t (fun _ -> handle_sent ())
       | _ -> ())
   | None -> ());
-  handle_sent ();
-  !redraw ()
+  handle_sent ()
 
 and handle_sent () =
   match Queue.take_opt outbox with Some m -> deliver ~window:false m | None -> ()
@@ -158,7 +148,7 @@ and handle_sent () =
 (* A message sent while no handler runs is handled on the next turn. *)
 let send message =
   Queue.push message outbox;
-  let _cancel = !Clock.after 0. handle_sent in
+  let _cancel = Clock.after 0. handle_sent in
   ()
 
 let running () = { stopped = false; waits = Hashtbl.create 1 }

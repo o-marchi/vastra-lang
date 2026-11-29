@@ -1,5 +1,4 @@
-; vastra.window, apart from the vastra library: vastra.js links that one,
-; and must not link SDL.
+; vastra.window: a window, through SDL.
 
 (library
  (name vastra_window)

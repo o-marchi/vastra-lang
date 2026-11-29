@@ -174,7 +174,6 @@ and run ev (e : Ast.expr) locals =
       let cell = global ev e.span key in
       Option.iter (fun l -> Value.assigned := Some ((cell, !cell) :: l)) !Value.assigned;
       cell := v;
-      !Value.changed cell;
       Unit
   | Change _ -> internal e.span "set! of what is not a name"
   | Send x ->

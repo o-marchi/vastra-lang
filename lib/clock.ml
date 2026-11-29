@@ -1,9 +1,9 @@
 (* The clock and timers, natively: what clock/elapsed reads and what
    clock/sleep waits on, which the interpreter, built programs and a window's
-   frames run. A page's runtime sets [elapsed] and [after] to the browser's. *)
+   frames run. *)
 
 (* Seconds since the program started, from a clock that never jumps. *)
-let elapsed = ref (fun () -> Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9)
+let elapsed () = Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9
 
 (* The timers waiting, in the order they are due; two due at the same moment,
    in the order they were set. *)
@@ -17,17 +17,16 @@ let timers = ref Timers.empty
 let made = ref 0
 
 (* Runs [f] after [seconds], and gives what calls it off. *)
-let after =
-  ref (fun seconds f ->
-      incr made;
-      let timer = (!elapsed () +. seconds, !made, f) in
-      timers := Timers.add timer !timers;
-      fun () -> timers := Timers.remove timer !timers)
+let after seconds f =
+  incr made;
+  let timer = (elapsed () +. seconds, !made, f) in
+  timers := Timers.add timer !timers;
+  fun () -> timers := Timers.remove timer !timers
 
 let pending () = not (Timers.is_empty !timers)
 
 (* The seconds until the next timer is due, if one is waiting. *)
-let next () = Option.map (fun (at, _, _) -> at -. !elapsed ()) (Timers.min_elt_opt !timers)
+let next () = Option.map (fun (at, _, _) -> at -. elapsed ()) (Timers.min_elt_opt !timers)
 
 let clear () = timers := Timers.empty
 
@@ -38,7 +37,7 @@ let fire ((_, _, f) as timer) =
 (* Runs the timers that are due, one at a time. *)
 let rec run_due () =
   match Timers.min_elt_opt !timers with
-  | Some ((at, _, _) as timer) when at <= !elapsed () ->
+  | Some ((at, _, _) as timer) when at <= elapsed () ->
       fire timer;
       run_due ()
   | _ -> ()
@@ -48,7 +47,7 @@ let rec run_due () =
 let rec run ?(until = fun () -> false) () =
   match Timers.min_elt_opt !timers with
   | Some ((at, _, _) as timer) when not (until ()) ->
-      let wait = at -. !elapsed () in
+      let wait = at -. elapsed () in
       if wait > 0. then Unix.sleepf (Float.min wait 0.05) else fire timer;
       run ~until ()
   | _ -> ()

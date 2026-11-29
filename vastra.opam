@@ -7,9 +7,6 @@ depends: [
   "dune" {>= "3.0"}
   "zarith"
   "tiny_httpd"
-  "js_of_ocaml"
-  "js_of_ocaml-ppx"
-  "zarith_stubs_js"
   "tsdl"
   "mtime"
   "odoc" {with-doc}

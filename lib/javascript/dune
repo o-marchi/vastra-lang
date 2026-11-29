@@ -1,5 +1,4 @@
-; vastra.javascript, apart from the vastra library: vastra.js links that one,
-; and must not carry the printer.
+; vastra.javascript: vastra build --js prints a program with it.
 
 (library
  (name vastra_javascript)

@@ -1,7 +1,8 @@
-(* vastra serve: developing a page. A folder, served to this machine only;
-   every vastra.js a page asks for comes from inside this command, so it always
-   matches it. Pages connect back (/.vastra/live): they hear when a file they
-   loaded is saved, once it checks, and answer the REPL this terminal runs. *)
+(* vastra serve: developing a page. A folder, served to this machine only; a
+   page that asks for counter.js beside counter.vas gets the program printed by
+   this command, with a bootstrap that connects back (/.vastra/live): the page
+   hears when a file it loaded is saved, once it checks, and runs what is typed
+   at the REPL this terminal runs. *)
 
 open Vastra
 open Terminal
@@ -25,32 +26,10 @@ let fresh () =
 (* Printed on its own line, above the REPL's input. *)
 let announce = Repl.announce
 
-(* Each HTML page served, and when it was saved as last read: a page with a
-   text/vastra script that doesn't load vastra.js runs nothing, and is named
-   once per save. A plain text check: <script src="vastra.js" /> passes
-   it, though the browser reads the rest of that page as the script's text. *)
-let read_pages : (string, float) Hashtbl.t = Hashtbl.create 8
-
-let check_page name file saved =
-  let unread =
-    Mutex.protect lock (fun () ->
-        let unread = Hashtbl.find_opt read_pages file <> Some saved in
-        Hashtbl.replace read_pages file saved;
-        unread)
-  in
-  if unread then
-    let html = In_channel.with_open_bin file In_channel.input_all in
-    (* In an attribute, so a comment that mentions vastra.js doesn't count. *)
-    let loads = Util.contains html "vastra.js\"" || Util.contains html "vastra.js'" in
-    if Util.contains html "text/vastra" && not loads then
-      announce
-        (name ^ " has a text/vastra script but no vastra.js: add "
-       ^ "<script src=\"vastra.js\" defer></script>")
-
-(* Each .vas file a page loaded, which serve checks before the page has it
-  : the address it was asked for, the folder of the page that asked,
-   which its modules are beside, the last version that passed in this
-   run, and the files its last check read. *)
+(* Each .vas file of a program a page runs, which serve checks before the page
+   has it: its address, the folder of the page that asked, which its modules
+   are beside, the last version that passed in this run, and the files its
+   last check read. *)
 type program = {
   path : string;
   base : string;
@@ -315,9 +294,10 @@ let rec watch () =
   let send kind path =
     Mutex.protect lock (fun () -> Dynarray.add_last messages (None, kind ^ "\n" ^ path))
   in
+  let program file = Mutex.protect checking (fun () -> Hashtbl.mem programs file) in
   List.iter
     (fun (path, file) ->
-      if Filename.extension file <> ".vas" then send "reload" path
+      if not (program file) then send "reload" path
       else
         match take file with
         | Ok changed ->
@@ -350,9 +330,9 @@ let rec watch () =
     saved;
   watch ()
 
-(* The vastra.js this command gives pages. A page that connects with another
+(* The bootstrap this command gives pages. A page that connects with another
    (left open while serve restarted with a new build) is told to reload. *)
-let build = Digest.to_hex (Digest.string Vastra_js.source)
+let build = Digest.to_hex (Digest.string Bootstrap_js.source)
 
 let forget page =
   Mutex.protect lock (fun () ->
@@ -550,22 +530,12 @@ let printed_answer page vas request arg =
       Mutex.protect checking (fun () ->
           match session () with Some s -> Session.respond s request arg | None -> unknown)
 
-(* The REPL's requests (Session.respond), answered by the page that came to the
-   front last; of equals (pages never in front, say), the newest: as above when
-   it runs printed code, else by its vastra.js. *)
+(* The REPL's requests (Session.respond), answered as above for the page that
+   came to the front last; of equals (pages never in front, say), the newest. *)
 let rec ask url request arg =
   let asked =
     Mutex.protect lock (fun () ->
-        Option.map
-          (fun page ->
-            match Hashtbl.find_opt runs page with
-            | Some vas -> `Printed (page, vas)
-            | None ->
-                let id = fresh () in
-                Dynarray.add_last messages
-                  (Some page, Printf.sprintf "repl\n%d\n%s\n%s" id request arg);
-                `Sent (id, page))
-          (answering ()))
+        Option.map (fun page -> (page, Hashtbl.find_opt runs page)) (answering ()))
   in
   (* An evaluation given before any page has connected waits for the first
      one. The other requests (checks as you type, completion) don't: they
@@ -578,8 +548,8 @@ let rec ask url request arg =
     else connected ()
   in
   match asked with
-  | Some (`Printed (page, vas)) -> printed_answer page vas request arg
-  | Some (`Sent sent) -> waited request sent 1000
+  | Some (page, Some vas) -> printed_answer page vas request arg
+  | Some (_, None) -> [ Session.refused "this page's program is not known yet" ]
   | None when String.starts_with ~prefix:"eval" request ->
       (* A Ctrl+C is for what was running when it came. *)
       Atomic.set Eval.stop false;
@@ -612,7 +582,6 @@ let run ~port folder =
     H.Dir.add_dir_path ~prefix:"" ~dir:folder server
       ~config:(H.Dir.config ~dir_behavior:Index_or_lists ());
     let root = Unix.realpath folder in
-    let script = Printf.sprintf "globalThis.vastraServe = %S;\n" build ^ Vastra_js.source in
     (* tiny_httpd's own check lets through a neighbour whose name starts with the
        folder's (site.txt next to site/). *)
     (* A folder's address gives its index.html in place, and is sent to the
@@ -702,10 +671,7 @@ let run ~port folder =
         let path = H.Util.get_non_query_path req.H.Request.path in
         (* While developing, the browser asks again every time. *)
         let resp r = resp (H.Response.set_header "Cache-Control" "no-store" r) in
-        if Filename.basename path = "vastra.js" then
-          resp
-            (H.Response.make_string ~headers:[ ("Content-Type", "text/javascript") ] (Ok script))
-        else if beside path <> None then
+        if beside path <> None then
           resp
             (H.Response.make_string
                ~headers:[ ("Content-Type", "text/javascript") ]
@@ -716,17 +682,10 @@ let run ~port folder =
           | `Folder ->
               resp (H.Response.make_void ~code:301 ~headers:[ ("Location", path ^ "/") ] ())
           | `File real ->
-              if Filename.extension real = ".vas" then
-                Mutex.protect checking (fun () ->
-                    if not (Hashtbl.mem programs real) then
-                      Hashtbl.replace programs real
-                        { path; base = page_folder req real; good = None; reads = [] });
               let saved = (Unix.stat real).st_mtime in
               Mutex.protect lock (fun () ->
                   if not (Hashtbl.mem watched path) then
                     Hashtbl.replace watched path (real, saved));
-              if List.mem (Filename.extension real) [ ".html"; ".htm" ] then
-                check_page (inside root real) real saved;
               (* Types tiny_httpd does not know: an .svg image is drawn, and an
                  npm package's .mjs module runs, which a browser refuses without
                  its type. *)
@@ -737,17 +696,6 @@ let run ~port folder =
                   let html = In_channel.with_open_bin real In_channel.input_all in
                   resp
                     (H.Response.make_string ~headers:[ ("Content-Type", "text/html") ] (Ok html))
-              (* The version that passed last, or an empty program;
-                 shown as text, not downloaded. *)
-              | ".vas" ->
-                  (match take real with
-                  | Ok _ -> show ()
-                  | Error (_, error) -> show ?error ());
-                  let good = (Hashtbl.find programs real).good in
-                  resp
-                    (H.Response.make_string
-                       ~headers:[ ("Content-Type", "text/plain; charset=utf-8") ]
-                       (Ok (Option.value good ~default:"")))
               | ".svg" -> typed "image/svg+xml"
               | ".mjs" -> typed "text/javascript"
               | ".png" -> typed "image/png"
@@ -762,7 +710,7 @@ let run ~port folder =
             (Option.value ~default:0 (Option.bind (List.assoc_opt "front" query) int_of_string_opt))
             (module Page)
         else (
-          tell ~message:"a page running an older vastra.js connected: reloading it" ();
+          tell ~message:"a page from an older vastra serve connected: reloading it" ();
           Page.send_event ~data:"reload\n" ()));
     H.add_route_handler ~meth:`POST server
       H.Route.(exact ".vastra" @/ exact "say" @/ return)

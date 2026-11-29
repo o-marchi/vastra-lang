@@ -92,7 +92,7 @@ let globals entries =
 
 (* The globals the program's top-level expressions use, directly or not: only
    these are compiled (macro helpers, for instance, are not needed at run time). *)
-let needed entries =
+let needed ?(roots = []) entries =
   let bodies = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
@@ -116,6 +116,7 @@ let needed entries =
       | Def { name; value = { kind = Run _; _ }; _ } -> visit name.name
       | _ -> ())
     entries;
+  List.iter visit roots;
   seen
 
 let generate ~show ?(window = false) ?(names = []) ~source entries =
@@ -235,7 +236,7 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
            Rt.apply f [ old ] | None -> Rt.internal \"update added a step\"))"
           (go func) (go target) (steps path)
     | Change { target = { kind = Var n; _ }; value } ->
-        p "(g_%s := %s; !Value.changed g_%s; Value.Unit)" (mangle n) (go value) (mangle n)
+        p "(g_%s := %s; Value.Unit)" (mangle n) (go value)
     | Change _ -> raise (Unsupported ("set! of what is not a name", e.span))
     | Send x -> p "(Value.send %s; Value.Unit)" (go x)
     | Fn l -> generic e (p "(Value.Builtin { builtin_name = \"\"; run = %s })" (lambda locals l))
@@ -415,8 +416,7 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
     | View { place; draw; _ } ->
         p
           "Value.views := !Value.views @ [ { Value.at = None; place = %s; draw = %s } \
-           ];\n\
-           !Value.redraw ();\n"
+           ];\n"
           (expr [] place) (expr [] draw)
         ^ say shown text
     | Ns { name; imports; _ } ->

@@ -9,11 +9,6 @@ let ctor name args = Ctor ("vastra.json/" ^ name, args)
 (* A native told a written type is given its description first. *)
 type Value.opaque += Shape of Shape.t
 
-(* A platform's value as Json, set by a runtime that has some: JavaScript's.
-   Given the shape decoded to, so that it reads only what the shape names. *)
-let of_opaque : (Shape.t -> Value.opaque -> t) ref =
-  ref (fun _ _ -> raise (Internal "not data"))
-
 let told shape = function
   | Builtin b ->
       Builtin { b with run = (fun args -> b.run (Opaque (Shape shape) :: args)) }
@@ -253,7 +248,6 @@ let decode (shape : Shape.t) j =
     | Record _, _ -> expected "an object"
     | Message _, _ -> raise (Internal "a message is decoded by its values")
   in
-  let j = match j with Opaque o -> !of_opaque shape o | j -> j in
   match go [] shape j with
   | v -> Ctor ("Ok", [ v ])
   | exception Bad why -> Ctor ("Err", [ Str why ])

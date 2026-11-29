@@ -69,8 +69,8 @@ function ocaml(s) {
   return '"' + s.replace(/[\\"\x00-\x1f]/g, each) + '"';
 }
 
-// A module the program imports, found as vastra.js finds it: beside the page,
-// or a package in the node_modules there, by the package's package.json.
+// A module the program imports, found beside the page, or a package in the
+// node_modules there, by the package's package.json.
 async function serveImport(spec) {
   let url = spec;
   if (!/^[./]|:/.test(spec)) {
