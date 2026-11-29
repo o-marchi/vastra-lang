@@ -30,11 +30,11 @@ let reserved =
     "yield"; "await"; "import"; "export"; "super"; "null"; "true"; "false"; "try";
     "catch"; "finally"; "throw"; "while"; "break"; "continue"; "enum"; "static" ]
 
-(* string/fixed → stringFixed, empty? → isEmpty, count-by! → countBy, @1 → _1. *)
+(* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, count-by! → countBy_:
+   a ! is a _, as other signs are, so index! and index stay apart. *)
 let camel name =
-  let ends c = String.ends_with ~suffix:c name in
-  let question = ends "?" in
-  let name = if question || ends "!" then String.sub name 0 (String.length name - 1) else name in
+  let question = String.ends_with ~suffix:"?" name in
+  let name = if question then String.sub name 0 (String.length name - 1) else name in
   let words = String.split_on_char '-' (String.map (function '/' | '.' -> '-' | c -> c) name) in
   let words = (if question then [ "is" ] else []) @ List.filter (( <> ) "") words in
   let s = String.concat "" (List.mapi (fun i w -> if i = 0 then w else String.capitalize_ascii w) words) in
@@ -2431,13 +2431,14 @@ let program ~show path source =
                    (String.concat ", " params) (if waits then "" else " =>")
                    (block (ending (stmts ~task:waits env body (fun v -> (if v = "undefined" then [] else [ v ^ ";" ]) @ [ "return;" ])))));
           | _ -> fail "a handler's pattern")
-      (* The ES modules the program imports: each one's default export if it
-         has one, else the module. *)
-      | Ns { name; imports; _ } when !mine ->
+      (* The ES modules the program's files import: each one's default export
+         if it has one, else the module. *)
+      | Ns { name; imports; _ } ->
           List.iter
             (fun (i : Ast.import) ->
               let js = global (name ^ "/" ^ i.local) in
-              let m = if !compact then fresh () else js ^ "Module" in
+              let named = if String.starts_with ~prefix:"$." js then String.sub js 2 (String.length js - 2) else js in
+              let m = if !compact then fresh () else named ^ "Module" in
               import_lines := p "import * as %s from %s;" m (js_string i.spec) :: !import_lines;
               line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m)))
             imports
@@ -2476,19 +2477,21 @@ let program ~show path source =
 
 (* The runtime's functions the program uses, and those they use. *)
 let runtime used =
-  let named = runtime_chunks () in
-  (* A paragraph uses another when its code names it: not in a comment or a string. *)
-  let mentions c n = List.mem n (tokens c) in
+  (* A paragraph uses another when its code names it: not in a comment or a
+     string. Each one's words, read once. *)
+  let named = List.map (fun (n, c) -> (n, (c, tokens c))) (runtime_chunks ()) in
   let rec close seen = function
     | [] -> seen
     | n :: rest when List.mem n seen -> close seen rest
     | n :: rest -> (
         match List.assoc_opt n named with
         | None -> fail ("native " ^ n)
-        | Some c -> close (n :: seen) (rest @ List.filter_map (fun (m, _) -> if m <> n && mentions c m then Some m else None) named))
+        | Some (_, words) -> close (n :: seen) (rest @ List.filter_map (fun (m, _) -> if m <> n && List.mem m words then Some m else None) named))
   in
-  let chunks = List.filter_map (fun (n, c) -> if List.mem n (close [] used) then Some c else None) named in
-  (String.concat "\n\n" (if !compact then List.map shorten chunks else chunks), fun n -> List.exists (fun c -> mentions c n) chunks)
+  let taken = close [] used in
+  let chunks = List.filter_map (fun (n, chunk) -> if List.mem n taken then Some chunk else None) named in
+  ( String.concat "\n\n" (List.map (fun (c, _) -> if !compact then shorten c else c) chunks),
+    fun n -> List.exists (fun (_, words) -> List.mem n words) chunks )
 
 (* What the program reaches in vastra, by path: { on, html: { element: htmlElement } }. *)
 let rec object_ entries =
