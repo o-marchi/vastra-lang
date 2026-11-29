@@ -240,6 +240,7 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "sorted [1 2 3], total 6",
   'misfits ["a" "expected a string, found a number"]',
   'passed as they are ["a",2]',
+  "a function of JavaScript's in a map goes as it is: 9",
   "read loop and k",
   "no global Nowhere",
   "no method maxx",
@@ -388,7 +389,7 @@ const firstEvent = (pathname) => new Promise((resolve) => {
     res.on("data", (d) => { data += d; if (data.includes("\n\n")) { request.destroy(); resolve(data); } });
   });
 });
-check("a page from another build of vastra serve is told to reload",
+check("a page from an earlier run of vastra serve is told to reload",
   (await firstEvent("/.vastra/live?build=older")).includes("data: reload"), true);
 
 // Editing the counter while it runs: a save restarts the lines that
@@ -544,6 +545,7 @@ check("the view follows the module's names, changed by its ! function",
   await total(), "total 6");
 ask('(set! cart/items [{:name "cake" :price 5}])');
 check("and by the prompt", await totalIs("total 5"), true);
+check("which reads it again", await heard('[{:name "cake", :price 5}]', ask("cart/items")), true);
 const restarted = "main.vas: started again, because shop/cart.vas changed";
 since = rewrite(cartVas, "(reduce + 0", "(* 2 (reduce + 0", "items)))", "items))))");
 check("saving the module starts the page again", await heard(restarted, since), true);

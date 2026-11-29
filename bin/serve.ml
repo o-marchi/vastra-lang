@@ -330,9 +330,9 @@ let rec watch () =
     saved;
   watch ()
 
-(* The bootstrap this command gives pages. A page that connects with another
-   (left open while serve restarted with a new build) is told to reload. *)
-let build = Digest.to_hex (Digest.string Bootstrap_js.source)
+(* This run of serve, which a page names when it connects: one left open from
+   an earlier run is told to reload, since this run doesn't know what it runs. *)
+let build = Digest.to_hex (Digest.string (string_of_float (Unix.gettimeofday ())))
 
 let forget page =
   Mutex.protect lock (fun () ->
@@ -710,7 +710,7 @@ let run ~port folder =
             (Option.value ~default:0 (Option.bind (List.assoc_opt "front" query) int_of_string_opt))
             (module Page)
         else (
-          tell ~message:"a page from an older vastra serve connected: reloading it" ();
+          tell ~message:"a page from an earlier vastra serve connected: reloading it" ();
           Page.send_event ~data:"reload\n" ()));
     H.add_route_handler ~meth:`POST server
       H.Route.(exact ".vastra" @/ exact "say" @/ return)

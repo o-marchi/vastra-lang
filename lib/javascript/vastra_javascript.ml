@@ -1836,10 +1836,31 @@ let program ~show ?(typed = []) ?entry path source =
     in
     let small (x : expr) = match x.kind with Int k | Hex k -> Z.geq k Z.zero && Z.lt k (Z.of_int 0x80000000) | _ -> false in
     (* A value going to JavaScript: a JavaScript value as it is, any other encoded. *)
+    (* Where a value going to JavaScript holds JavaScript's own values, which go
+       as they are, by its type: a function there is JavaScript's. *)
+    let rec outside (t : Types.t) =
+      match t with
+      | Types.Con (k, []) when unversioned k = "vastra.js/Value" -> Some "true"
+      | Con ("Option", [ t ]) -> outside t
+      | Con ("Vector", t :: _) -> Option.map (p "[%s]") (outside t)
+      | Record row ->
+          let rec fields = function
+            | Types.Row_extend (k, t, rest) -> (k, t) :: fields rest
+            | _ -> []
+          in
+          let field (k, t) = Option.map (p "%s: %s" (js_string k)) (outside t) in
+          (match List.filter_map field (fields row) with
+          | [] -> None
+          | raw -> Some (p "{ %s }" (String.concat ", " raw)))
+      | _ -> None
+    in
     let js_value (x : expr) =
       match type_of x with
       | Some (Types.Con (k, [])) when unversioned k = "vastra.js/Value" -> expr env x
-      | _ -> (p "%s(%s)" (native "encode") (go x), call)
+      | t -> (
+          match Option.bind t outside with
+          | Some raw -> (p "%s(%s, %s)" (native "encode") (go x) raw, call)
+          | None -> (p "%s(%s)" (native "encode") (go x), call))
     in
     (* A function JavaScript's own map calls: what it hands back is settled there. *)
     let given f = if bounces env f then p "%s(%s)" (native "settled") (go f) else go f in
@@ -2719,7 +2740,8 @@ let keeps_state piece =
       String.starts_with ~prefix:"const " line || String.starts_with ~prefix:"let " line)
     (String.split_on_char '\n' piece)
 
-(* vastra.html.child = htmlChild, making vastra.html when there is none. *)
+(* vastra.html.child = htmlChild, making vastra.html when there is none. A
+   getter is given again by each save or entry at the prompt that uses it. *)
 let assign root (path, js) =
   match List.rev path with
   | [] -> ""
@@ -2728,8 +2750,8 @@ let assign root (path, js) =
       if String.starts_with ~prefix:"get:" js then
         let x = String.sub js 4 (String.length js - 4) in
         let set = if !live_page then p ", set: (v) => (%s = v)" x else "" in
-        p "Object.defineProperty(%s, \"%s\", { get: () => %s%s, enumerable: true });"
-          parent last x set
+        p "Object.defineProperty(%s, \"%s\", { get: () => %s%s, %s });"
+          parent last x set "enumerable: true, configurable: true"
       else p "%s.%s = %s;" parent last js
 
 (* The program [source], read from [path], as JavaScript: what its vastra part

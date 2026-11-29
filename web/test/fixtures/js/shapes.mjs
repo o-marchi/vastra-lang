@@ -6,5 +6,8 @@ export function area(w, h) { return w * h; }
 // only the keys its type names.
 export function looped() { const o = { name: "loop" }; o.self = o; return o; }
 
+// Options holding a function, as a library's often do.
+export function picking(options) { return options.pick(3, 9); }
+
 // A property its prototype gives, as a KeyboardEvent's key.
 export class Key { get key() { return "k"; } }
