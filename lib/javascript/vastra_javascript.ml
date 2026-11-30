@@ -2330,7 +2330,8 @@ let program ~show ?(typed = []) ?entry path source =
           | Some ({ kind = Var v; _ }, steps) when List.assoc_opt v env = Some q -> (writes_into env q steps, rest, qs)
           | None -> (
               match a.kind with
-              | Set { target = { kind = Var v; _ }; path = [ At _ ] as path; value } when List.assoc_opt v env = Some q ->
+              | Set { target = { kind = Var v; _ } as target; path = [ At _ ] as path; value }
+                when List.assoc_opt v env = Some q && is_buffer (type_of target) ->
                   (writes_into env q [ (path, value) ], rest, qs)
               | _ -> ([], args, params))
           | _ -> ([], args, params))

@@ -398,6 +398,11 @@ a
 (mark 7)
 (mark 0)
 
+;;; file: a-loop-setting-a-vector-copies-it
+(fn paint [screen i n] (if (>= i n) screen (paint (set screen i 1.0) (inc i) n)))
+(let base [0.0 0.0 0.0])
+[(paint base 0 3) base]
+
 ;;; file: a-branch-line-that-changes-nothing
 (fn f [x]
   (if (> x 1) unit unit)

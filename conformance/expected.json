@@ -419,6 +419,12 @@
     "stderr": "",
     "stdout": "\"123\" : String\n6 : Int\n"
   },
+  "a-loop-setting-a-vector-copies-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "paint : (-> (vector Float) Int Int (vector Float))\nbase : [Float]\n[[1.0 1.0 1.0] [0.0 0.0 0.0]] : [[Float]]\n"
+  },
   "a-loop-written-out-in-a-branch-ends": {
     "exit": 0,
     "mode": "file",
