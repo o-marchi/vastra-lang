@@ -758,9 +758,13 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | Row_extend (_, t, r) -> tails t @ tails r
     | _ -> []
   in
+  (* The generic function whose original is being written: its calls to itself
+     call it, since its copies come after it. *)
+  let writing = ref "" in
   let copy_of (use : expr) n args =
     match Hashtbl.find_opt generics n with
     | None -> None
+    | Some _ when n = !writing -> None
     | Some fn -> (
         let l = match fn.kind with Fn l -> l | _ -> assert false in
         let ps, r = signature_types fn l in
@@ -1827,7 +1831,10 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         let f = direct name.name and g = "g_" ^ mangle name.name in
         Hashtbl.replace reps name.name (f, RFn (fst sig_, snd sig_));
         Hashtbl.replace values name.name g;
-        typed_function ~f ~g name.name l sig_ ^ say shown text
+        writing := name.name;
+        let code = typed_function ~f ~g name.name l sig_ in
+        writing := "";
+        code ^ say shown text
     | Def { name; value; _ } ->
         let code, r =
           match value.kind with
