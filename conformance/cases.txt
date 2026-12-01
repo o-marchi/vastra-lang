@@ -665,18 +665,17 @@ cart/items
 ;;; file: a-macro-cannot-change-names
 (macro reset [x] (set! score 0) x)
 
-;;; file: let-with-clauses-takes-_
+;;; file: with-steps-take-_
 (ns t (:require [vastra.file :as file]))
 (fn save [text]
-  (let _ @(file/write-text "/nowhere/at/all.txt" text)
-    [(Err _) unit])
-  unit)
+  (with [(Ok _) @(file/write-text "/nowhere/at/all.txt" text)]
+    unit
+    [(Err _) unit]))
 (fn twice [r]
-  (let _ r
-    [None 0])
-  (let _ r
-    [None 1])
-  2)
+  (with [(Some _) r
+         (Some _) r]
+    2
+    [None 0]))
 [(twice (Some 1)) (twice None)]
 
 ;;; file: handlers-and-views
@@ -1131,11 +1130,11 @@ Circle
   {:grade g :seen seen})
 (grade 95)
 (fn age [text]
-  (let n (string/to-int text)
+  (match (string/to-int text)
     [None
      (let fallback 10)
-     (* fallback 2)])
-  n)
+     (* fallback 2)]
+    [(Some n) n]))
 (age "x")
 
 ;;; file: a-clause-that-gives-a-value-changes-only-its-own-names
@@ -2121,18 +2120,17 @@ buffer/to-vector
 ;;; file: for-two-bindings
 (for [x [1] y [2]] x)
 
-;;; file: let-takes-a-failure
+;;; file: with-unwraps-options-and-results
 (fn twice-first [xs]
-  (let x (first xs)
-    [None 0])
-  (* x 2))
+  (with [(Some x) (first xs)]
+    (* x 2)
+    [None 0]))
 [(twice-first [5]) (twice-first [])]
 (fn add [ra rb]
-  (let a ra
-    [(Err why) (Err why)])
-  (let b rb
-    [(Err why) (Err why)])
-  (Ok (+ a b)))
+  (with [(Ok a) ra
+         (Ok b) rb]
+    (Ok (+ a b))
+    [(Err why) (Err why)]))
 (add (Ok 1) (Ok 2))
 (add (Ok 1) (Err "stop"))
 
@@ -2143,51 +2141,25 @@ buffer/to-vector
   (let r (parse "x"))
   r)
 
-;;; run: let-takes-a-tasks-failure
+;;; run: with-takes-what-a-task-gives
 read.vas
 ;;;; file: read.vas
 (ns read (:require [vastra.file :as file] [vastra.console :as console]))
 (fn first-line [path]
-  (let text @(file/read-text path)
-    [(Err why) (str "cannot read it: " (file/describe-error why))])
-  (option/or (first (string/lines text)) ""))
+  (with [(Ok text) @(file/read-text path)]
+    (option/or (first (string/lines text)) "")
+    [(Err why) (str "cannot read it: " (file/describe-error why))]))
 @(console/print @(first-line "notes.txt"))
 @(console/print @(first-line "missing.txt"))
 ;;;; file: notes.txt
 first
 second
 
-;;; file: a-let-must-take-every-failure
-(fn f [text]
-  (let n (string/to-int text)
-    [None 0])
-  (let m (if (> n 0) (Ok n) (Err "negative"))
-    [(Err "zero") 0])
-  m)
-
-;;; file: a-clause-of-let-takes-a-failure
-(fn f [text]
-  (let n (string/to-int text)
-    [(Some x) 0])
-  n)
-
-;;; file: a-clause-of-let-needs-its-lines
-(fn f [text]
-  (let n (string/to-int text)
-    [None])
-  n)
-
-;;; file: a-clause-of-let-goes-in-brackets
-(fn f [text]
-  (let n (string/to-int text)
-    None 0)
-  n)
-
 ;;; file: a-let-at-the-top-of-a-file-takes-no-clause
 (let n (string/to-int "4")
   [None 0])
 
-;;; file: a-clause-of-let-gives-the-bodys-value
+;;; file: a-let-takes-no-clause
 (fn f [text]
   (let n (string/to-int text)
     [None "none"])
@@ -2631,7 +2603,7 @@ unless
 (fn clamp [x::Float low::Float high::Float] (max low (min x high)))
 (clamp 5 0 3)
 (fn next [n] (let k::Int (+ n 1)) k)
-(fn parse [s] (let n::Int (string/to-int s) [None 0]) n)
+(fn parse [s] (match (string/to-int s) [(Some n::Int) n] [None 0]))
 (parse "12")
 (fn twice [f::(-> Int Int) x] (f (f x)))
 (twice inc 1)
@@ -2676,8 +2648,8 @@ unless
 ;;; file: written-type-of-a-parameter-checks-the-body
 (fn add [x::String] (+ x 1))
 
-;;; file: written-type-of-a-name-with-clauses
-(fn parse [s] (let n::Float (string/to-int s) [None 0.0]) n)
+;;; file: written-type-of-a-pattern-name
+(fn parse [s] (match (string/to-int s) [(Some n::Float) n] [None 0.0]))
 
 ;;; file: written-type-holds-the-literal
 (let level::U8 300)
@@ -2695,16 +2667,15 @@ unless
 (str count::Int)
 
 ;;; file: written-type-decodes-json
-;; A let's written type decodes a Json value: a key ending in ? may be
-;; missing, an Option may be null, and keys the type doesn't name are
-;; ignored.
+;; The type written on a pattern's name decodes a Json value: a key ending
+;; in ? may be missing, an Option may be null, and keys the type doesn't name
+;; are ignored.
 (ns people (:require [vastra.json :as json]))
 (fn decode [text]
-  (let data (json/parse text)
-    [(Err why) (str "not JSON: " why)])
-  (let people::[{:name String :age Int :pet? (Option String)}] data
-    [(Err why) why])
-  (str people))
+  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
+         (Ok people::[{:name String :age Int :pet? (Option String)}]) (json/decode data)]
+    (str people)
+    [(Err why) why]))
 (decode "[{\"name\": \"Ada\", \"age\": 36, \"pet\": \"cat\", \"born\": 1815}, {\"name\": \"Bo\", \"age\": 3, \"pet\": null}, {\"name\": \"Cy\", \"age\": 9}]")
 (decode "[{\"name\": \"Ada\", \"age\": 36.5}]")
 (decode "[{\"name\": \"Ada\", \"pet\": null}]")
@@ -2712,11 +2683,10 @@ unless
 (decode "{\"name\": \"Ada\"}")
 (decode "[1")
 (fn read [text]
-  (let data (json/parse text)
-    [(Err why) (str "not JSON: " why)])
-  (let point::{:x Float :y Float :tags [String] :raw json/Json :on Bool} data
-    [(Err why) why])
-  (str point))
+  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
+         (Ok point::{:x Float :y Float :tags [String] :raw json/Json :on Bool}) (json/decode data)]
+    (str point)
+    [(Err why) why]))
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [], \"raw\": {\"any\": [true, null]}, \"on\": true}")
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [\"a\", 2], \"raw\": null, \"on\": true}")
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [], \"raw\": null, \"on\": \"yes\"}")
@@ -2726,48 +2696,33 @@ unless
 ;; null, but not missing.
 (ns notes (:require [vastra.json :as json]))
 (fn decode [text]
-  (let data (json/parse text)
-    [(Err why) (str "not JSON: " why)])
-  (let notes::[{:id Int :note? String :due (Option Int)}] data
-    [(Err why) why])
-  (str (map (fn [n] (option/or (:note? n) "-")) notes)))
+  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
+         (Ok notes::[{:id Int :note? String :due (Option Int)}]) (json/decode data)]
+    (str (map (fn [n] (option/or (:note? n) "-")) notes))
+    [(Err why) why]))
 (decode "[{\"id\": 1, \"note\": \"milk\", \"due\": 3}, {\"id\": 2, \"due\": null}]")
 (decode "[{\"id\": 1, \"note\": null, \"due\": 3}]")
 (decode "[{\"id\": 1}]")
 
-;;; file: json-is-decoded-by-a-let-with-an-err-clause
+;;; file: json-is-decoded-by-json-decode
 (ns d (:require [vastra.json :as json]))
 (fn ages [data::json/Json]
   (let ages::[Int] data)
   ages)
 
-;;; file: json-is-decoded-on-a-let-of-its-own
-(ns d (:require [vastra.json :as json]))
-(fn ages [text]
-  (let ages::[Int] (json/parse text)
-    [(Err why) []])
-  ages)
-
-;;; file: json-decoding-needs-an-err-clause-not-none
-(ns d (:require [vastra.json :as json]))
-(fn ages [data::json/Json]
-  (let ages::[Int] data
-    [None []])
-  ages)
-
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]
-  (let people::[{:name String | r}] data
-    [(Err why) []])
-  (map :name people))
+  (with [(Ok people::[{:name String | r}]) (json/decode data)]
+    (map :name people)
+    [(Err why) []]))
 
 ;;; file: json-doesnt-decode-to-a-dict
 (ns d (:require [vastra.json :as json]))
 (fn counts [data::json/Json]
-  (let counts::(Dict String Int) data
-    [(Err why) dict/empty])
-  counts)
+  (with [(Ok counts::(Dict String Int)) (json/decode data)]
+    counts
+    [(Err why) dict/empty]))
 
 ;;; file: constructor-words-decode
 ;; Data decodes to a constructor only through its outside word.
@@ -2779,11 +2734,10 @@ unless
   {:name String
    :gender Gender})
 (fn people [text]
-  (let data (json/parse text)
-    [(Err why) (str "not JSON: " why)])
-  (let people::[Person] data
-    [(Err why) why])
-  (str people))
+  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
+         (Ok people::[Person]) (json/decode data)]
+    (str people)
+    [(Err why) why]))
 (people "[{\"name\": \"Ada\", \"gender\": \"female\"}, {\"name\": \"Edsger\", \"gender\": \"male\"}]")
 (people "[{\"name\": \"Ada\", \"gender\": \"female\"}, {\"name\": \"Bo\", \"gender\": \"f\"}]")
 (people "[{\"name\": \"Ada\", \"gender\": 1}]")
@@ -2793,17 +2747,17 @@ unless
 (ns d (:require [vastra.json :as json]))
 (type Gender Female "female" Male)
 (fn genders [data::json/Json]
-  (let genders::[Gender] data
-    [(Err why) []])
-  genders)
+  (with [(Ok genders::[Gender]) (json/decode data)]
+    genders
+    [(Err why) []]))
 
 ;;; file: constructor-holding-values-doesnt-decode
 (ns d (:require [vastra.json :as json]))
 (type Shape Dot "dot" (Circle Float))
 (fn shapes [data::json/Json]
-  (let shapes::[Shape] data
-    [(Err why) []])
-  shapes)
+  (with [(Ok shapes::[Shape]) (json/decode data)]
+    shapes
+    [(Err why) []]))
 
 ;;; repl: code-that-writes-a-type-follows-it
 ;; Code that writes a type is checked again when the type is redefined, as
@@ -2827,17 +2781,15 @@ unless
 (type Gender Female "female" Male "male")
 (type Person {:name String :gender Gender})
 (fn genders [text]
-  (let data (json/parse text)
-    [(Err why) why])
-  (let genders::[Gender] data
-    [(Err why) why])
-  (str genders))
+  (with [(Ok data) (json/parse text)
+         (Ok genders::[Gender]) (json/decode data)]
+    (str genders)
+    [(Err why) why]))
 (fn people [text]
-  (let data (json/parse text)
-    [(Err why) why])
-  (let people::[Person] data
-    [(Err why) why])
-  (str people))
+  (with [(Ok data) (json/parse text)
+         (Ok people::[Person]) (json/decode data)]
+    (str people)
+    [(Err why) why]))
 (type Gender Female "f" Male "m")
 (genders "[\"f\", \"m\"]")
 (people "[{\"name\": \"Ada\", \"gender\": \"f\"}]")
@@ -2955,11 +2907,12 @@ copy.vas in.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (let text @(file/read-text from) [(Err why) (Err why)])
-     (let _ @(file/write-text to (str "copied: " text)) [(Err why) (Err why)])
-     (let again @(file/read-text to) [(Err why) (Err why)])
-     @(console/print again)
-     (Ok unit)]
+     (with [(Ok text)  @(file/read-text from)
+            (Ok _)     @(file/write-text to (str "copied: " text))
+            (Ok again) @(file/read-text to)]
+       @(console/print again)
+       (Ok unit)
+       [(Err why) (Err why)])]
     [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
 ;;;; file: in.txt
@@ -2992,8 +2945,9 @@ copy.vas missing.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (let text @(file/read-text from) [(Err why) (Err why)])
-     @(file/write-text to text)]
+     (with [(Ok text) @(file/read-text from)]
+       @(file/write-text to text)
+       [(Err why) (Err why)])]
     [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
 

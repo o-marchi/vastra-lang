@@ -220,7 +220,6 @@ and run ev (e : Ast.expr) locals =
       | _ -> internal condition.span "if condition is not a Bool")
   | Match { scrutinee; clauses } -> (
       let v = here scrutinee in
-      let v = match e.typed with Decodes shape -> Json.decode shape v | _ -> v in
       match
         List.find_map
           (fun (p, body) -> Option.map (fun b -> (b, body)) (matches p v []))

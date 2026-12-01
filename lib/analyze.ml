@@ -97,7 +97,7 @@ let check_variable name span =
 
 let misplaced_type (node : Reader.node) =
   fail ~why:"written-types" node.span
-    "a type is written only on a let's name or a function's parameter"
+    "a type is written only on a name: a let's, a pattern's or a function's parameter"
 
 let binding (node : Reader.node) =
   match node.form with
@@ -152,6 +152,10 @@ let rec pattern (node : Reader.node) =
   | Symbol "_" -> make PWild
   | Symbol name when is_upper name -> make (PCtor (name, []))
   | Symbol _ -> make (PVar (local node).name)
+  (* name::Type: the type the name has, which decodes what comes from outside. *)
+  | List [ { form = Symbol "::"; _ }; ({ form = Symbol name; _ } as n); t ]
+    when not (is_upper name) ->
+      { pat = PVar (local n).name; pat_span = node.span; written = Some t }
   | Int n | Hex n -> make (PInt n)
   | Str s -> make (PStr s)
   | Bool b -> make (PBool b)
@@ -181,6 +185,12 @@ let rec pattern_vars p =
   | PVar name -> [ (name, p.pat_span) ]
   | PCtor (_, args) | PVector args -> List.concat_map pattern_vars args
   | _ -> []
+
+(* A let names a value: what may fail is unwrapped by a form that chooses. *)
+let no_clauses (form : Reader.node) =
+  fail_usage ~why:"let-clauses" form.span "a let is a name and a value, with no clauses"
+    "a value that may fail is unwrapped with match, or with with for several steps: \
+     (match (parse-age text) [(Ok age) age] [(Err why) 0])"
 
 (* A call on a line is most often a task that needs its @. *)
 let nothing (form : Reader.node) =
@@ -415,10 +425,7 @@ and line own (form : Reader.node) =
           let b = typed local n in
           fresh b;
           (named b (analyze value), defines b, [])
-      | n :: value :: (_ :: _ as clauses) ->
-          let b = typed local n in
-          fresh b;
-          (failing form b value clauses, defines b, [])
+      | _ :: _ :: _ :: _ -> no_clauses form
       | _ ->
           fail_usage form.span "let needs a name and a value" "for example: (let width 16)")
   | List
@@ -457,31 +464,6 @@ and new_value (form : Reader.node) op (n : Reader.node) rest =
       let call = Call { func = analyze f; args = [ analyze n ] } in
       { kind = call; span = form.span; origin = form.origin; typed = Untyped }
   | _ -> change form op (n :: rest)
-
-(* (let name value clause ...): the name gets what the value gives when
-   it succeeds, a task behind @, a Result or an Option, and the clauses take
-   the failure, as a match's do. A clause gives the body's value. *)
-and failing (form : Reader.node) b (value : Reader.node) clauses =
-  let success = ref "Ok" in
-  let clause span (p : pattern) lines =
-    (match p.pat with
-    | PCtor ("Err", [ _ ]) -> ()
-    | PCtor ("None", []) -> success := "Some"
-    | _ ->
-        fail_usage ~why:"let-clauses" p.pat_span
-          "a clause of let takes a failure: (Err pattern) or None"
-          "the name gets what succeeds; the clauses say what happens otherwise");
-    expression_body span "clause" (List.map fst (pattern_vars p)) lines
-  in
-  let scrutinee, clauses = match_parts "let" form.span (value :: clauses) clause in
-  let pat = if b.name = "_" then PWild else PVar b.name in
-  let name = { pat; pat_span = b.name_span; written = b.written } in
-  let succeeds =
-    { pat = PCtor (!success, [ name ]); pat_span = b.name_span; written = None }
-  in
-  fun body ->
-    let kind = Match { scrutinee; clauses = (succeeds, body) :: clauses } in
-    { kind; span = form.span; origin = Some "let"; typed = Untyped }
 
 (* (with [pattern value ...] line ... clause ...): each value is checked
    against its pattern in turn, then the lines run; the first value that
@@ -1015,12 +997,7 @@ let analyze_top ~trusted (node : Reader.node) =
       match rest with
       | [ name; value ] -> def name None value
       | [ name; { form = Str doc; _ }; value ] -> def name (Some doc) value
-      | _ :: _ :: _ :: _ ->
-          fail_usage ~why:"let-clauses" node.span
-            "a let's clause ends a function or a handler, and the top of a file is \
-             neither"
-            "for example, in a function: \
-             (fn age [text] (let a (parse-age text) [(Err why) 0]) a)"
+      | _ :: _ :: _ :: _ -> no_clauses node
       | _ ->
           fail_usage node.span "let needs a name and a value" "for example: (let name value)")
   | List

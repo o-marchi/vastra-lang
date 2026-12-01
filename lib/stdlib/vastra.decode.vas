@@ -54,18 +54,15 @@
 
 (fn map2 [f a b]
   (fn [j]
-    (let x (a j)
-      [(Err why) (Err why)])
-    (let y (b j)
-      [(Err why) (Err why)])
-    (Ok (f x y))))
+    (with [(Ok x) (a j)
+           (Ok y) (b j)]
+      (Ok (f x y))
+      [(Err why) (Err why)])))
 
 (fn map3 [f a b c]
   (fn [j]
-    (let x (a j)
-      [(Err why) (Err why)])
-    (let y (b j)
-      [(Err why) (Err why)])
-    (let z (c j)
-      [(Err why) (Err why)])
-    (Ok (f x y z))))
+    (with [(Ok x) (a j)
+           (Ok y) (b j)
+           (Ok z) (c j)]
+      (Ok (f x y z))
+      [(Err why) (Err why)])))

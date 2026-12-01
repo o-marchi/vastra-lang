@@ -1602,7 +1602,7 @@ let program ~show ?(typed = []) ?entry path source =
     let steps path = String.concat ", " (List.map (function Key (k, _) -> js_string k | At i -> go i) path) in
     match e.kind with
     | Match { scrutinee = { kind = Var n; _ } as scrutinee; clauses }
-      when (List.mem_assoc n env || not (Hashtbl.mem how n)) && (match e.typed with Decodes _ -> false | _ -> true) ->
+      when (List.mem_assoc n env || not (Hashtbl.mem how n)) ->
         let it = fst (expr env scrutinee) in
         let arms =
           List.map
@@ -2007,7 +2007,8 @@ let program ~show ?(typed = []) ?entry path source =
     (* What JavaScript gives back is decoded by the type on its let, if any;
        what it sends the page, by the messages' types. *)
     | ( "vastra.js/global" | "vastra.js/get" | "vastra.js/call*" | "vastra.js/method*"
-      | "vastra.js/new*" | "vastra.http/get" | "vastra.json/decode" | "vastra.js/message*"
+      | "vastra.js/new*" | "vastra.http/get" | "vastra.json/decode" | "vastra.js/decode"
+      | "vastra.js/message*"
       | "vastra.js/receive*" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
         (layout (value_of n ^ "(") (shape :: args xs) ")", call)
@@ -2170,13 +2171,11 @@ let program ~show ?(typed = []) ?entry path source =
         [ chain condition then_branch else_branch ]
     | Match { scrutinee; clauses } ->
         let lines, it =
-          match (scrutinee.kind, e.typed) with
-          (* A let's :: decodes its value: (Ok value), or (Err why). *)
-          | _, Decodes s ->
+          match scrutinee.kind with
+          | Var n when List.mem_assoc n env -> ([], List.assoc n env)
+          | _ ->
               let _, js = bind env "value" in
-              ([ p "const %s = %s(%s, %s);" js (native "decoded") (shape_js s) (fst (expr env scrutinee)) ], js)
-          | Var n, _ when List.mem_assoc n env -> ([], List.assoc n env)
-          | _ -> let _, js = bind env "value" in ([ p "const %s = %s;" js (fst (expr env scrutinee)) ], js)
+              ([ p "const %s = %s;" js (fst (expr env scrutinee)) ], js)
         in
         (* The checker proved the clauses cover every case: the last needs no
            test. A clause that does not leave has the rest after else. *)

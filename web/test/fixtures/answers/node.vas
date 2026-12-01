@@ -16,16 +16,16 @@
    :gender Gender})
 
 (fn people [url]
-  (let people::[Person] @(http/get url)
-    [(Err why) (http/describe-error why)])
-  (string/join ", " (map :name people)))
+  (with [(Ok people::[Person]) @(http/get url)]
+    (string/join ", " (map :name people))
+    [(Err why) (http/describe-error why)]))
 
 (fn answer [url header]
-  (let answer @(http/get url)
-    [(Err why) (http/describe-error why)])
-  (let value (dict/get header (:headers answer))
-    [None (str "no " header)])
-  (str (:status answer) " " value " " (string/trim (:body answer))))
+  (with [(Ok answer)   @(http/get url)
+         (Some value) (dict/get header (:headers answer))]
+    (str (:status answer) " " value " " (string/trim (:body answer)))
+    [(Err why) (http/describe-error why)]
+    [None (str "no " header)]))
 
 (fn requests [folder twice]
   (let lines @(task/all [(people (str folder "users.json"))

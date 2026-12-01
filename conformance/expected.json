@@ -125,30 +125,6 @@
     "stderr": "syntax error: a clause of later goes in brackets: [pattern line ...]\n --> a-clause-of-later-goes-in-brackets.vas:3:5\n  |\n3 |     (Ok v) unit\n  |     ^^^^^^^^^^^\n  try: [(Ok v) unit]\n       [(Err why) unit])\n",
     "stdout": ""
   },
-  "a-clause-of-let-gives-the-bodys-value": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: expected Int, found String\n --> a-clause-of-let-gives-the-bodys-value.vas:3:11\n  |\n3 |     [None \"none\"])\n  |           ^^^^^^\n  = a clause of let gives what the rest of its body gives\n",
-    "stdout": ""
-  },
-  "a-clause-of-let-goes-in-brackets": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: a clause of let goes in brackets: [pattern line ...]\n --> a-clause-of-let-goes-in-brackets.vas:3:5\n  |\n3 |     None 0)\n  |     ^^^^^^\n  try: [None 0])\n",
-    "stdout": ""
-  },
-  "a-clause-of-let-needs-its-lines": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: a clause of let needs a pattern and its lines: [pattern line ...]\n --> a-clause-of-let-needs-its-lines.vas:3:5\n  |\n3 |     [None])\n  |     ^^^^^^\n",
-    "stdout": ""
-  },
-  "a-clause-of-let-takes-a-failure": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: a clause of let takes a failure: (Err pattern) or None\n --> a-clause-of-let-takes-a-failure.vas:3:6\n  |\n3 |     [(Some x) 0])\n  |      ^^^^^^^^\n  = the name gets what succeeds; the clauses say what happens otherwise\n",
-    "stdout": ""
-  },
   "a-clause-that-gives-a-value-changes-only-its-own-names": {
     "exit": 1,
     "mode": "file",
@@ -344,7 +320,7 @@
   "a-let-at-the-top-of-a-file-takes-no-clause": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a let's clause ends a function or a handler, and the top of a file is neither\n --> a-let-at-the-top-of-a-file-takes-no-clause.vas:1:1\n  |\n1 | (let n (string/to-int \"4\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n2 |   [None 0])\n  |   ^^^^^^^^^\n  = for example, in a function: (fn age [text] (let a (parse-age text) [(Err why) 0]) a)\n",
+    "stderr": "syntax error: a let is a name and a value, with no clauses\n --> a-let-at-the-top-of-a-file-takes-no-clause.vas:1:1\n  |\n1 | (let n (string/to-int \"4\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n2 |   [None 0])\n  |   ^^^^^^^^^\n  = a value that may fail is unwrapped with match, or with with for several steps: (match (parse-age text) [(Ok age) age] [(Err why) 0])\n",
     "stdout": ""
   },
   "a-let-inside-an-expression-hides-no-outer-name": {
@@ -353,16 +329,16 @@
     "stderr": "",
     "stdout": "12 13\n"
   },
-  "a-let-must-take-every-failure": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: this let does not handle every failure\n --> a-let-must-take-every-failure.vas:4:3\n  |\n4 |   (let m (if (> n 0) (Ok n) (Err \"negative\"))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |     [(Err \"zero\") 0])\n  |     ^^^^^^^^^^^^^^^^^\n  = missing: (Err _) (add a clause for it)\n",
-    "stdout": ""
-  },
   "a-let-of-a-parameter": {
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: `count` is already named in this body\n --> a-let-of-a-parameter.vas:1:20\n  |\n1 | (fn f [count] (let count 2) count)\n  |                    ^^^^^\n  = to change it, write (set count value)\n",
+    "stdout": ""
+  },
+  "a-let-takes-no-clause": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: a let is a name and a value, with no clauses\n --> a-let-takes-no-clause.vas:2:3\n  |\n2 |   (let n (string/to-int text)\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n3 |     [None \"none\"])\n  |     ^^^^^^^^^^^^^^\n  = a value that may fail is unwrapped with match, or with with for several steps: (match (parse-age text) [(Ok age) age] [(Err why) 0])\n",
     "stdout": ""
   },
   "a-let-without-clauses-names-the-value-as-it-is": {
@@ -1076,13 +1052,13 @@
   "constructor-holding-values-doesnt-decode": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `Circle` holds values, so JSON can't decode to `Shape`\n --> constructor-holding-values-doesnt-decode.vas:4:16\n  |\n4 |   (let shapes::[Shape] data\n  |                ^^^^^^^\n  = a constructor holding values is decoded with vastra.decode\n",
+    "stderr": "type error: `Circle` holds values, so JSON can't decode to `Shape`\n --> constructor-holding-values-doesnt-decode.vas:4:22\n  |\n4 |   (with [(Ok shapes::[Shape]) (json/decode data)]\n  |                      ^^^^^^^\n  = a constructor holding values is decoded with vastra.decode\n",
     "stdout": ""
   },
   "constructor-without-a-word-doesnt-decode": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `Male` has no outside word, so JSON can't decode to `Gender`\n --> constructor-without-a-word-doesnt-decode.vas:4:17\n  |\n4 |   (let genders::[Gender] data\n  |                 ^^^^^^^^\n  = a constructor's word follows it: (type Gender Female \"female\" Male \"male\")\n",
+    "stderr": "type error: `Male` has no outside word, so JSON can't decode to `Gender`\n --> constructor-without-a-word-doesnt-decode.vas:4:23\n  |\n4 |   (with [(Ok genders::[Gender]) (json/decode data)]\n  |                       ^^^^^^^^\n  = a constructor's word follows it: (type Gender Female \"female\" Male \"male\")\n",
     "stdout": ""
   },
   "constructor-words-decode": {
@@ -1095,7 +1071,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> vastra> vastra> module people\nvastra> type Gender\nvastra> type Person\nvastra>   ...>   ...>   ...>   ...>   ...> genders : (-> String String)\nvastra>   ...>   ...>   ...>   ...>   ...> people : (-> String String)\nvastra> type Gender\nvastra> \"[Female Male]\" : String\nvastra> \"[{:name \\\"Ada\\\", :gender Female}]\" : String\nvastra> \"in [0].gender: expected \\\"f\\\" or \\\"m\\\", found \\\"female\\\"\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> vastra> vastra> module people\nvastra> type Gender\nvastra> type Person\nvastra>   ...>   ...>   ...>   ...> genders : (-> String String)\nvastra>   ...>   ...>   ...>   ...> people : (-> String String)\nvastra> type Gender\nvastra> \"[Female Male]\" : String\nvastra> \"[{:name \\\"Ada\\\", :gender Female}]\" : String\nvastra> \"in [0].gender: expected \\\"f\\\" or \\\"m\\\", found \\\"female\\\"\" : String\nvastra> vastra> \n"
   },
   "deep-but-allowed-recursion": {
     "exit": 0,
@@ -1616,31 +1592,19 @@
   "json-decodes-only-to-a-type-fully-known": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `[{:name String | r}]` is not fully known, so JSON can't be decoded to it\n --> json-decodes-only-to-a-type-fully-known.vas:3:16\n  |\n3 |   (let people::[{:name String | r}] data\n  |                ^^^^^^^^^^^^^^^^^^^^\n  = a lowercase name, or | r in a map, could be anything: there is nothing to check the data against\n",
-    "stdout": ""
-  },
-  "json-decoding-needs-an-err-clause-not-none": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: decoding JSON needs an (Err why) clause\n --> json-decoding-needs-an-err-clause-not-none.vas:3:8\n  |\n3 |   (let ages::[Int] data\n  |        ^^^^\n  = data from outside can always be wrong\n",
+    "stderr": "type error: `[{:name String | r}]` is not fully known, so JSON can't be decoded to it\n --> json-decodes-only-to-a-type-fully-known.vas:3:22\n  |\n3 |   (with [(Ok people::[{:name String | r}]) (json/decode data)]\n  |                      ^^^^^^^^^^^^^^^^^^^^\n  = a lowercase name, or | r in a map, could be anything: there is nothing to check the data against\n",
     "stdout": ""
   },
   "json-doesnt-decode-to-a-dict": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: JSON doesn't decode to (Dict String Int)\n --> json-doesnt-decode-to-a-dict.vas:3:16\n  |\n3 |   (let counts::(Dict String Int) data\n  |                ^^^^^^^^^^^^^^^^^\n  = a written type decodes JSON to strings, numbers, booleans, vectors, maps, Options, Json, and types whose constructors have outside words\n",
+    "stderr": "type error: JSON doesn't decode to (Dict String Int)\n --> json-doesnt-decode-to-a-dict.vas:3:22\n  |\n3 |   (with [(Ok counts::(Dict String Int)) (json/decode data)]\n  |                      ^^^^^^^^^^^^^^^^^\n  = a written type decodes JSON to strings, numbers, booleans, vectors, maps, Options, Json, and types whose constructors have outside words\n",
     "stdout": ""
   },
-  "json-is-decoded-by-a-let-with-an-err-clause": {
+  "json-is-decoded-by-json-decode": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a Json value is decoded by a let of its own, with an (Err why) clause\n --> json-is-decoded-by-a-let-with-an-err-clause.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::[Person] data [(Err why) ...])\n",
-    "stdout": ""
-  },
-  "json-is-decoded-on-a-let-of-its-own": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a Json value is decoded by a let of its own, with an (Err why) clause\n --> json-is-decoded-on-a-let-of-its-own.vas:3:8\n  |\n3 |   (let ages::[Int] (json/parse text)\n  |        ^^^^\n  = data from outside can always be wrong: (let people::[Person] data [(Err why) ...])\n",
+    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> json-is-decoded-by-json-decode.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::(Result _ [Person]) (json/decode data))\n",
     "stdout": ""
   },
   "json-unicode-escapes": {
@@ -1750,24 +1714,6 @@
     "mode": "file",
     "stderr": "syntax error: `if` cannot be used as a name: it is a special form\n --> let-special-form-name.vas:1:6\n  |\n1 | (let if 1)\n  |      ^^\n",
     "stdout": ""
-  },
-  "let-takes-a-failure": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "twice-first : (-> [number] number)\n[10 0] : [Int]\nadd : (-> (Result a number) (Result a number) (Result a number))\n(Ok 3) : (Result a Int)\n(Err \"stop\") : (Result String Int)\n"
-  },
-  "let-takes-a-tasks-failure": {
-    "exit": 0,
-    "mode": "run",
-    "stderr": "",
-    "stdout": "first\ncannot read it: file not found\n"
-  },
-  "let-with-clauses-takes-_": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "module t\nsave : (-> String (Task Unit))\ntwice : (-> (Option a) number)\n[2 0] : [Int]\n"
   },
   "let-without-anything": {
     "exit": 1,
@@ -3389,11 +3335,29 @@
     "stderr": "",
     "stdout": "parse-age : (-> String (Result String Int))\nages : (-> String String (Result String Int))\n(Ok 7) : (Result String Int)\n(Err \"not a number: four\") : (Result String Int)\nfirst-plus : (-> &(vector Int) String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result a [Int])\n(Err \"b\") : (Result String [Int])\n"
   },
+  "with-steps-take-_": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module t\nsave : (-> String (Task Unit))\ntwice : (-> (Option a) number)\n[2 0] : [Int]\n"
+  },
   "with-takes-every-value-its-steps-may-give": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this with doesn't take every value its steps may give\n --> with-takes-every-value-its-steps-may-give.vas:1:11\n  |\n1 | (fn f [r] (with [(Ok x) r] x [None 0]))\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: (Err _) (add a clause for it)\n",
     "stdout": ""
+  },
+  "with-takes-what-a-task-gives": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "first\ncannot read it: file not found\n"
+  },
+  "with-unwraps-options-and-results": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "twice-first : (-> [number] number)\n[10 0] : [Int]\nadd : (-> (Result a number) (Result a number) (Result a number))\n(Ok 3) : (Result a Int)\n(Err \"stop\") : (Result String Int)\n"
   },
   "written-map-type-means-exactly-its-keys": {
     "exit": 1,
@@ -3434,25 +3398,25 @@
   "written-type-not-in-an-expression": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written only on a let's name or a function's parameter\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n",
+    "stderr": "syntax error: a type is written only on a name: a let's, a pattern's or a function's parameter\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n",
     "stdout": ""
   },
   "written-type-not-on-a-function-name": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written only on a let's name or a function's parameter\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
-  "written-type-of-a-name-with-clauses": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: expected Float, found Int\n --> written-type-of-a-name-with-clauses.vas:1:20\n  |\n1 | (fn parse [s] (let n::Float (string/to-int s) [None 0.0]) n)\n  |                    ^\n  = as written: `n::Float`\n  = a Float and an Int don't mix: convert with to-float\n",
+    "stderr": "syntax error: a type is written only on a name: a let's, a pattern's or a function's parameter\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "written-type-of-a-parameter-checks-the-body": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: `+` takes a number, and this is a String\n --> written-type-of-a-parameter-checks-the-body.vas:1:24\n  |\n1 | (fn add [x::String] (+ x 1))\n  |                        ^\n  = in argument 1 of `+`\n",
+    "stdout": ""
+  },
+  "written-type-of-a-pattern-name": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: expected Float, found Int\n --> written-type-of-a-pattern-name.vas:1:47\n  |\n1 | (fn parse [s] (match (string/to-int s) [(Some n::Float) n] [None 0.0]))\n  |                                               ^^^^^^^^\n  = as written: `n::Float`\n  = a Float and an Int don't mix: convert with to-float\n",
     "stdout": ""
   },
   "written-types-on-lets-and-parameters": {

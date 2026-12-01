@@ -109,8 +109,8 @@ nothing outside it; a longer function is written with fn.
   #(inc %)
 
 ## written-types
-A type is written only where a name is made, on a let's name or a
-function's parameter, with :: and no space: (let seed::U32 1). The
+A type is written only where a name is made, on a let's name, a pattern's
+name or a function's parameter, with :: and no space: (let seed::U32 1). The
 checker knows most types itself; what is written is what comes from
 outside, or what a reader needs to see.
 
@@ -217,17 +217,15 @@ its own; inside an expression, a function is written without a name.
   (map (fn [x] (* 2 x)) xs)
 
 ## let-clauses
-(let name value clause ...) names what succeeds, and its clauses say what
-happens otherwise: (Err why) for a Result or a task, None for an Option.
-The clauses must take every failure, each gives what the rest of the
-body would, and a clause ends its function or handler there, so the path
-that works reads straight down. The top of a file has nothing to end.
+A let is a name and a value, with no clauses: a function's value is its
+last line, so no line in its middle ends it. A value that may fail, a
+Result or an Option, is unwrapped by a form that chooses: match, or with
+for several steps in a row.
 
-  (let age (parse-age text))        ; a Result, not an age
-  (let age (parse-age text)
-    [(Err why) 0])                  ; the age, or 0
-  (let config @(file/read-text path)
-    [None 0])                       ; refused: a task fails with (Err _)
+  (let age (parse-age text) [(Err why) 0])        ; refused: a clause
+  (match (parse-age text)
+    [(Ok age) age]
+    [(Err why) 0])
 
 ## quasiquote
 A macro builds code as data: ` quotes a form, ~ puts a value into it, and
@@ -468,13 +466,13 @@ unchanged. Developing and building differ in speed, never in meaning.
 
 ## decoding
 What comes from outside, JSON or JavaScript, is checked against a type
-written once on a let, with an (Err why) clause, since data from outside
-can always be wrong. The type must be fully known, and a
+written once, since data from outside can always be wrong. json/decode
+and the calls that reach JavaScript give a Result, and the type on the
+let's name says what to decode to. The type must be fully known, and a
 constructor decodes from the word written after it.
 
-  (let ages::[Int] data)            ; refused: no (Err why) clause
-  (let ages::[Int] data
-    [(Err why) []])
+  (let ages::[Int] data)                          ; refused: data is Json
+  (let ages::(Result _ [Int]) (json/decode data))
   (type Gender Female "female" Male "male")       ; the words JSON has
 
 ## parallel

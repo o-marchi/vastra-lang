@@ -281,13 +281,7 @@ let generate ~show ?(window = false) ?(names = []) entries =
           p "| %s%s -> %s" pattern guard
             (expr (Analyze.pattern_vars pat |> List.map fst |> ( @ ) locals) body)
         in
-        let scrutinee =
-          match e.typed with
-          | Decodes s ->
-              p "(Json.decode %s %s)" (shape s) (go scrutinee)
-          | _ -> go scrutinee
-        in
-        p "(match %s with %s | _ -> Rt.internal \"no clause matched\")" scrutinee
+        p "(match %s with %s | _ -> Rt.internal \"no clause matched\")" (go scrutinee)
           (String.concat " " (List.map clause clauses))
     | Call { func = { kind = Var n; _ }; args }
       when Analyze.is_upper n && not (List.mem n locals) ->

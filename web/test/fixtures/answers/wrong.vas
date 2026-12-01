@@ -2,6 +2,6 @@
 
 ; With no type written, the answer is an http/Answer: not a number.
 (fn size [url]
-  (let answer @(http/get url)
-    [(Err why) 0])
-  (+ answer 1))
+  (with [(Ok answer) @(http/get url)]
+    (+ answer 1)
+    [(Err why) 0]))

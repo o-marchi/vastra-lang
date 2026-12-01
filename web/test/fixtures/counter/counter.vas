@@ -9,13 +9,12 @@
 (let storage-key "vastra-counter/count")
 
 (fn load-total []
-  (let stored @(storage/read storage-key)
-    [(Err _) 0])
-  (-> stored (option/and-then string/to-int) (option/or 0)))
+  (-> (result/or @(storage/read storage-key) None)
+      (option/and-then string/to-int)
+      (option/or 0)))
 
 (fn save [n]
-  (let _ @(storage/write storage-key (str n))
-    [(Err _) unit])
+  (let _ @(storage/write storage-key (str n)))
   unit)
 
 (let total @(load-total))
@@ -35,10 +34,11 @@
     [None     (Err "The step must be a whole number.")]))
 
 (fn count-by! [op]
-  (let step (parse-step step-text)
-    [(Err _) unit])
-  (set! total (op total step))
-  @(save total))
+  (match (parse-step step-text)
+    [(Err _) unit]
+    [(Ok step)
+     (set! total (op total step))
+     @(save total)]))
 
 (on Increment @(count-by! +))
 (on Decrement @(count-by! -))

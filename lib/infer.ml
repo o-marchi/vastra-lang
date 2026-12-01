@@ -161,7 +161,6 @@ type site =
   | Element
   | Pattern
   | Clauses of string option (* the macro that wrote the match *)
-  | Failure_clause (* of a let *)
   | Recursion of string
   | Unquoted
   | Message (* the file's messages *)
@@ -909,7 +908,6 @@ let explain c error expected found span site =
     | Element -> "all elements of a vector must have the same type"
     | Pattern -> "a pattern must match the type of the value being matched"
     | Clauses None -> "all results of a match must have the same type"
-    | Failure_clause -> "a clause of let gives what the rest of its body gives"
     | Recursion g -> Printf.sprintf "`%s` is used recursively with a different type" (f g)
     | Unquoted -> "~ inserts a Form, and ~@ inserts a [Form]"
     | Message -> "a file's handlers and views share one type of message"
@@ -917,7 +915,7 @@ let explain c error expected found span site =
     | View_pixels -> "a view in a window gives its pixels, a [U32]"
     | Written w -> Printf.sprintf "as written: `%s`" w
     | Untold n ->
-        Printf.sprintf "what `%s` gives is decoded by a type written on its let" (f n)
+        Printf.sprintf "what `%s` gives is decoded by the type written on its name" (f n)
   in
   (* Where first, then why. *)
   let headed =
@@ -982,7 +980,6 @@ let explain c error expected found span site =
     | _, Kept_type _ -> "changing-type"
     | _, Written _ -> "written-types"
     | _, Untold _ -> "decoding"
-    | _, Failure_clause -> "let-clauses"
     | _, Unquoted -> "quasiquote"
     | _, Message -> "messages"
     | _, (View_html | View_pixels) -> "views"
@@ -1388,7 +1385,7 @@ let written_type c w =
 
 let json c = Con (type_key c.env "vastra.json/Json", [])
 
-(* Data from outside, decoded by a let's written type: Json, or a
+(* Data from outside, decoded by the type written on a name: Json, or a
    JavaScript value. What it is called in errors, if it is one. *)
 let outside c ty =
   let ty = resolve c ty in
@@ -1474,12 +1471,18 @@ let written c name (w : Reader.node option) ty span =
       let t = written_type c w in
       if outside c ty <> None && resolve c t <> resolve c ty then
         Diagnostic.fail
-          (Diagnostic.make ~why:"decoding" Type span
-             (Printf.sprintf "%s is decoded by a let of its own, with an (Err why) clause"
-                (if outside c ty = Some "JSON" then "a Json value" else "a JavaScript value"))
-          |> Diagnostic.note
-               "data from outside can always be wrong: (let people::[Person] data \
-                [(Err why) ...])");
+          (if outside c ty = Some "JSON" then
+             Diagnostic.make ~why:"decoding" Type span
+               "a Json value is decoded by json/decode, which gives a Result"
+             |> Diagnostic.note
+                  "data from outside can always be wrong: \
+                   (let people::(Result _ [Person]) (json/decode data))"
+           else
+             Diagnostic.make ~why:"decoding" Type span
+               "a JavaScript value is decoded where it comes back, by its call"
+             |> Diagnostic.note
+                  "the call's Result says the type: \
+                   (let label::(Result _ String) @(js/method day \"format\" []))");
       (* The natives whose answer the written type may fix: those it does are
          told. A part left as _, as a Result's error, is the native's. *)
       let waiting = List.filter (fun (d, _, _) -> not (known c d)) c.telling in
@@ -1489,7 +1492,11 @@ let written c name (w : Reader.node option) ty span =
         (fun ((d, _, (e : Ast.expr)) as native) ->
           if known c d then (
             e.typed <- Told_type (describe c w d);
-            c.telling <- List.filter (( != ) native) c.telling))
+            c.telling <- List.filter (( != ) native) c.telling)
+          else
+            (* Fixed only in part, as [{:name String | r}]: nothing to check
+               the data against, which describe says. *)
+            match resolve c d with Var _ -> () | _ -> ignore (describe c w d))
         waiting)
     w
 
@@ -1508,24 +1515,7 @@ let untold c subject =
 
 (* A let whose written type isn't Json decodes a Json value: its clauses
    meet what decoding gives, a (Result String T). *)
-let decoding c (e : Ast.expr) subject clauses =
-  match clauses with
-  | ({ Ast.pat = PCtor (success, [ { written = Some w; pat_span; _ } ]); _ }, _) :: _
-    when untold c subject; outside c subject <> None ->
-      let t = written_type c w in
-      if resolve c t = resolve c subject then subject
-      else (
-        if success <> "Ok" then
-          Diagnostic.fail
-            (Diagnostic.make ~why:"decoding" Type pat_span
-               (Printf.sprintf "decoding %s needs an (Err why) clause"
-                  (Option.get (outside c subject)))
-            |> Diagnostic.note "data from outside can always be wrong");
-        e.typed <- Decodes (describe c w t);
-        Con ("Result", [ str; t ]))
-  | _ -> subject
-
-(* The types written on a let's name, in its pattern. *)
+(* The types written on the names in a pattern. *)
 let rec written_in c (p : Ast.pattern) =
   (match p.pat with
   | PVar n -> written c n p.written (List.assq p c.matched) p.pat_span
@@ -1715,10 +1705,8 @@ and infer_kind c (e : Ast.expr) =
             step :: kept
         | _ -> all
       in
-      let failures = e.origin = Some "let" in
-      let site = if failures then Failure_clause else Clauses e.origin in
+      let site = Clauses e.origin in
       let subject = infer c scrutinee in
-      let subject = if failures then decoding c e subject clauses else subject in
       let result = ref None in
       List.iter
         (fun ((p : Ast.pattern), (body : Ast.expr)) ->
@@ -1736,7 +1724,6 @@ and infer_kind c (e : Ast.expr) =
           ~clauses:
             (match e.origin with
             | Some ("with" | "with step") -> `With
-            | _ when failures -> `Let
             | _ -> `Match)
           (signature c.env) (List.map fst clauses) e.span;
       (* Once every step is checked, each of a with's clauses is some step's. *)

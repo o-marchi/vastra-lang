@@ -1,6 +1,6 @@
 (ns vastra.js
   "JavaScript, reached from any program: what comes back is checked by
-   the type on its let, as JSON is."
+   the type on the name it is given, as JSON is."
   (:target :js)
   (:require [vastra.json :as json]))
 
@@ -21,14 +21,17 @@
     [(BadArgument why) (str "can't give JavaScript " why)]
     [(BadValue why) (str "unexpected value: " why)]))
 
-; Each is told the type of its answer by the :: on its let; with none,
-; the answer is a Value. A Promise is waited for.
+; Each is told the type of its answer by the :: on the name it is given,
+; (Ok answer::T); with none, the answer is a Value. A Promise is waited for.
 (native global (-> String (Task (Result Error (Told Value)))))
 (native get (-> Value String (Task (Result Error (Told Value)))))
 (native call* (-> Value [Value] (Task (Result Error (Told Value)))))
 (native method* (-> Value String [Value] (Task (Result Error (Told Value)))))
 (native new* (-> Value [Value] (Task (Result Error (Told Value)))))
 (native set (-> Value String a (Task (Result Error Unit))))
+
+; A Value as the type written where it is named, or why it isn't one.
+(native decode (-> Value (Result String (Told Value))))
 
 ; A value going to JavaScript, by the rules for JSON: maps become objects,
 ; vectors arrays, a constructor its outside word, None null.
@@ -40,7 +43,7 @@
 (native callback* (-> Int f Value))
 
 ; What a callback gives back: a value for JavaScript, or a task it runs. Its
-; clause may give a value where f gives a task, as a let's clause may where
+; clause may give a value where f gives a task, as a with's clause may where
 ; the body waits.
 (type Reply)
 (native reply (-> a Reply))
@@ -60,16 +63,17 @@
 
 (fn typed [name written] (form/list [(form/symbol "::") name written]))
 
-; An argument written name::Type: the js/Value JavaScript passes, and the let
-; giving f its value, decoded with the clause unless it is a js/Value. Its
-; names are new, so the clause sees only the names around the callback.
-(fn argument [clause param]
+; An argument written name::Type: the js/Value JavaScript passes, and the step
+; of a with giving f its value, decoded unless it is a js/Value. Its names are
+; new, so the clause sees only the names around the callback.
+(fn argument [param]
   (let value (gensym "value"))
   (let name (gensym "arg"))
   (let written (match (form/view param) [(ListView [_ _ written]) written] [_ param]))
   {:value (typed value 'vastra.js/Value)
    :name name
-   :line `(let ~(typed name written) ~value ~@(if (raw? param) [] clause))})
+   :pattern (if (raw? param) name `(Ok ~(typed name written)))
+   :from (if (raw? param) value `(vastra.js/decode ~value))})
 
 ; A clause, [pattern line ...], whose last line's value goes to JavaScript.
 (fn replying [clause]
@@ -81,12 +85,16 @@
     [_ clause]))
 
 ; (callback f [event::Key] [(Err why) unit]) is a function JavaScript can call:
-; its arguments, decoded in order by the types written, go to f. When
-; one doesn't fit, the clause ends the function, as a let's does.
+; its arguments, decoded in order by the types written, go to f. When one
+; doesn't fit, the clause runs instead, as a with's does.
 (macro callback [f params & clause]
   (let written (match (form/view params) [(VectorView items) items] [_ [params]]))
   (let replied (map replying clause))
-  (let args (map #(argument replied %) written))
+  (let args (map argument written))
+  (let steps (reduce (fn [all a] (conj (conj all (:pattern a)) (:from a))) [] args))
+  (let given (gensym "given"))
+  (let call `(vastra.js/reply (~given ~@(map :name args))))
+  (let body (if (empty? steps) call `(with ~(form/vector steps) ~call ~@replied)))
   (let decoded (remove raw? written))
   (cond
     [(not (empty? (remove typed? written)))
@@ -99,10 +107,8 @@
                "data from outside can always be wrong"))]
     [_
      (Ok `(vastra.js/callback* ~(form/int (count written))
-            ((fn [f#]
-               (fn ~(form/vector (map :value args))
-                 ~@(map :line args)
-                 (vastra.js/reply (f# ~@(map :name args)))))
+            ((fn [~given]
+               (fn ~(form/vector (map :value args)) ~body))
              ~f)))]))
 
 ; JavaScript sends the file's messages, a constructor's values decoded by
