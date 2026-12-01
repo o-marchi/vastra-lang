@@ -1519,6 +1519,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
           let v = name "n" in
           guards := p "Z.equal %s %s" v (z n) :: !guards;
           Some v
+      | PInt n, RSmall when Z.fits_int n -> Some (p "(%s)" (Z.to_string n))
       | PInt n, RFixed f ->
           let low, high = Num.range f in
           if Z.leq low n && Z.leq n high then Some (p "(%s)" (Z.to_string n))
