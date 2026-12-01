@@ -86,9 +86,6 @@ let stop = Atomic.make false
    in it, and a function from another file or submission brings its own. *)
 let source : (string * string) option ref = ref None
 
-let same a b =
-  match (a, b) with Some (_, a), Some (_, b) -> a == b | None, None -> true | _ -> false
-
 let stopped () =
   Diagnostic.fail
     (Diagnostic.make ~why:"stopped" Runtime Diagnostic.nowhere
@@ -122,8 +119,14 @@ let rec eval ev (e : Ast.expr) locals =
          (Printf.sprintf "evaluation is nested too deeply (limit: %d)" ev.max_depth)
       |> Diagnostic.note "only calls in tail position can repeat without limit");
   ev.depth <- ev.depth + 1;
-  (* No need to restore the depth on errors: an evaluator is dropped after one. *)
+  (* No need to restore on errors: an evaluator is dropped after one. A tail
+     call in [run] may move into another file's function, so its globals and
+     source come back here. Writing only on a change keeps OCaml's write
+     barrier out of the common case. *)
+  let globals = ev.globals and here = !source in
   let v = run ev e locals in
+  if ev.globals != globals then ev.globals <- globals;
+  if !source != here then source := here;
   ev.depth <- ev.depth - 1;
   v
 
@@ -269,7 +272,9 @@ and run ev (e : Ast.expr) locals =
       let f = match here func with Global (cell, types) -> at !cell types | f -> f in
       let args = Util.map_in_order here args in
       match f with
-      | Closure c when c.globals == ev.globals && same c.source !source ->
+      | Closure c ->
+          if ev.globals != c.globals then ev.globals <- c.globals;
+          if !source != c.source then source := c.source;
           run ev c.lambda.body (scope f c args)
       | _ -> apply ev f args e.span)
 

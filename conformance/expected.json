@@ -2981,6 +2981,12 @@
     "stderr": "type error: `+` takes a number, and this is a String\n --> tab-in-source.vas:1:6\n  |\n1 | (+\t1\t\"x\")\n  |    - ^^^ a String\n  |    a number\n  = in argument 2 of `+`\n",
     "stdout": ""
   },
+  "tail-call-through-prelude": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "down : (-> number (Option number1))\n(Some 0) : (Option Int)\n"
+  },
   "tail-calls-do-not-grow": {
     "exit": 0,
     "mode": "file",

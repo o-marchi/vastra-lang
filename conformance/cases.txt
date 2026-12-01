@@ -3926,3 +3926,9 @@ order.vas
 @(console/print (str [(jump! 1) score (jump! 2) score]))
 @(console/print (str {:first (jump! 10) :then score}))
 @(console/print (str (Pair (jump! 1) score)))
+
+;;; file: tail-call-through-prelude
+; A loop through a function the prelude defines is still a loop of tail calls:
+; it runs past the 100 000 nested calls that other recursion is limited to.
+(fn down [n] (if (= n 0) (Some 0) (option/and-then (Some n) (fn [x] (down (dec x))))))
+(down 1000000)
