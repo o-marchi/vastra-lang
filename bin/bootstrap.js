@@ -53,7 +53,14 @@ function answer(id, code) {
     const output = printed.length > 0 ? ["output " + ocaml(printed.join("\n"))] : [];
     fetch("/.vastra/answer", { method: "POST", body: id + "\n" + output.concat(parts).join("\n") });
   };
-  const fault = (x) => told(["problem \"\" " + ocaml(String(x)) + " 0 0 \"\" " + ocaml(String(x))]);
+  const problem = (p) => {
+    const fields = [ocaml(p.label), ocaml(p.message), p.start, p.stop];
+    fields.push(ocaml(p.notes), ocaml(p.text));
+    told(["problem " + fields.join(" ")]);
+  };
+  const plain = (x) =>
+    ({ label: "", message: String(x), start: 0, stop: 0, notes: "", text: String(x) });
+  const fault = (x) => problem(x?.problem ?? plain(x));
   const shown = (v) => (typeof v === "string" ? "evaluated " + ocaml(v) + ' ""' : "failed " + ocaml(v.failed));
   try {
     vastra.reply(eval(code), (ok, v) => (ok ? told(v.map(shown)) : fault(v)));

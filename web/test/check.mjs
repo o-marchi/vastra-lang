@@ -465,6 +465,10 @@ ask("@(count-by! +)");
 check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
 check("a task that fails says why", await heard('task failed: "no"', ask('(task/fail "no")')), true);
 check("and gives no value: *1 is the one before", await heard("unit : Unit", ask("*1")), true);
+check("a definition whose task fails gives the REPL's error",
+  await heard('runtime error: this task failed with "no", and nothing takes the failure',
+    ask('(let lost @(task/fail "no")) (+ 1 2)')), true);
+check("and keeps nothing", await heard("unknown name `lost`", ask("lost")), true);
 since = terminal.length;
 fs.appendFileSync(counterVas, "\n; saved again\n");
 check("saving counter.vas keeps the state", await heard("counter.vas: reloaded, state kept", since), true);

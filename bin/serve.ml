@@ -455,6 +455,7 @@ let typed_answer page vas request arg =
         match (Hashtbl.find_opt lives vas, Hashtbl.find_opt programs vas) with
         | Some l, Some { good = Some source; _ } -> (
             let s = l.session in
+            let state = s.state in
             (* Checked as a peek: what becomes *1 waits for the page's answer. *)
             let parts = Session.respond s ("peek" ^ width) arg in
             let asked = (s.results, (if peek then [] else s.notes), s.changed) in
@@ -465,18 +466,25 @@ let typed_answer page vas request arg =
               | Ok code ->
                   let at = List.length l.typed in
                   if not peek then l.typed <- l.typed @ [ (arg, []) ];
-                  Ok (l, at, parts, asked, code))
+                  Ok (l, at, state, parts, asked, code))
         | _ -> Error [ Session.refused "this page's program is not known yet" ])
   in
   match checked with
   | Error parts -> parts
-  | Ok (l, at, parts, (results, notes, changed), code) ->
+  | Ok (l, at, state, parts, (results, notes, changed), code) ->
       let id = fresh () in
       Mutex.protect lock (fun () ->
           Dynarray.add_last messages (Some page, Printf.sprintf "run\n%d\n%s" id code));
       let outcome = function Session.Outcome _ -> true | _ -> false in
       let given, others = List.partition outcome (waited request (id, page) 1000) in
-      if List.exists problem others then others
+      if List.exists problem others then (
+        (* A definition whose task failed in the page: kept nowhere, as a failed
+           submission isn't. *)
+        Mutex.protect checking (fun () ->
+            l.session.state <- state;
+            l.session.globals := state.values;
+            l.typed <- List.filteri (fun i _ -> i <> at) l.typed);
+        others)
       else
         let filled = filled parts given 0 in
         let failed = List.filter_map snd filled in

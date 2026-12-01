@@ -2415,13 +2415,37 @@ let program ~show ?(typed = []) ?entry path source =
   (* The program waits at its top, or sends: its code is a task the runtime
      runs, so the file also loads as a plain script. Imports stay outside it. *)
   let top_awaits = ref false and import_lines = ref [] in
-  let failing (task : expr) span =
+  let failure_type (task : expr) =
     match type_of task with
-    | Some (Types.Con ("Task", [ (Types.Con _ | Types.Record _ | Types.Fun _) as err; _ ])) when err <> Types.Con ("Never", []) ->
+    | Some (Types.Con ("Task", [ (Types.Con _ | Types.Record _ | Types.Fun _) as err; _ ]))
+      when err <> Types.Con ("Never", []) ->
+        Some err
+    | _ -> None
+  in
+  let failing (task : expr) span =
+    Option.map
+      (fun err ->
         untaken := true;
         let text = Diagnostic.render (Diagnostic.untaken span "\000") source path in
         let before, after = match String.split_on_char '\000' text with [ b; a ] -> (b, a) | _ -> (text, "") in
-        Some (p "%s(x, %s, (e) => %s, %s)" (native "untake") (js_string before) (show_value ~quoted:true (Some err) "e") (js_string after))
+        p "%s(x, %s, (e) => %s, %s)" (native "untake") (js_string before)
+          (show_value ~quoted:true (Some err) "e") (js_string after))
+      (failure_type task)
+  in
+  (* A definition typed at the prompt whose task fails: the error the REPL
+     gives, made now with the error's text left out, for the page to throw. *)
+  let at_prompt (task : expr) span =
+    match (failure_type task, entry) with
+    | Some err, Some typed ->
+        let d = Diagnostic.untaken span "\000" in
+        Some
+          (p "%s(x, (e) => %s, { label: %s, message: %s, start: %d, stop: %d, notes: %s, \
+              text: %s })"
+             (native "untold") (show_value ~names:true ~quoted:true (Some err) "e")
+             (js_string (Diagnostic.label d.phase)) (js_string d.message)
+             span.start span.stop
+             (js_string (String.concat "\n" d.notes))
+             (js_string (Diagnostic.render ~on_screen:true d typed "repl")))
     | _ -> None
   in
   let constructors = ref [] in
@@ -2448,7 +2472,15 @@ let program ~show ?(typed = []) ?entry path source =
       | Def { name; value = { kind = Run task; span; _ }; _ } -> (
           top_awaits := true;
           let n = global name.name in
-          match failing task (if shown then span else Diagnostic.nowhere) with
+          let told =
+            if !again = Typed then
+              Option.map (fun t -> [ p "throw %s;" t ]) (at_prompt task span)
+            else
+              Option.map
+                (fun t -> [ t ^ ";"; p "%s();" (native "finish-now") ])
+                (failing task (if shown then span else Diagnostic.nowhere))
+          in
+          match told with
           | None ->
               (* A name set! changes is a let. *)
               let kind = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
@@ -2456,7 +2488,7 @@ let program ~show ?(typed = []) ?entry path source =
           | Some told ->
               if not (String.starts_with ~prefix:"$." n) then line (p "let %s;" n);
               line (p "try {\n%s\n} catch (x) {\n%s\n}" (block (stmts ~task:true [] task (fun v -> [ p "%s = %s;" n v ])))
-                      (block [ told ^ ";"; p "%s();" (native "finish-now") ])))
+                      (block told)))
       | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
       | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
           let copies () =
