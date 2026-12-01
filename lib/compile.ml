@@ -729,7 +729,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   List.iter
     (fun (top, _, _) ->
       match top with
-      | Native { name; _ } -> Hashtbl.replace natives name.name ()
+      | Native { name; ocaml = None; _ } -> Hashtbl.replace natives name.name ()
       | _ -> ())
     entries;
   (* What a cell holds, as its definitions give it: a function stays a Value.t,
@@ -1936,6 +1936,49 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | _ -> gen [] value
         in
         define name.name code r ^ say shown text
+    (* A program's own native: the OCaml value, called directly, so OCaml's
+       compiler checks the type the program gives it. *)
+    | Native { name; ty; ocaml = Some (path, _) } -> (
+        let rec rep : Ocaml_calls.kind -> rep = function
+          | Float -> RFloat
+          | Int -> RInt
+          | Str -> RStr
+          | Bool -> RBool
+          | Unit -> RUnit
+          | Vector k -> RArray (rep k, false)
+        in
+        let rec into (k : Ocaml_calls.kind) code =
+          match k with
+          | Int -> p "(Rt.to_ocaml_int %s)" code
+          | Vector k when into k "x" <> "x" ->
+              p "(Array.map (fun x -> %s) %s)" (into k "x") code
+          | _ -> code
+        and out (k : Ocaml_calls.kind) code =
+          match k with
+          | Int -> p "(Z.of_int %s)" code
+          | Vector k when out k "x" <> "x" ->
+              p "(Array.map (fun x -> %s) %s)" (out k "x") code
+          | _ -> code
+        in
+        match Ocaml_calls.signature ty with
+        | None -> raise (Unsupported ("an OCaml value of this type", name.name_span))
+        | Some (_, r, false) -> define name.name (out r path) (rep r) ^ say shown text
+        | Some ((ps, r, true) as signature) ->
+            let f = direct name.name and g = "g_" ^ mangle name.name in
+            let args = List.mapi (fun i k -> (p "a%d" i, k)) ps in
+            let typed =
+              List.map (fun (a, k) -> p "(%s : %s)" a (ocaml_type (rep k))) args
+            in
+            let call =
+              p "(%s %s)" path (params (List.map (fun (a, k) -> into k a) args))
+            in
+            Hashtbl.replace reps name.name (f, RFn (List.map rep ps, rep r));
+            Hashtbl.replace values name.name g;
+            p "let %s %s : %s = %s in\nlet %s = %s in\n" f (params typed)
+              (ocaml_type (rep r))
+              (out r (p "(try %s with e -> Rt.ocaml_raised %S e)" call path))
+              g (Ocaml_calls.value name.name path signature)
+            ^ say shown text)
     | Native { name; _ } ->
         define name.name
           (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" name.name)
@@ -2152,10 +2195,17 @@ let program ~show path source =
       let window = List.mem "vastra.window" s.state.loaded in
       let desktop = List.mem "vastra.desktop" s.state.loaded in
       let entries = List.rev (Option.value s.trace ~default:[]) in
+      let packages =
+        List.concat_map
+          (fun (top, _, _) ->
+            match top with Native { ocaml = Some (_, ps); _ } -> ps | _ -> [])
+          entries
+      in
       let library =
         String.concat ","
           (("vastra" :: (if window then [ "vastra.window" ] else []))
-          @ if desktop then [ "vastra.desktop" ] else [])
+          @ (if desktop then [ "vastra.desktop" ] else [])
+          @ List.sort_uniq compare packages)
       in
       match generate ~show ~window ~desktop ~names ~types:s.state.env.types entries with
       | code -> Ok (code, library)

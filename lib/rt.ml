@@ -52,6 +52,22 @@ let index i n =
     if i >= 0 && i < n then i else -1
   else -1
 
+(* An Int going to OCaml, whose ints have 63 bits. *)
+let to_ocaml_int n =
+  if Z.fits_int n then Z.to_int n
+  else
+    Diagnostic.fail
+      (Diagnostic.make Runtime Diagnostic.nowhere
+         ("an Int too big for OCaml's int went to OCaml: " ^ Z.to_string n))
+
+let ocaml_int v = to_ocaml_int (int v)
+
+(* What an OCaml value a program calls raises stops the program, saying so. *)
+let ocaml_raised path e =
+  Diagnostic.fail
+    (Diagnostic.make Runtime Diagnostic.nowhere
+       (path ^ " raised " ^ Printexc.to_string e))
+
 let none = Ctor ("None", [])
 let some v = Ctor ("Some", [ v ])
 let nth box a i = match index i (Array.length a) with -1 -> none | i -> some (box a.(i))

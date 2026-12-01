@@ -3,7 +3,9 @@
  (public_name vastra)
  (package vastra)
  (libraries vastra vastra.window vastra.desktop vastra.javascript terminal unix
-  threads.posix tiny_httpd))
+  threads.posix tiny_httpd dynlink str)
+ ; A plugin a program's OCaml call is compiled into may use any of vastra's modules.
+ (link_flags (-linkall)))
 
 ; vastra serve adds bootstrap.js to a page's printed program.
 

@@ -108,7 +108,9 @@ type top =
       ctors : ctor list;
       shape : Reader.node option; (* the map type it names instead *)
     }
-  | Native of { name : binding; ty : Reader.node }
+  | Native of { name : binding; ty : Reader.node; ocaml : (string * string list) option }
+    (* [ocaml]: a program's own native, the OCaml value at that path, from
+       those packages *)
   | Macro of {
       name : binding;
       doc : string option;

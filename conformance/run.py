@@ -162,6 +162,7 @@ def report(name, mode, first, second, labels):
 INTERPRETER_ONLY = {
     "deep-recursion-limit",  # compiled code has no depth counter: OCaml's stack is the limit
     "quote-and-quasiquote",  # quasiquote evaluated at run time is not compiled yet
+    "an-ocaml-value-of-another-type-is-refused",  # a build leaves that check to OCaml's compiler
 }
 
 
@@ -181,6 +182,10 @@ NATIVE_ONLY = {
     "window-events-need-no-on-each",
     "window-events-cannot-be-sent",
     "a-desktop-window-shows-a-page",
+    "a-program-calls-ocaml-values-it-names",  # built for JavaScript, an OCaml call is refused
+    "an-exception-in-ocaml-stops-the-program",
+    "an-ocaml-value-of-another-type-is-refused",
+    "a-type-that-cannot-cross-to-ocaml-is-refused",
 }
 
 

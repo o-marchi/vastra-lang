@@ -575,6 +575,12 @@
     "stderr": "type error: `scores/total` changes in `add!`, line 3: take it as a parameter\n --> a-plain-function-does-not-read-a-modules-changing-name.vas:2:19\n  |\n2 | (fn shown [] (str scores/total))\n  |                   ^^^^^^^^^^^^\n  = `shown` is a plain function, which sees no change; ! functions and handlers read the names that change\n",
     "stdout": ""
   },
+  "a-program-calls-ocaml-values-it-names": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "cube-root : (-> Float Float)\npi : Float\ndigits : (-> Int String)\nbiggest : (-> [Int] Int)\n4.0 : Float\n3.141592653589793 : Float\n\"1234\" : String\n9 : Int\n[2.0 10.0] : [Float]\n#<fn cube-root> : (-> Float Float)\n"
+  },
   "a-program-drops-no-failure": {
     "exit": 1,
     "mode": "run",
@@ -694,6 +700,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "n : Int\ntype Move\nbump! : (->! Unit)\nm : Move\nunit : Unit\n1 : Int\n"
+  },
+  "a-type-that-cannot-cross-to-ocaml-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: an OCaml value takes and gives Float, Int, String, Bool, Unit, or vectors of them\n --> a-type-that-cannot-cross-to-ocaml-is-refused.vas:1:8\n  |\n1 | (ocaml first (-> (Option Int) Int) \"Option.get\")\n  |        ^^^^^\n",
+    "stdout": ""
   },
   "a-type-the-prompt-defined-changes-there": {
     "exit": 0,
@@ -832,6 +844,18 @@
     "mode": "repl",
     "stderr": "runtime error: evaluation is nested too deeply (limit: 100000)\n --> repl:2:9\n  |\n2 |   (+ 1 (forever n)))\n  |         ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": "vastra>   ...> forever : (-> a number)\nvastra> vastra> vastra> \n"
+  },
+  "an-exception-in-ocaml-stops-the-program": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: int_of_string raised Failure(\"int_of_string\")\n",
+    "stdout": "42\n"
+  },
+  "an-ocaml-value-of-another-type-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: Float.cbrt is not an OCaml value of this type\n --> an-ocaml-value-of-another-type-is-refused.vas:1:8\n  |\n1 | (ocaml wrong (-> Int Int) \"Float.cbrt\")\n  |        ^^^^^\n  = This expression has type int but an expression was expected of type\n         float\n",
+    "stdout": ""
   },
   "and-or-comment": {
     "exit": 0,

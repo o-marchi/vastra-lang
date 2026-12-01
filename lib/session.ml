@@ -241,7 +241,8 @@ let resolve_top st (top : Ast.top) : Ast.top =
       in
       let shape = Option.map (resolve_type ~own:name.name st) shape in
       Type { name = named name; params; ctors = List.map ctor ctors; shape }
-  | Native { name; ty } -> Native { name = named name; ty = resolve_type st ty }
+  | Native { name; ty; ocaml } ->
+      Native { name = named name; ty = resolve_type st ty; ocaml }
   | On o -> On { o with handler = Ast.rename (resolve st) ~call o.handler }
   | View v ->
       View
@@ -691,14 +692,21 @@ and run_top s st text node top =
       match run_types s st [ (text, node, top) ] with
       | st, [ outcome ] -> (st, outcome)
       | _ -> assert false)
-  | Native { name; ty } ->
+  | Native { name; ty; ocaml } ->
       let scheme = Infer.native_scheme st.env ty in
       let value =
-        match List.assoc_opt name.name (Builtins.all @ !Builtins.extra) with
-        | Some v -> v
+        match (ocaml, List.assoc_opt name.name (Builtins.all @ !Builtins.extra)) with
+        | Some _, _ when Ocaml_calls.signature ty = None ->
+            Diagnostic.fail
+              (Diagnostic.make Type name.name_span
+                 "an OCaml value takes and gives Float, Int, String, Bool, Unit, \
+                  or vectors of them")
+        | Some _, _ when s.check_only -> Value.Unit
+        | Some (path, packages), _ -> !Ocaml_calls.load ~name:name ~path ~packages ty
+        | None, Some v -> v
         (* Checking for `vastra build`: the target provides the implementation. *)
-        | None when s.check_only -> Value.Unit
-        | None ->
+        | None, None when s.check_only -> Value.Unit
+        | None, None ->
             Diagnostic.fail
               (Diagnostic.make ~why:"bug" Name name.name_span
                  ("no native implementation for " ^ name.name))

@@ -5,7 +5,7 @@
 open Reader
 
 (* Forms holding types or quoted data rather than code, left as written. *)
-let declarations = [ "type"; "native"; "quote"; "::" ]
+let declarations = [ "type"; "native"; "ocaml"; "quote"; "::" ]
 let limit = 10_000
 
 let rec expand ~macro (node : node) : node =

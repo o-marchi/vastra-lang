@@ -464,6 +464,19 @@ let program ~show ?(typed = []) ?entry path source =
       | Ok _ -> ())
     entry;
   let entries = List.rev (Option.value s.trace ~default:[]) in
+  (* An OCaml value a program names runs only natively. *)
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Native { name; ocaml = Some (value, _); _ } ->
+          let d =
+            Diagnostic.make Name name.name_span
+              (value ^ " is OCaml, which a program built for JavaScript cannot call")
+          in
+          let d = Diagnostic.note "build it natively, without --js" d in
+          raise (Refused (Diagnostic.render d source path))
+      | _ -> ())
+    entries;
   (* With --live, each definition of the program's own is printed, for the
      prompt, and so is what it uses. *)
   let roots =
@@ -483,7 +496,7 @@ let program ~show ?(typed = []) ?entry path source =
   List.iter
     (fun (top, outcome, _) ->
       match (top, outcome) with
-      | Native { name; ty }, _ when gives_task ty -> Hashtbl.replace tasks name.name ()
+      | Native { name; ty; _ }, _ when gives_task ty -> Hashtbl.replace tasks name.name ()
       | Def { name; _ }, Session.Defined { ty; _ } -> (
           match read_type ty with
           | Some t when gives_task t -> Hashtbl.replace tasks name.name ()

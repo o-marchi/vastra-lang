@@ -12,6 +12,7 @@ let special_forms =
     "cond";
     "type";
     "native";
+    "ocaml";
     "get";
     "set";
     "assoc";
@@ -36,7 +37,7 @@ let special_forms =
 (* Set by the session: which names are macros where the code is analyzed. *)
 let is_macro : (string -> bool) ref = ref (fun _ -> false)
 let top_level_only =
-  [ "type"; "native"; "macro"; "ns"; "on"; "view" ]
+  [ "type"; "native"; "ocaml"; "macro"; "ns"; "on"; "view" ]
 (* [why]: the rule's key in why.txt; most syntax errors are a form's shape. *)
 let syntax ?(why = "form") span message =
   Diagnostic.make Syntax span message |> Diagnostic.why why
@@ -1027,6 +1028,21 @@ let analyze_top ~trusted (node : Reader.node) =
           "native declarations are only allowed in the prelude";
       match rest with
       | [ { form = Symbol name; span; _ }; ty ] ->
-          Native { name = name_at name span; ty }
+          Native { name = name_at name span; ty; ocaml = None }
       | _ -> fail node.span "native needs a name and a type")
+  | List ({ form = Symbol "ocaml"; _ } :: rest) -> (
+      let native name span ty path packages =
+        Native { name = name_at name span; ty; ocaml = Some (path, packages) }
+      in
+      match rest with
+      | [ { form = Symbol name; span; _ }; ty; { form = Str path; _ } ] ->
+          native name span ty path []
+      | [
+       { form = Symbol name; span; _ }; ty; { form = Str path; _ };
+       { form = Str package; _ };
+      ] ->
+          native name span ty path [ package ]
+      | _ ->
+          fail_usage node.span "ocaml needs a name, a type and the OCaml value it is"
+            "for example: (ocaml cube-root (-> Float Float) \"Float.cbrt\")")
   | _ -> Expr (analyze node)

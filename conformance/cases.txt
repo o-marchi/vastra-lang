@@ -3716,6 +3716,32 @@ par/reduce
 (ns shapes "Runs in the interpreter and native builds." (:target :native))
 (fn area [w h] (* w h))
 
+;;; file: a-program-calls-ocaml-values-it-names
+(ocaml cube-root (-> Float Float) "Float.cbrt")
+(ocaml pi Float "Float.pi")
+(ocaml digits (-> Int String) "string_of_int")
+(ocaml biggest (-> [Int] Int) "Array.fold_left max min_int")
+(cube-root 64.0)
+pi
+(digits 1234)
+(biggest [3 9 2])
+(map cube-root [8.0 1000.0])
+cube-root
+
+;;; run: an-exception-in-ocaml-stops-the-program
+read.vas
+;;;; file: read.vas
+(ns read (:require [vastra.console :as console]))
+(ocaml parse-int (-> String Int) "int_of_string")
+@(console/print (str (parse-int "42")))
+@(console/print (str (parse-int "forty-two")))
+
+;;; file: an-ocaml-value-of-another-type-is-refused
+(ocaml wrong (-> Int Int) "Float.cbrt")
+
+;;; file: a-type-that-cannot-cross-to-ocaml-is-refused
+(ocaml first (-> (Option Int) Int) "Option.get")
+
 ;;; file: a-desktop-window-shows-a-page
 (ns d (:require [vastra.desktop :as desktop]))
 desktop/open
