@@ -874,7 +874,7 @@ let explain c error expected found span site =
         "the clauses of later run as a handler does, so each gives Unit"
     | Argument { func = Some "macro/later-dropping"; _ } ->
         "its value would be dropped, so clauses take it: \
-         (later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
+         @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
     | Argument { origin = Some m; _ } -> Printf.sprintf "in this use of `%s`" (f m)
     | Argument { index; func = Some g; _ } ->
         Printf.sprintf "in argument %d of `%s`" (index + 1) (f g)

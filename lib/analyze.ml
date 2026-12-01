@@ -191,7 +191,8 @@ let nothing (form : Reader.node) =
   in
   Diagnostic.fail
     (match form.form with
-    | List ({ form = Symbol f; _ } :: _) when not (List.mem f special_forms) ->
+    | List ({ form = Symbol f; _ } :: _)
+      when f = "later" || not (List.mem f special_forms) ->
         Diagnostic.note
           "a task on a line runs with @ before it: @(console/print \"hi\")" d
     | _ -> d)
@@ -438,7 +439,7 @@ and line own (form : Reader.node) =
   | List ({ form = Symbol ("if" | "cond" | "match" | "do"); _ } :: _) -> branch_line form
   (* A line that changes the file's names: a set!, or a call of a !
      function; or one that runs a task and goes on when it ends. *)
-  | List [ { form = Symbol "await"; _ }; _ ] | List ({ form = Symbol "later"; _ } :: _) ->
+  | List [ { form = Symbol "await"; _ }; _ ] ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
   | List ({ form = Symbol f; _ } :: _) when String.ends_with ~suffix:"!" f ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
@@ -479,14 +480,15 @@ and failing (form : Reader.node) b (value : Reader.node) clauses =
     let kind = Match { scrutinee; clauses = (succeeds, body) :: clauses } in
     { kind; span = form.span; origin = Some "let"; typed = Untyped }
 
-(* (later task clause ...): starts the task, and goes on at once. When it
-   ends, its outcome meets the clauses, a match's, in a task of their own.
-   Without clauses, the checker makes sure the task cannot fail. *)
+(* (later task clause ...): a task that, run with @, starts the task and
+   gives back its handle at once. When it ends, what it gives meets the
+   clauses, a match's, in a task of their own. Without clauses, the checker
+   makes sure the task gives Unit. *)
 and later (node : Reader.node) rest =
   let made form = { node with form; origin = Some "later" } in
   let s name = made (Symbol name) and l items = made (List items) in
   match rest with
-  | [ task ] -> l [ s "await"; l [ s "macro/later-dropping"; task ] ]
+  | [ task ] -> l [ s "macro/later-dropping"; task ]
   | task :: (_ :: _ as clauses) ->
       (* Checked here, so that an error names later, not the match it makes. *)
       ignore (clauses_of "later" clauses);
@@ -502,10 +504,10 @@ and later (node : Reader.node) rest =
             l (s "match" :: outcome :: clauses);
           ]
       in
-      l [ s "await"; l [ s "macro/later"; task; handler ] ]
+      l [ s "macro/later"; task; handler ]
   | _ ->
       fail_usage ~why:"later" node.span "later needs a task, and clauses for how it ends"
-        "for example: (later (http/get-text url) [(Ok text) ...] [(Err e) ...])"
+        "for example: @(later (http/get-text url) [(Ok text) ...] [(Err e) ...])"
 
 (* An if, cond, match or do line: a set in a branch changes the name for the
    rest of the body. A branch is lines, or unit for none. *)

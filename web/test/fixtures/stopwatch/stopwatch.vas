@@ -17,7 +17,7 @@
 
 (on Start
   (stop! ticking)                  ; never two timers at once
-  (set! ticking (later (every! 0.1 Tick))))
+  (set! ticking @(later (every! 0.1 Tick))))
 (on Pause (stop! ticking))
 (on (Tick at)
   (set! shown at)

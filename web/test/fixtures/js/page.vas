@@ -50,7 +50,7 @@
   (set! area a))
 
 (let _
-  (later (start!)))
+  @(later (start!)))
 
 (view "#app"
   (html [:div

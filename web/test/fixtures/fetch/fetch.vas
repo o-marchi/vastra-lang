@@ -21,7 +21,7 @@
 
 ; The answers come after the page has loaded: later sets the lines then.
 (let _
-  (later (task/all [(load "data.json") (load "missing.json") (load "bad.json")])
+  @(later (task/all [(load "data.json") (load "missing.json") (load "bad.json")])
     [loaded (set! lines loaded)]))
 
 (view "#app" (html/element "ul" [] (map (fn [line] (html [:li (html/text line)])) lines)))

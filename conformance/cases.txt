@@ -740,7 +740,7 @@ messages.vas
 (type Msg Again Done)
 (on Again
   (let _
-    (later (task/succeed 1)
+    @(later (task/succeed 1)
       [_ (send! Again)]))
   unit)
 (on Done unit)
@@ -2215,7 +2215,7 @@ later.vas
 (ns later (:require [vastra.console :as console]))
 (fn start []
   (let _
-    (later (task/succeed (Err "no answer"))
+    @(later (task/succeed (Err "no answer"))
       [(Ok text) @(console/print text)]
       [(Err why) @(console/print (str "failed: " why))]))
   @(console/print "went on")
@@ -2223,7 +2223,7 @@ later.vas
 @(start)
 
 ;;; file: the-results-of-later-share-a-type
-(later (task/succeed (Err "no answer"))
+@(later (task/succeed (Err "no answer"))
   [(Ok v) 1]
   [(Err why) why])
 
@@ -2231,23 +2231,23 @@ later.vas
 (ns t (:require [vastra.file :as file]))
 (fn save []
   (let _
-    (later (task/succeed "text")
+    @(later (task/succeed "text")
       [text @(file/write-text "out.txt" text)]))
   unit)
 
 ;;; file: later-without-clauses-takes-a-task-that-gives-unit
 (fn start []
-  (let _ (later (task/succeed unit)))
+  (let _ @(later (task/succeed unit)))
   unit)
 
 ;;; file: later-without-clauses-drops-no-value
 (fn start []
-  (let _ (later (task/succeed (Err "no answer"))))
+  (let _ @(later (task/succeed (Err "no answer"))))
   unit)
 
 ;;; file: a-clause-of-later-goes-in-brackets
 (fn start []
-  (later (task/succeed (Err "no answer"))
+  @(later (task/succeed (Err "no answer"))
     (Ok v) unit
     (Err why) unit)
   unit)
@@ -2282,7 +2282,7 @@ stopwatch.vas
 
 (on Start
   (stop! ticking)                  ; never two timers at once
-  (set! ticking (later (every! 0.1 Tick))))
+  (set! ticking @(later (every! 0.1 Tick))))
 (on Pause (stop! ticking))
 (on (Tick at)
   (set! shown at)
@@ -3053,7 +3053,7 @@ order.vas
   @(console/print text)
   text)
 (fn start [seconds text]
-  (let _ (later (after seconds text) [_ unit]))
+  (let _ @(later (after seconds text) [_ unit]))
   unit)
 @(start 0.01 "a task started with later goes on while the first waits")
 (let _ @(after 0.05 "first, after its sleep"))
@@ -3069,7 +3069,7 @@ exit.vas
   @(clock/sleep 3600.0)
   @(console/print "never printed"))
 (fn start []
-  (let _ (later (wait-long)))
+  (let _ @(later (wait-long)))
   unit)
 @(start)
 @(console/print "the program ends at cli/exit, and the task it started stops")
@@ -3084,7 +3084,7 @@ ends.vas
   @(clock/sleep 3600.0)
   @(console/print "never printed"))
 (fn start []
-  (let _ (later (wait-long) [_ unit]))
+  (let _ @(later (wait-long) [_ unit]))
   unit)
 @(start)
 @(console/print "the last line: the program ends, and the task it started stops")
@@ -3336,7 +3336,7 @@ counter.vas
 @(console/print (str "counter: " counter))
 
 ;;; file: later-gives-the-running-task
-(fn start [] (later (task/succeed 1) [_ unit]))
+(fn start [] @(later (task/succeed 1) [_ unit]))
 task/ended
 
 ;;; repl: race-and-first-of-types
@@ -3436,11 +3436,11 @@ stop.vas
   (note! "before its wait")
   @(clock/sleep 0.05)
   (note! "after its wait"))
-(let running (later (job!) [_ (note! "its clauses")]))
+(let running @(later (job!) [_ (note! "its clauses")]))
 (stop! running)
 @(clock/sleep 0.1)
 @(console/print (str "stopped while it waits: " log))
-(let quick (later (task/succeed 1) [_ (note! "a task that ended")]))
+(let quick @(later (task/succeed 1) [_ (note! "a task that ended")]))
 (stop! quick)
 (stop! running)
 (stop! task/ended)
@@ -3455,17 +3455,17 @@ group.vas
   @(console/print text))
 (fn with-a-later [text]
   (let _
-    (later (after 0.05 (str text ": a task started inside with later goes on"))
+    @(later (after 0.05 (str text ": a task started inside with later goes on"))
       [_ unit]))
   @(after 0.05 (str text ": stopped")))
 (let together
-  (later (task/concurrent [(after 0.05 "concurrent: stopped") (with-a-later "concurrent")])
+  @(later (task/concurrent [(after 0.05 "concurrent: stopped") (with-a-later "concurrent")])
     [_ unit]))
 (let racing
-  (later (task/race (after 0.05 "race: stopped") (with-a-later "race"))
+  @(later (task/race (after 0.05 "race: stopped") (with-a-later "race"))
     [_ unit]))
 (let first
-  (later (task/first-of [(after 0.05 "first-of: stopped") (with-a-later "first-of")])
+  @(later (task/first-of [(after 0.05 "first-of: stopped") (with-a-later "first-of")])
     [_ unit]))
 (stop! together)
 (stop! racing)
@@ -3491,7 +3491,7 @@ search.vas
   (stop! searching)                ; the old answer will never arrive
   (set! loading true)
   (set! searching
-    (later (get-text (str "/search?q=" text))
+    @(later (get-text (str "/search?q=" text))
       [body (set! results [body]) (set! loading false)])))
 
 (on ClearSearch
@@ -3951,3 +3951,8 @@ copy.vas notes.txt
 ;;; repl: or-stop-at-the-prompt-ends-the-submission
 @(result/or-stop (Err "no config") (fn [why] why))
 (+ 1 2)
+
+;;; file: later-is-a-task-run-with-at
+(fn start []
+  (later (task/succeed unit))
+  unit)

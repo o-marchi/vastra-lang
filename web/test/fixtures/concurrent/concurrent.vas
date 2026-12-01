@@ -27,7 +27,7 @@
   (html/element "ul" [(html/class class)] (map (fn [t] (html [:li (html/text t)])) texts)))
 
 (let _
-  (later (task/concurrent (map fetch! urls))
+  @(later (task/concurrent (map fetch! urls))
     [answers (set! results (map describe answers))]))
 
 (view "#app" (html [:div (items "waiting" waiting) (items "results" results)]))

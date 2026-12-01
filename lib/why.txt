@@ -426,13 +426,13 @@ code runs. buffer/freeze gives a vector, which any of these can hold.
   (let screen (buffer/freeze (buffer/repeat 3 0)))
 
 ## later
-(later task [pattern ...] ...) starts a task without waiting for it; its
+@(later task [pattern ...] ...) starts a task without waiting for it; its
 clauses run as a handler does when it ends, matching what it gives, and
 each gives Unit. Without clauses, the task gives Unit: nothing would take
 its value.
 
-  (later (http/get-text url))                     ; refused: its Result is dropped
-  (later (http/get-text url)
+  @(later (http/get-text url))                     ; refused: its Result is dropped
+  @(later (http/get-text url)
     [(Ok text) (set! page text)]
     [(Err why) (set! problem why)])
 

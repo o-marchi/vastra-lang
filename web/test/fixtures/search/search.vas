@@ -18,7 +18,7 @@
   (stop! searching)                ; the old answer will never arrive
   (set! loading true)
   (set! searching
-    (later (http/get-text (str "answer.txt?q=" text))
+    @(later (http/get-text (str "answer.txt?q=" text))
       [(Ok body)
        (set! results [(str text ": " (string/trim body))])
        (set! loading false)

@@ -1679,6 +1679,12 @@
     "stderr": "",
     "stdout": "start : (-> (Task Running))\n#<running> : Running\n"
   },
+  "later-is-a-task-run-with-at": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> later-is-a-task-run-with-at.vas:2:3\n  |\n2 |   (later (task/succeed unit))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stdout": ""
+  },
   "later-starts-a-task-and-goes-on": {
     "exit": 0,
     "mode": "run",
@@ -1688,7 +1694,7 @@
   "later-without-clauses-drops-no-value": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `later` without clauses takes a task that gives Unit\n --> later-without-clauses-drops-no-value.vas:2:17\n  |\n2 |   (let _ (later (task/succeed (Err \"no answer\"))))\n  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = its value would be dropped, so clauses take it: (later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Unit does not match (Result String _)\n",
+    "stderr": "type error: `later` without clauses takes a task that gives Unit\n --> later-without-clauses-drops-no-value.vas:2:18\n  |\n2 |   (let _ @(later (task/succeed (Err \"no answer\"))))\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = its value would be dropped, so clauses take it: @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Unit does not match (Result String _)\n",
     "stdout": ""
   },
   "later-without-clauses-takes-a-task-that-gives-unit": {
@@ -2259,7 +2265,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "runtime error: no config\n",
-    "stdout": "vastra> vastra> 3 : Int\nvastra> \n"
+    "stdout": "vastra> vastra> 3 : Int\nvastra> vastra> \n"
   },
   "or-stop-gives-the-value-or-stops-the-program": {
     "exit": 1,
@@ -3050,7 +3056,7 @@
   "the-clauses-of-later-give-unit": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:5\n  |\n4 |     (later (task/succeed \"text\")\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
+    "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:6\n  |\n4 |     @(later (task/succeed \"text\")\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
     "stdout": ""
   },
   "the-faster-task-wins-a-race": {
