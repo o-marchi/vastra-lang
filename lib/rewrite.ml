@@ -19,25 +19,48 @@ let rec has_var = function
 let rec bind_types ?(vars = false) acc (pattern : Types.t) (given : Types.t) =
   let bind_types = bind_types ~vars in
   match (pattern, given) with
-  | Var v, t -> if List.mem_assoc v acc || (has_var t && not vars) then acc else (v, t) :: acc
-  | Con (a, ps), Con (b, gs) when a = b && List.length ps = List.length gs -> List.fold_left2 bind_types acc ps gs
-  | Fun (ps, r, _), Fun (gs, g, _) when List.length ps = List.length gs -> bind_types (List.fold_left2 bind_types acc ps gs) r g
+  | Var v, t ->
+      if List.mem_assoc v acc || (has_var t && not vars) then acc else (v, t) :: acc
+  | Con (a, ps), Con (b, gs) when a = b && List.length ps = List.length gs ->
+      List.fold_left2 bind_types acc ps gs
+  | Fun (ps, r, _), Fun (gs, g, _) when List.length ps = List.length gs ->
+      bind_types (List.fold_left2 bind_types acc ps gs) r g
   | Record r, Record g -> bind_types acc r g
   | Row_extend _, _ ->
-      let rec split = function Types.Row_extend (k, t, rest) -> let fs, tail = split rest in ((k, t) :: fs, tail) | t -> ([], t) in
+      let rec split = function
+        | Types.Row_extend (k, t, rest) ->
+            let fs, tail = split rest in
+            ((k, t) :: fs, tail)
+        | t -> ([], t)
+      in
       let pf, ptail = split pattern and gf, gtail = split given in
-      let acc = List.fold_left (fun acc (k, t) -> match List.assoc_opt k gf with Some g -> bind_types acc t g | None -> acc) acc pf in
-      let left = List.fold_right (fun (k, t) rest -> if List.mem_assoc k pf then rest else Types.Row_extend (k, t, rest)) gf gtail in
+      let acc =
+        List.fold_left
+          (fun acc (k, t) ->
+            match List.assoc_opt k gf with Some g -> bind_types acc t g | None -> acc)
+          acc pf
+      in
+      let left =
+        List.fold_right
+          (fun (k, t) rest ->
+            if List.mem_assoc k pf then rest else Types.Row_extend (k, t, rest))
+          gf gtail
+      in
       bind_types acc ptail left
   | _ -> acc
 
 (* The type of [name] where [e] first uses it. *)
 let rec find_var name (e : expr) =
   match e.kind with
-  | Var n when n = name -> (match e.typed with Type t -> Some t | _ -> None)
+  | Var n when n = name -> ( match e.typed with Type t -> Some t | _ -> None)
   | _ -> List.find_map (find_var name) (Ast.children e)
 
-let rec names (p : pattern) = match p.pat with PVar n -> [ n ] | PCtor (_, ps) | PVector ps -> List.concat_map names ps | _ -> []
+let rec names (p : pattern) =
+  match p.pat with
+  | PVar n -> [ n ]
+  | PCtor (_, ps) | PVector ps -> List.concat_map names ps
+  | _ -> []
+
 (* [e] with [f] applied to the expressions directly inside it, in the order they
    run, as a new node. *)
 let map_children f (e : expr) =
@@ -47,7 +70,9 @@ let map_children f (e : expr) =
     | Vector xs -> Vector (List.map f xs)
     | Record fs -> Record (List.map (fun (k, v) -> (k, f v)) fs)
     | Get g -> Get { g with record = f g.record }
-    | Read { target; path } -> let target = f target in Read { target; path = List.map step path }
+    | Read { target; path } ->
+        let target = f target in
+        Read { target; path = List.map step path }
     | Set { target; path; value } ->
         let target = f target in
         let path = List.map step path in
@@ -63,7 +88,9 @@ let map_children f (e : expr) =
     | Match { scrutinee; clauses } ->
         let scrutinee = f scrutinee in
         Match { scrutinee; clauses = List.map (fun (q, b) -> (q, f b)) clauses }
-    | Call { func; args } -> let func = f func in Call { func; args = List.map f args }
+    | Call { func; args } ->
+        let func = f func in
+        Call { func; args = List.map f args }
     | k -> k
   in
   { e with kind }
@@ -75,20 +102,33 @@ let rec free (e : expr) =
   | Var n -> [ n ]
   | Let { bindings; body; how } ->
       let bound = List.map (fun ((b : binding), _) -> b.name) bindings in
-      if how = Recursive then without bound (List.concat_map (fun (_, v) -> free v) bindings @ free body)
-      else List.fold_right (fun ((b : binding), v) rest -> free v @ without [ b.name ] rest) bindings (free body)
+      if how = Recursive then
+        without bound (List.concat_map (fun (_, v) -> free v) bindings @ free body)
+      else
+        List.fold_right
+          (fun ((b : binding), v) rest -> free v @ without [ b.name ] rest)
+          bindings (free body)
   | Fn l -> without (List.map (fun (b : binding) -> b.name) l.params) (free l.body)
-  | Match { scrutinee; clauses } -> free scrutinee @ List.concat_map (fun (q, b) -> without (names q) (free b)) clauses
+  | Match { scrutinee; clauses } ->
+      free scrutinee @ List.concat_map (fun (q, b) -> without (names q) (free b)) clauses
   | _ -> List.concat_map free (Ast.children e)
 
 (* Names the printer makes start with #, as no name of a program can: #x~3 is
    written x. *)
 let base_name n = Str.global_replace (Str.regexp "#\\|~[0-9]+") "" n
 let made = ref 0
-let made_name base = incr made; p "#%s~%d" (base_name base) !made
+
+let made_name base =
+  incr made;
+  p "#%s~%d" (base_name base) !made
+
 let binding_of (e : expr) name : binding = { name; name_span = e.span; written = None }
+
 let let_ bs (body : expr) =
-  List.fold_right (fun b (body : expr) -> { body with kind = Let { bindings = [ b ]; body; how = Names } }) bs body
+  List.fold_right
+    (fun b (body : expr) ->
+      { body with kind = Let { bindings = [ b ]; body; how = Names } })
+    bs body
 
 (* [t] with a type's parameters, [Gen i], replaced by [args]. *)
 let rec given args (t : Types.t) : Types.t =
@@ -105,22 +145,44 @@ let rec given args (t : Types.t) : Types.t =
 let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   let fresh env (b : binding) =
     let n = made_name b.name in
-    ((b.name, fun (v : expr) -> { v with kind = Var n; typed = ty v.typed }) :: env, { b with name = n })
+    ( (b.name, fun (v : expr) -> { v with kind = Var n; typed = ty v.typed }) :: env,
+      { b with name = n } )
   in
   let rec pattern env (q : pattern) =
     match q.pat with
     | PVar n ->
         let n' = made_name n in
-        ((n, fun (v : expr) -> { v with kind = Var n'; typed = ty v.typed }) :: env, { q with pat = PVar n' })
-    | PCtor (c, ps) -> let env, ps = patterns env ps in (env, { q with pat = PCtor (c, ps) })
-    | PVector ps -> let env, ps = patterns env ps in (env, { q with pat = PVector ps })
+        ( (n, fun (v : expr) -> { v with kind = Var n'; typed = ty v.typed }) :: env,
+          { q with pat = PVar n' } )
+    | PCtor (c, ps) ->
+        let env, ps = patterns env ps in
+        (env, { q with pat = PCtor (c, ps) })
+    | PVector ps ->
+        let env, ps = patterns env ps in
+        (env, { q with pat = PVector ps })
     | _ -> (env, q)
-  and patterns env ps = List.fold_left (fun (env, acc) q -> let env, q = pattern env q in (env, acc @ [ q ])) (env, []) ps in
+  and patterns env ps =
+    List.fold_left
+      (fun (env, acc) q ->
+        let env, q = pattern env q in
+        (env, acc @ [ q ]))
+      (env, []) ps
+  in
   let go = renamed ~origin ty in
-  let binders env bs = List.fold_left (fun (env, acc) b -> let env, b = fresh env b in (env, acc @ [ b ])) (env, []) bs in
+  let binders env bs =
+    List.fold_left
+      (fun (env, acc) b ->
+        let env, b = fresh env b in
+        (env, acc @ [ b ]))
+      (env, []) bs
+  in
   match e.kind with
   | Var n ->
-      let copy = match List.assoc_opt n env with Some f -> f e | None -> { e with kind = e.kind; typed = ty e.typed } in
+      let copy =
+        match List.assoc_opt n env with
+        | Some f -> f e
+        | None -> { e with kind = e.kind; typed = ty e.typed }
+      in
       origin e copy;
       copy
   | _ ->
@@ -133,7 +195,10 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
         | Let { bindings; body; how } ->
             let env, bindings =
               List.fold_left
-                (fun (env, bs) (b, v) -> let v = go env v in let env, b = fresh env b in (env, bs @ [ (b, v) ]))
+                (fun (env, bs) (b, v) ->
+                  let v = go env v in
+                  let env, b = fresh env b in
+                  (env, bs @ [ (b, v) ]))
                 (env, []) bindings
             in
             { e with kind = Let { bindings; body = go env body; how } }
@@ -142,18 +207,25 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
             { e with kind = Fn { params; body = go env l.body } }
         | Match { scrutinee; clauses } ->
             let scrutinee = go env scrutinee in
-            let clause (q, b) = let env, q = pattern env q in (q, go env b) in
+            let clause (q, b) =
+              let env, q = pattern env q in
+              (q, go env b)
+            in
             { e with kind = Match { scrutinee; clauses = List.map clause clauses } }
         | Par_let { bindings; body } ->
             let values = List.map (fun (_, v) -> go env v) bindings in
             let env, bs = binders env (List.map fst bindings) in
-            { e with kind = Par_let { bindings = List.combine bs values; body = go env body } }
+            {
+              e with
+              kind = Par_let { bindings = List.combine bs values; body = go env body };
+            }
         (* The rest bind nothing, but what they hold is copied too. *)
         | Update u ->
             let target = go env u.target in
             let path = List.map (function At x -> At (go env x) | k -> k) u.path in
             { e with kind = Update { target; path; func = go env u.func } }
-        | Change c -> { e with kind = Change { target = c.target; value = go env c.value } }
+        | Change c ->
+            { e with kind = Change { target = c.target; value = go env c.value } }
         | Send x -> { e with kind = Send (go env x) }
         | Task_of x -> { e with kind = Task_of (go env x) }
         | Await x -> { e with kind = Await (go env x) }
@@ -170,7 +242,10 @@ let types_of (f : expr) (typed : typed) (l : lambda) (args : expr list) =
   let numbers =
     match (f.typed, typed) with
     | Use ns, Generic vars when List.length ns = List.length vars ->
-        List.combine vars (List.map (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w) ns)
+        List.combine vars
+          (List.map
+             (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
+             ns)
     | _ -> []
   in
   let params =
@@ -179,11 +254,17 @@ let types_of (f : expr) (typed : typed) (l : lambda) (args : expr list) =
     | _ -> List.map (fun (b : binding) -> find_var b.name l.body) l.params
   in
   let given (a : expr) =
-    match a.typed with Type t -> Some t | Literal (Known n) | Use [ Known n ] -> Some (Types.con (Num.name n)) | _ -> None
+    match a.typed with
+    | Type t -> Some t
+    | Literal (Known n) | Use [ Known n ] -> Some (Types.con (Num.name n))
+    | _ -> None
   in
   let others =
-    let bind acc p a = match (p, given a) with Some p, Some t -> bind_types ~vars:true acc p t | _ -> acc in
-    if List.length params <> List.length args then [] else List.fold_left2 bind [] params args
+    let bind acc p a =
+      match (p, given a) with Some p, Some t -> bind_types ~vars:true acc p t | _ -> acc
+    in
+    if List.length params <> List.length args then []
+    else List.fold_left2 bind [] params args
   in
   numbers @ List.filter (fun (v, _) -> not (List.mem_assoc v numbers)) others
 
@@ -197,7 +278,10 @@ let retyped subst (typed : typed) =
         | _ -> n)
     | n -> n
   in
-  let var = function Types.Var v as t -> Option.value (List.assoc_opt v subst) ~default:t | t -> t in
+  let var = function
+    | Types.Var v as t -> Option.value (List.assoc_opt v subst) ~default:t
+    | t -> t
+  in
   match typed with
   | Type t -> (Type (Infer.map_type var t) : typed)
   | Literal n -> Literal (num n)
@@ -209,18 +293,24 @@ let retyped subst (typed : typed) =
 let rec local_types (e : expr) =
   let e = map_children local_types e in
   let rec uses n (e : expr) =
-    (match (e.kind, e.typed) with Var m, Use ns when m = n -> [ ns ] | _ -> []) @ List.concat_map (uses n) (Ast.children e)
+    (match (e.kind, e.typed) with Var m, Use ns when m = n -> [ ns ] | _ -> [])
+    @ List.concat_map (uses n) (Ast.children e)
   in
   match e.kind with
-  | Let ({ bindings = [ (b, ({ kind = Fn _; typed = Generic vars; _ } as fn)) ]; body; _ } as l) -> (
+  | Let
+      ({ bindings = [ (b, ({ kind = Fn _; typed = Generic vars; _ } as fn)) ]; body; _ }
+       as l) -> (
       match List.sort_uniq compare (uses b.name body) with
       | [ ns ] when List.length ns = List.length vars ->
-          let types = List.map (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w) ns in
+          let types =
+            List.map
+              (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
+              ns
+          in
           let fn = renamed (retyped (List.combine vars types)) [] fn in
           { e with kind = Let { l with bindings = [ (b, { fn with typed = Untyped }) ] } }
       | _ -> e)
   | _ -> e
-
 
 (* The calls to each name, and the names used other than called. *)
 let uses entries =
@@ -237,7 +327,9 @@ let uses entries =
     (fun (top, _, _) ->
       match top with
       | Def { value = e; _ } | Expr e | On { handler = e; _ } -> count e
-      | View { place; draw; _ } -> count place; count draw
+      | View { place; draw; _ } ->
+          count place;
+          count draw
       | _ -> ())
     entries;
   (calls, as_value)
@@ -245,8 +337,151 @@ let uses entries =
 (* Whether [e] binds [x] again somewhere inside. *)
 let rec rebinds x (e : expr) =
   (match e.kind with
-  | Let { bindings; _ } | Par_let { bindings; _ } -> List.exists (fun ((b : binding), _) -> b.name = x) bindings
-  | Fn l -> List.exists (fun (b : binding) -> b.name = x) l.params
-  | Match { clauses; _ } -> List.exists (fun (pat, _) -> List.mem x (names pat)) clauses
-  | _ -> false)
+    | Let { bindings; _ } | Par_let { bindings; _ } ->
+        List.exists (fun ((b : binding), _) -> b.name = x) bindings
+    | Fn l -> List.exists (fun (b : binding) -> b.name = x) l.params
+    | Match { clauses; _ } -> List.exists (fun (pat, _) -> List.mem x (names pat)) clauses
+    | _ -> false)
   || List.exists (rebinds x) (Ast.children e)
+
+(* The ways out of [e], other than calls to [self]. *)
+let rec exits self (e : expr) =
+  match e.kind with
+  | Call { func = { kind = Var n; _ }; _ } when n = self -> []
+  | If { then_branch; else_branch; _ } -> exits self then_branch @ exits self else_branch
+  | Let { body; _ } | Par_let { body; _ } -> exits self body
+  | Match { clauses; _ } -> List.concat_map (fun (_, b) -> exits self b) clauses
+  | _ -> [ e ]
+
+(* The keys of the record each of [ways] out gives, if every one gives one. *)
+let record_keys ways =
+  let keys (e : expr) =
+    match e.kind with
+    | Record fs -> Some (List.sort compare (List.map fst fs))
+    | _ -> None
+  in
+  match List.map keys ways with
+  | Some ks :: rest when List.for_all (( = ) (Some ks)) rest -> Some ks
+  | _ -> None
+
+let rec size (e : expr) = List.fold_left (fun n c -> n + size c) 1 (Ast.children e)
+
+let rec mentions x (e : expr) =
+  (match e.kind with Var n -> n = x | _ -> false)
+  || List.exists (mentions x) (Ast.children e)
+
+(* What can be written out where it is called: no tasks, no changes of names. *)
+let rec plain (e : expr) =
+  (match e.kind with
+    | Quote _ | Quasi _ | Await _ | Task_of _ | Run _ | Update _ | Change _ | Send _
+    | Par_let _ ->
+        false
+    | _ -> true)
+  && List.for_all plain (Ast.children e)
+
+(* A call to one of [small]'s functions is its body, written out there: an
+   argument that is not a name or a literal is named first, in order. Each call's
+   numbers then have ranges of their own, and a map it gives back can be its
+   fields. [scope]: the local names where the call is; a body that means
+   something else by one of them stays a call. *)
+let rec inline small stack scope (e : expr) =
+  let go = inline small stack in
+  match e.kind with
+  | Call { func = { kind = Var f; _ } as func; args } -> (
+      let args = List.map (go scope) args in
+      match Hashtbl.find_opt small f with
+      | Some (typed, (l : lambda))
+        when (not (List.mem f scope || List.mem f stack))
+             && List.length l.params = List.length args
+             && List.for_all
+                  (fun n ->
+                    (not (List.mem n scope))
+                    || List.exists (fun (b : binding) -> b.name = n) l.params)
+                  (free l.body)
+             (* a function generic over numbers needs the types of this use *)
+             &&
+             match (typed, func.typed) with
+             | Generic vars, Use ns -> List.length vars = List.length ns
+             | Generic _, _ -> false
+             | _ -> true ->
+          let env, bs =
+            List.fold_left2
+              (fun (env, bs) (b : binding) (a : expr) ->
+                match a.kind with
+                | Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _ ->
+                    ((b.name, fun (_ : expr) -> { a with kind = a.kind }) :: env, bs)
+                | _ ->
+                    let n = made_name b.name in
+                    let named (v : expr) = { v with kind = Var n; typed = a.typed } in
+                    ((b.name, named) :: env, bs @ [ (binding_of a n, a) ]))
+              ([], []) l.params args
+          in
+          let scope = List.map (fun ((b : binding), _) -> b.name) bs @ scope in
+          let_ bs
+            (inline small (f :: stack) scope
+               (renamed (retyped (types_of func typed l args)) env l.body))
+      | _ -> { e with kind = Call { func; args } })
+  | Let { bindings; body; how } ->
+      let scope, bindings =
+        List.fold_left
+          (fun (scope, bs) ((b : binding), v) ->
+            let inner = b.name :: scope in
+            (inner, bs @ [ (b, go (if how = Recursive then inner else scope) v) ]))
+          (scope, []) bindings
+      in
+      { e with kind = Let { bindings; body = go scope body; how } }
+  | Fn l ->
+      {
+        e with
+        kind =
+          Fn
+            {
+              l with
+              body = go (List.map (fun (b : binding) -> b.name) l.params @ scope) l.body;
+            };
+      }
+  | Match { scrutinee; clauses } ->
+      let scrutinee = go scope scrutinee in
+      {
+        e with
+        kind =
+          Match
+            {
+              scrutinee;
+              clauses = List.map (fun (q, b) -> (q, go (names q @ scope) b)) clauses;
+            };
+      }
+  | Par_let _ | Quasi _ | Task_of _ | Await _ | Run _ | Update _ | Change _ | Send _ -> e
+  | _ -> map_children (go scope) e
+
+(* The functions small enough to write out where they are called: those that
+   run no loop, of at most 30 nodes and calling none that does, and one called
+   from one place that gives back a map, of at most 90. [eligible] tells the
+   names a printer may write out. *)
+let small_functions entries ~eligible =
+  let calls, _ = uses entries
+  and small = Hashtbl.create 16
+  and loops = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
+        when mentions n l.body ->
+          Hashtbl.replace loops n ()
+      | _ -> ())
+    entries;
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; typed; _ }; _ }
+        when eligible n && plain l.body && not (Hashtbl.mem loops n) ->
+          let size = size l.body in
+          if
+            (size <= 30 && not (List.exists (Hashtbl.mem loops) (free l.body)))
+            || size <= 90
+               && Hashtbl.find_opt calls n = Some 1
+               && record_keys (exits "" l.body) <> None
+          then Hashtbl.replace small n (typed, l)
+      | _ -> ())
+    entries;
+  small

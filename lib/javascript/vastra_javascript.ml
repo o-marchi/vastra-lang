@@ -177,29 +177,6 @@ let rec simple (e : expr) =
   | Task_of x -> simple x
   | _ -> true
 
-(* The ways out of [e], other than calls to [self]. *)
-let rec exits self (e : expr) =
-  match e.kind with
-  | Call { func = { kind = Var n; _ }; _ } when n = self -> []
-  | If { then_branch; else_branch; _ } -> exits self then_branch @ exits self else_branch
-  | Let { body; _ } | Par_let { body; _ } -> exits self body
-  | Match { clauses; _ } -> List.concat_map (fun (_, b) -> exits self b) clauses
-  | _ -> [ e ]
-
-(* The keys of the record each of [ways] out gives, if every one gives one. *)
-let record_keys ways =
-  let keys (e : expr) = match e.kind with Record fs -> Some (List.sort compare (List.map fst fs)) | _ -> None in
-  match List.map keys ways with Some ks :: rest when List.for_all (( = ) (Some ks)) rest -> Some ks | _ -> None
-
-let rec size (e : expr) = List.fold_left (fun n c -> n + size c) 1 (Ast.children e)
-let rec mentions x (e : expr) = (match e.kind with Var n -> n = x | _ -> false) || List.exists (mentions x) (Ast.children e)
-
-(* What can be written out where it is called: no tasks, no changes of names. *)
-let rec plain (e : expr) =
-  (match e.kind with
-  | Quote _ | Quasi _ | Await _ | Task_of _ | Run _ | Update _ | Change _ | Send _ | Par_let _ -> false
-  | _ -> true)
-  && List.for_all plain (Ast.children e)
 
 
 (* The functions [e] calls as its last step, whose value is its own: in each
@@ -248,59 +225,6 @@ let rec let_go typed held (e : expr) =
       let bodies = branches (List.map (fun (q, b) -> (names q, b)) clauses) in
       { e with kind = Match { scrutinee = go [] scrutinee; clauses = List.map2 (fun (q, _) b -> (q, b)) clauses bodies } }
   | _ -> map_children (go []) e
-
-(* A call to one of [small]'s functions is its body, written out there: an
-   argument that is not a name or a literal is named first, in order. Each call's
-   numbers then have ranges of their own, and a map it gives back can be its
-   fields. [scope]: the local names where the call is; a body that means
-   something else by one of them stays a call. *)
-let rec inline small stack scope (e : expr) =
-  let go = inline small stack in
-  match e.kind with
-  | Call { func = { kind = Var f; _ } as func; args } -> (
-      let args = List.map (go scope) args in
-      match Hashtbl.find_opt small f with
-      | Some (typed, (l : lambda))
-        when (not (List.mem f scope || List.mem f stack))
-             && List.length l.params = List.length args
-             && List.for_all
-                  (fun n -> (not (List.mem n scope)) || List.exists (fun (b : binding) -> b.name = n) l.params)
-                  (free l.body)
-             (* a function generic over numbers needs the types of this use *)
-             && (match (typed, func.typed) with
-                | Generic vars, Use ns -> List.length vars = List.length ns
-                | Generic _, _ -> false
-                | _ -> true) ->
-          let env, bs =
-            List.fold_left2
-              (fun (env, bs) (b : binding) (a : expr) ->
-                match a.kind with
-                | Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _ ->
-                    ((b.name, fun (_ : expr) -> { a with kind = a.kind }) :: env, bs)
-                | _ ->
-                    let n = made_name b.name in
-                    let named (v : expr) = { v with kind = Var n; typed = a.typed } in
-                    ((b.name, named) :: env, bs @ [ (binding_of a n, a) ]))
-              ([], []) l.params args
-          in
-          let scope = List.map (fun ((b : binding), _) -> b.name) bs @ scope in
-          let_ bs (inline small (f :: stack) scope (renamed (retyped (types_of func typed l args)) env l.body))
-      | _ -> { e with kind = Call { func; args } })
-  | Let { bindings; body; how } ->
-      let scope, bindings =
-        List.fold_left
-          (fun (scope, bs) ((b : binding), v) ->
-            let inner = b.name :: scope in
-            (inner, bs @ [ (b, go (if how = Recursive then inner else scope) v) ]))
-          (scope, []) bindings
-      in
-      { e with kind = Let { bindings; body = go scope body; how } }
-  | Fn l -> { e with kind = Fn { l with body = go (List.map (fun (b : binding) -> b.name) l.params @ scope) l.body } }
-  | Match { scrutinee; clauses } ->
-      let scrutinee = go scope scrutinee in
-      { e with kind = Match { scrutinee; clauses = List.map (fun (q, b) -> (q, go (names q @ scope) b)) clauses } }
-  | Par_let _ | Quasi _ | Task_of _ | Await _ | Run _ | Update _ | Change _ | Send _ -> e
-  | _ -> map_children (go scope) e
 
 (* Lets moved out of expressions to where statements go, so they print as
    statements: what a value names goes before it, and a branching value that
@@ -647,26 +571,13 @@ let program ~show ?(typed = []) ?entry path source =
   (* The program's small functions that run no loop are written out where they
      are called, and so is one called from one place that gives back a map. *)
   let entries =
-    let calls, _ = uses entries and small = Hashtbl.create 16 and loops = Hashtbl.create 16 in
-    List.iter
-      (fun (top, _, _) ->
-        match top with
-        | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ } when mentions n l.body -> Hashtbl.replace loops n ()
-        | _ -> ())
-      entries;
-    if not !live_page then
-    List.iter
-      (fun (top, _, _) ->
-        match top with
-        | Def { name = { name = n; _ }; value = { kind = Fn l; typed; _ }; _ }
-          when Hashtbl.mem own n && Hashtbl.find_opt how n <> Some Compile.Cell && (not (gives_task n))
-               && (not (String.ends_with ~suffix:"!" n)) && plain l.body && not (Hashtbl.mem loops n) ->
-            let size = size l.body in
-            if (size <= 30 && not (List.exists (Hashtbl.mem loops) (free l.body)))
-               || (size <= 90 && Hashtbl.find_opt calls n = Some 1 && record_keys (exits "" l.body) <> None)
-            then Hashtbl.replace small n (typed, l)
-        | _ -> ())
-      entries;
+    let small =
+      if !live_page then Hashtbl.create 1
+      else
+        small_functions entries ~eligible:(fun n ->
+            Hashtbl.mem own n && Hashtbl.find_opt how n <> Some Compile.Cell && (not (gives_task n))
+            && not (String.ends_with ~suffix:"!" n))
+    in
     let written scope e = floated ~touches (inline small [] scope e) in
     List.map
       (fun (top, outcome, shown) ->
