@@ -402,9 +402,11 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
         ^ say shown text
     | Expr e ->
         let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
+        let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
         if shown then (
           incr waits;
-          p "Rt.top %s %S (%d, %d) (fun () ->\n" (expr [] e) ty e.span.start e.span.stop)
+          p "Rt.top ~runs:%b %s %S (%d, %d) (fun () ->\n" runs (expr [] e) ty e.span.start
+            e.span.stop)
         else ""
     (* Handlers and views go to the runtime as they come. *)
     | On { handler; window; _ } ->

@@ -159,8 +159,8 @@ and let_ e how bindings body =
       let name = fresh () in
       ([ (name, keep before (chain binds inner)) ], var e name)
 
-(* At the top level a definition's tasks run when it is defined (Run); an
-   expression that awaits is a task, which the REPL or a program runs. *)
+(* At the top level a definition's tasks run when it is defined, and an
+   expression's when it is reached (Run). *)
 (* The first @ in [e] that isn't inside a function value. *)
 let rec first_await (e : expr) =
   match e.kind with
@@ -173,7 +173,11 @@ let top : top -> top = function
       match lifted d.value with
       | value, false -> Def { d with value }
       | task, true -> Def { d with value = at task (Run task) })
-  | Expr e -> Expr (fst (lifted e))
+  (* Only @ runs a task: one written without it is a value. *)
+  | Expr e -> (
+      match lifted e with
+      | e, false -> Expr e
+      | task, true -> Expr (at task (Run task)))
   | On o -> On { o with handler = fst (lifted o.handler) }
   (* A view only reads: it runs after every change. *)
   | View ({ place; draw = { kind = Fn l; _ }; _ } as v) -> (

@@ -843,7 +843,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> read : (-> (Task a number))\nvastra> 2 : Int\nvastra> label : (-> (Task a String))\nvastra> \"count: 2\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> read : (-> (Task a number))\nvastra> #<task> : (Task a Int)\nvastra> 2 : Int\nvastra> label : (-> (Task a String))\nvastra> \"count: 2\" : String\nvastra> vastra> \n"
   },
   "await-in-a-macro": {
     "exit": 1,
@@ -873,7 +873,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> model : {:count Int, :step-text String}\nvastra> other : Int\nvastra> 2 : Int\nvastra> 12 : Int\nvastra> \"a task's result\" : String\nvastra> 21 : Int\nvastra> 2 : Int\nvastra> (Task a number)\nvastra> vastra> \n"
+    "stdout": "vastra> model : {:count Int, :step-text String}\nvastra> other : Int\nvastra> 2 : Int\nvastra> 12 : Int\nvastra> \"a task's result\" : String\nvastra> 21 : Int\nvastra> 2 : Int\nvastra> number\nvastra> vastra> \n"
   },
   "await-tasks-must-share-their-error": {
     "exit": 1,
@@ -2271,7 +2271,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> 5 : Int\nvastra> 2 : Int\nvastra> vastra> \n"
+    "stdout": "vastra> 5 : Int\nvastra> #<task> : (Task a Int)\nvastra> 2 : Int\nvastra> vastra> \n"
   },
   "par-let-binding-names-are-unique": {
     "exit": 1,
@@ -2360,7 +2360,7 @@
   "program-unhandled-task-failure": {
     "exit": 1,
     "mode": "run",
-    "stderr": "runtime error: this task failed with \"nobody handled this\", and nothing takes the failure\n --> fail.vas:1:1\n  |\n1 | (task/fail \"nobody handled this\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a let's clause takes it: (let text @(file/read-text path) [(Err why) ...])\n",
+    "stderr": "runtime error: this task failed with \"nobody handled this\", and nothing takes the failure\n --> fail.vas:1:1\n  |\n1 | @(task/fail \"nobody handled this\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a let's clause takes it: (let text @(file/read-text path) [(Err why) ...])\n",
     "stdout": ""
   },
   "program-usage-error-exit-status": {
@@ -2889,7 +2889,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> read-count : (-> (Task a number))\nvastra> 3 : Int\nvastra> vastra> \n"
+    "stdout": "vastra> read-count : (-> (Task a number))\nvastra> #<task> : (Task a Int)\nvastra> vastra> \n"
   },
   "short-fn-without-parameters": {
     "exit": 0,
@@ -3063,7 +3063,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> module repl-session\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> task failed: \"boom\"\nvastra> \"recovered from boom\" : String\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> module repl-session\nvastra> #<task> : (Task a Int)\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> task failed: \"boom\"\nvastra> \"recovered from boom\" : String\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
   },
   "the-clauses-of-later-cannot-fail": {
     "exit": 1,

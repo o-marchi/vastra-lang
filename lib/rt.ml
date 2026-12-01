@@ -30,9 +30,9 @@ let failed = ref None
 (* The program's file and its text, which its errors are shown in. *)
 let source = ref ("", "")
 
-let top value ty (start, stop) next =
+let top ~runs value ty (start, stop) next =
   match value with
-  | Task t when not !show_mode ->
+  | Task t when runs && not !show_mode ->
       t (fun outcome ->
           (match outcome with
           | Error e when !failed = None ->

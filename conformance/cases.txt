@@ -2915,10 +2915,11 @@ model
 ;;; repl: tasks-run-in-the-repl
 (ns repl-session (:require [vastra.console :as console]))
 (task/succeed 41)
-(task/map (task/succeed 41) inc)
-(console/print "printed by a task")
-(task/fail "boom")
-(task/recover (task/fail "boom") (fn [e] (task/succeed (str "recovered from " e))))
+@(task/succeed 41)
+@(task/map (task/succeed 41) inc)
+@(console/print "printed by a task")
+@(task/fail "boom")
+@(task/recover (task/fail "boom") (fn [e] (task/succeed (str "recovered from " e))))
 (do (let a @(task/succeed 1)) (let b @(task/succeed 2)) (+ a b))
 (do @(console/print "first") @(console/print "second") "done")
 
@@ -2930,7 +2931,7 @@ hello.vas Ana
   (match args
     [[name] (console/print (str "Hello, " name "!"))]
     [_ (task/fail "usage: hello NAME")]))
-(cli/run main (fn [e] e))
+@(cli/run main (fn [e] e))
 
 ;;; run: program-usage-error-exit-status
 hello.vas
@@ -2940,7 +2941,7 @@ hello.vas
   (match args
     [[name] (console/print (str "Hello, " name "!"))]
     [_ (task/fail "usage: hello NAME")]))
-(cli/run main (fn [e] e))
+@(cli/run main (fn [e] e))
 
 ;;; run: program-reads-and-writes-files
 copy.vas in.txt out.txt
@@ -2954,14 +2955,14 @@ copy.vas in.txt out.txt
      (let again @(file/read-text to))
      @(console/print again)]
     [_ @(task/fail file/NotFound)]))
-(cli/run main file/describe-error)
+@(cli/run main file/describe-error)
 ;;;; file: in.txt
 some text
 
 ;;; run: program-unhandled-task-failure
 fail.vas
 ;;;; file: fail.vas
-(task/fail "nobody handled this")
+@(task/fail "nobody handled this")
 
 ;;; run: a-definitions-failed-task-says-where
 stop.vas
@@ -2988,7 +2989,7 @@ copy.vas missing.txt out.txt
      (let text @(file/read-text from))
      @(file/write-text to text)]
     [_ @(task/fail file/NotFound)]))
-(cli/run main file/describe-error)
+@(cli/run main file/describe-error)
 
 ;;; file: task-type-errors
 (ns t (:require [vastra.console :as console]))
@@ -3562,8 +3563,9 @@ from-task
 ;;; repl: await-in-a-function-gives-a-task
 (let read (fn [] @(task/succeed 2)))
 (read)
+@(read)
 (fn label [] (str "count: " @(task/succeed 2)))
-(label)
+@(label)
 
 ;;; run: await-runs-in-order-and-only-the-chosen-branch
 order.vas
@@ -3688,6 +3690,7 @@ par/reduce
 ;;; repl: par-let-and-tasks
 (par/let [a 1 b 2] (+ a (+ b @(task/succeed 2))))
 (par/let [read (fn [] @(task/succeed 2))] (read))
+@(par/let [read (fn [] @(task/succeed 2))] (read))
 
 ;;; file: par-let-bindings-cannot-use-each-other
 (par/let [a 1 b (+ a 1)] b)

@@ -930,7 +930,7 @@ let program ~show ?(typed = []) ?entry path source =
           | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->
               let body = written (List.map (fun (b : binding) -> b.name) l.params) l.body in
               Def { d with value = { v with kind = Fn { l with body } } }
-          | Def { value = { kind = Run _; _ }; _ } -> top
+          | Def { value = { kind = Run _; _ }; _ } | Expr { kind = Run _; _ } -> top
           | Def d -> Def { d with value = written [] d.value }
           | Expr e -> Expr (written [] e)
           | t -> t
@@ -2557,15 +2557,18 @@ let program ~show ?(typed = []) ?entry path source =
           let given t v =
             [ p "results.push(%s);" v; p "shown.push(%s);" (as_shown t "results.at(-1)") ]
           in
-          match type_of e with
-          | Some (Types.Con ("Task", [ err; result ])) ->
+          let task = match e.kind with Run task -> type_of task | _ -> None in
+          match (e.kind, task) with
+          | Run e, Some (Types.Con ("Task", [ err; result ])) ->
               let body = stmts ~task:true [] e (given (Some result)) in
               let why = show_value ~names:true ~quoted:true (Some err) "e" in
               let failed =
                 p "shown.push({ failed: %s(x, (e) => %s) });" (native "failure") why
               in
               line (p "try {\n%s\n} catch (x) {\n%s\n}" (block body) (block [ failed ]))
-          | t -> List.iter line (stmts [] e (given t)))
+          | _ -> List.iter line (stmts [] e (given (type_of e))))
+      (* An expression typed before gave its value then, and defines nothing. *)
+      | Expr _ when !again = Before -> ()
       | Expr e when shown && show ->
           let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
           (* A function known by name shows it; any other, #<fn>. *)
@@ -2579,11 +2582,11 @@ let program ~show ?(typed = []) ?entry path source =
           in
           line (p "console.log(%s + %s);" value (js_string (" : " ^ ty)))
       | Expr e when shown -> (
-          match outcome with
-          | Session.Evaluated { ty; _ } when Option.fold (read_type ty) ~none:false ~some:is_task -> (
+          match e.kind with
+          | Run task -> (
               top_awaits := true;
-              let body = stmts ~task:true [] e (fun v -> [ v ^ ";" ]) in
-              match failing e e.span with
+              let body = stmts ~task:true [] task (fun v -> [ v ^ ";" ]) in
+              match failing task e.span with
               | None -> List.iter line body
               | Some told -> line (p "try {\n%s\n} catch (x) {\n%s\n}" (block body) (block [ told ^ ";" ])))
           (* Run for what it does, a send! or a set!, as vastra run runs it. *)

@@ -825,14 +825,10 @@ and run_top s st text node top =
         let place = eval v.place and draw = eval v.draw in
         s.views <- s.views @ [ { Value.at = Option.map fst s.file; place; draw } ]);
       (st, Declared ("view " ^ v.shown))
+  (* `vastra FILE` runs no tasks: the one an @ would run is shown. *)
+  | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
   | Expr _ when s.check_only || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
-      let scheme =
-        match scheme.ty with
-        | Con ("Task", [ _; result ]) when s.elsewhere && s.run_tasks ->
-            { scheme with ty = result }
-        | _ -> scheme
-      in
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
       ( st,
@@ -843,26 +839,24 @@ and run_top s st text node top =
           } )
   | Expr e ->
       let scheme, st = checked s st top text node.span in
+      let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
       let v = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
-      match (Value.frozen v, scheme.ty) with
-      | Task run, Con ("Task", [ _; result ]) when s.run_tasks -> (
+      match Value.frozen v with
+      | Task run when runs -> (
           match Eval.run_top run with
           | Some (Ok v) ->
               let v = Value.frozen v in
-              if s.loading = [] then
-                s.results <- s.results @ [ (v, { scheme with ty = result }) ];
+              if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
               ( st,
                 Evaluated
                   {
                     value = Value.to_string ~name:(short st) ?width:s.width v;
-                    ty =
-                      show st ?width:s.width ~col:2
-                        { scheme with ty = result };
+                    ty = show st ?width:s.width ~col:2 scheme;
                   } )
           | Some (Error err) ->
               (st, Failed (Value.to_string ~name:(short st) err, node.span))
           | None -> (st, Declared "task started"))
-      | v, _ ->
+      | v ->
           if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
           ( st,
             Evaluated

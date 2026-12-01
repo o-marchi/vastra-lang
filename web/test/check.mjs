@@ -450,7 +450,9 @@ await heard("page connected", since);
 
 console.log("vastra serve's terminal, a REPL into the page:");
 check("an expression", await heard("3 : Int", ask("(+ 1 2)")), true);
-check("a task runs in the page", await heard("42 : Int", ask("(task/map (task/succeed 41) inc)")), true);
+check("a task runs in the page", await heard("42 : Int", ask("@(task/map (task/succeed 41) inc)")), true);
+check("only with @: without it, a task is a value",
+  await heard("#<task> : (Task a Int)", ask("(task/succeed 41)")), true);
 const shown = await text(".count");
 check("a name gives its live value", await heard(`${shown} : Int`, ask("total")), true);
 check("*1 is that value", await heard(`${shown} : Int`, ask("*1")), true);
@@ -463,7 +465,7 @@ check("a value the program cannot take is rejected",
 check("and the page is unchanged", await state(), ["100", "2"]);
 ask("@(count-by! +)");
 check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
-check("a task that fails says why", await heard('task failed: "no"', ask('(task/fail "no")')), true);
+check("a task that fails says why", await heard('task failed: "no"', ask('@(task/fail "no")')), true);
 check("and gives no value: *1 is the one before", await heard("unit : Unit", ask("*1")), true);
 check("a definition whose task fails gives the REPL's error",
   await heard('runtime error: this task failed with "no", and nothing takes the failure',
@@ -716,7 +718,7 @@ check("set! a constructor", await until(async () => (await looks()) === "table s
 check("a value is written as the page's session writes it",
   await heard('{:message "Changed.", :cards [{:name "zero", :face-up false}', ask("table")), true);
 check("what the page prints comes back with the answer",
-  await heard("hello from the page\nunit : Unit", ask('(console/print "hello from the page")')), true);
+  await heard("hello from the page\nunit : Unit", ask('@(console/print "hello from the page")')), true);
 const before = await table();
 since = terminal.length;
 fs.appendFileSync(path.join(site, "fixtures/table/table.vas"), "\n;; saved again\n");

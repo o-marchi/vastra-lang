@@ -87,4 +87,4 @@
   (let wrong::Int @(js/method json "stringify" [1]) [(Err why) @(problem! why)])
   @(say! "not reached"))
 
-(main!)
+@(main!)
