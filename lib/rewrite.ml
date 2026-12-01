@@ -217,3 +217,32 @@ let rec local_types (e : expr) =
       | _ -> e)
   | _ -> e
 
+
+(* The calls to each name, and the names used other than called. *)
+let uses entries =
+  let calls = Hashtbl.create 64 and as_value = Hashtbl.create 64 in
+  let rec count (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var n; _ }; args } ->
+        Hashtbl.replace calls n (1 + Option.value (Hashtbl.find_opt calls n) ~default:0);
+        List.iter count args
+    | Var n -> Hashtbl.replace as_value n ()
+    | _ -> List.iter count (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> count e
+      | View { place; draw; _ } -> count place; count draw
+      | _ -> ())
+    entries;
+  (calls, as_value)
+
+(* Whether [e] binds [x] again somewhere inside. *)
+let rec rebinds x (e : expr) =
+  (match e.kind with
+  | Let { bindings; _ } | Par_let { bindings; _ } -> List.exists (fun ((b : binding), _) -> b.name = x) bindings
+  | Fn l -> List.exists (fun (b : binding) -> b.name = x) l.params
+  | Match { clauses; _ } -> List.exists (fun (pat, _) -> List.mem x (names pat)) clauses
+  | _ -> false)
+  || List.exists (rebinds x) (Ast.children e)

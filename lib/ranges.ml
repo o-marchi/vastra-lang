@@ -1,0 +1,406 @@
+(* What a number may be, found before printing, which both printers read: an Int
+   that stays a safe integer needs no BigInt in JavaScript, and is an OCaml int
+   natively; a clamp needs no test it cannot fail. *)
+
+open Ast
+open Rewrite
+
+(* What a number may be, as far as the printer can tell: between lo and hi, or
+   NaN where nan says so. An Int is never NaN. *)
+type range = { lo : float; hi : float; nan : bool }
+
+let any = { lo = Float.neg_infinity; hi = Float.infinity; nan = true }
+let exact x = if Float.is_nan x then any else { lo = x; hi = x; nan = false }
+let within lo hi = { lo; hi; nan = false }
+
+let union a b =
+  { lo = Float.min a.lo b.lo; hi = Float.max a.hi b.hi; nan = a.nan || b.nan }
+
+let widened old r =
+  {
+    r with
+    lo = (if r.lo < old.lo then Float.neg_infinity else r.lo);
+    hi = (if r.hi > old.hi then Float.infinity else r.hi);
+  }
+
+(* Every value is a safe integer: an Int that is a JavaScript number. *)
+let safe r = (not r.nan) && r.lo >= -9007199254740991. && r.hi <= 9007199254740991.
+let int32 r = r.lo > -2147483648. && r.hi < 2147483648.
+
+(* Interval arithmetic. Where infinities meet, or one meets 0, NaN may come. *)
+let bounds nan xs =
+  if List.exists Float.is_nan xs then any
+  else
+    {
+      lo = List.fold_left Float.min Float.infinity xs;
+      hi = List.fold_left Float.max Float.neg_infinity xs;
+      nan;
+    }
+
+let negate r = { r with lo = -.r.hi; hi = -.r.lo }
+let plus a b = bounds (a.nan || b.nan) [ a.lo +. b.lo; a.hi +. b.hi ]
+let minus a b = plus a (negate b)
+
+let times a b =
+  bounds (a.nan || b.nan) [ a.lo *. b.lo; a.lo *. b.hi; a.hi *. b.lo; a.hi *. b.hi ]
+
+let divide a b =
+  if b.lo <= 0. && b.hi >= 0. then any
+  else bounds (a.nan || b.nan) [ a.lo /. b.lo; a.lo /. b.hi; a.hi /. b.lo; a.hi /. b.hi ]
+
+(* a and b where a < b holds (a <= b, unless strict). Found from a comparison
+   that was false, NaN may be why: then nan stays, and a NaN side says nothing
+   of the other. *)
+let order ~strict ~int ~sure a b =
+  let step = if strict && int then 1. else 0. in
+  let a' =
+    if b.nan && not sure then a
+    else { a with hi = Float.min a.hi (b.hi -. step); nan = a.nan && not sure }
+  in
+  let b' =
+    if a.nan && not sure then b
+    else { b with lo = Float.max b.lo (a.lo +. step); nan = b.nan && not sure }
+  in
+  (a', b')
+
+let meet a b =
+  { lo = Float.max a.lo b.lo; hi = Float.min a.hi b.hi; nan = a.nan && b.nan }
+
+(* x * x, which is never below 0. *)
+let square a =
+  let r = times a a in
+  if a.lo < 0. && a.hi > 0. then { r with lo = 0. } else r
+
+let fixed_type t =
+  match t with
+  | Some (Types.Con (c, [])) when Num.is_name c -> (
+      match Num.of_name c with Num.Fixed f -> Some f | _ -> None)
+  | _ -> None
+
+(* What the checker found an expression to be. *)
+let type_of (e : expr) =
+  match e.typed with
+  | Type t -> Some t
+  | Literal (Known n) | Use [ Known n ] -> Some (Types.con (Num.name n))
+  | _ -> None
+
+let named t = match t with Some (Types.Con (c, _)) -> c | _ -> ""
+
+module Nodes = Hashtbl.Make (struct
+  type t = expr
+
+  let equal = ( == )
+  let hash = Hashtbl.hash
+end)
+
+(* The range of every number of [entries]: [cell] tells a name the program
+   changes, [plain] a value defined once. *)
+let analyse ~cell ~plain entries =
+  (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
+  let records = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Record fs; _ }; _ } when plain name.name ->
+          Hashtbl.replace records name.name fs
+      | _ -> ())
+    entries;
+  let field env (e : expr) =
+    match e.kind with
+    | Get { key; record = { kind = Var n; _ } }
+    | Read { target = { kind = Var n; _ }; path = [ Key (key, _) ] }
+      when not (List.mem_assoc n env) ->
+        Option.bind (Hashtbl.find_opt records n) (List.assoc_opt key)
+    | _ -> None
+  in
+  (* The range of every number, found before printing, so an Int that stays a
+     safe integer needs no BigInt and a clamp no test it cannot fail. A
+     function's parameters take the ranges of every call to it, again and
+     again until they settle; one that keeps growing grows to infinity. *)
+  let ranges = Nodes.create 1024 in
+  let range_of e = Option.value (Nodes.find_opt ranges e) ~default:any in
+  let fns = Hashtbl.create 64 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Fn l; _ }; _ } when not (cell name.name) ->
+          Hashtbl.replace fns name.name l
+      | _ -> ())
+    entries;
+  let assumed = Hashtbl.create 64
+  and seen = Hashtbl.create 64
+  and rounds = Hashtbl.create 64 in
+  let constants = Hashtbl.create 64 in
+  let is_int e = named (type_of e) = "Int" || fixed_type (type_of e) <> None in
+  let by_type e =
+    match fixed_type (type_of e) with
+    | Some f ->
+        let lo, hi = Num.range f in
+        within (Z.to_float lo) (Z.to_float hi)
+    | None -> if named (type_of e) = "Int" then { any with nan = false } else any
+  in
+  let called n rs =
+    let rs =
+      match Hashtbl.find_opt seen n with
+      | Some old when List.length old = List.length rs -> List.map2 union old rs
+      | _ -> rs
+    in
+    Hashtbl.replace seen n rs
+  in
+  let _, as_value = uses entries in
+  (* A loop's index counted up with its counter, that starts as the counter's
+     start plus some a, is the counter plus a all along: called (f … x (+ a x))
+     and calling itself (f … (inc x) (inc i)), i is x + a. *)
+  let derived = Hashtbl.create 8 and sites = Hashtbl.create 64 in
+  let rec walk self (e : expr) =
+    (match e.kind with
+    | Call { func = { kind = Var n; _ }; args } -> Hashtbl.add sites n (n = self, args)
+    | _ -> ());
+    List.iter (walk self) (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value; _ } -> walk name.name value
+      | Expr e | On { handler = e; _ } -> walk "" e
+      | View { place; draw; _ } ->
+          walk "" place;
+          walk "" draw
+      | _ -> ())
+    entries;
+  Hashtbl.iter
+    (fun n (l : lambda) ->
+      let ps = List.map (fun (b : binding) -> b.name) l.params in
+      let self, outside = List.partition fst (Hashtbl.find_all sites n) in
+      let counted i x (_, args) =
+        match ((List.nth args i).kind, (List.nth args x).kind) with
+        | ( Call { func = { kind = Var "inc"; _ }; args = [ { kind = Var a; _ } ] },
+            Call { func = { kind = Var "inc"; _ }; args = [ { kind = Var b; _ } ] } )
+        | Var a, Var b ->
+            a = List.nth ps i && b = List.nth ps x
+        | _ -> false
+      in
+      let start i x (_, args) =
+        match ((List.nth args i).kind, (List.nth args x).kind) with
+        | Call { func = { kind = Var "+"; _ }; args = [ a; b ] }, Var w
+          when named (type_of a) = "Int" -> (
+            match (a.kind, b.kind) with
+            | Var v, _ when v = w -> Some b
+            | _, Var v when v = w -> Some a
+            | _ -> None)
+        | _ -> None
+      in
+      if
+        outside <> []
+        && (not (Hashtbl.mem as_value n))
+        && List.for_all
+             (fun (_, args) -> List.length args = List.length ps)
+             (self @ outside)
+      then
+        List.iteri
+          (fun i p ->
+            List.iteri
+              (fun x q ->
+                let starts = List.filter_map (start i x) outside in
+                if
+                  i <> x
+                  && List.length starts = List.length outside
+                  && List.for_all (counted i x) self
+                  && not (rebinds p l.body || rebinds q l.body)
+                then Hashtbl.add derived n (p, q, starts, ref any))
+              ps)
+          ps)
+    fns;
+  let along =
+    ref []
+    (* the derived indices of the function looked at *)
+  in
+  let offset (_, _, starts, _) =
+    List.fold_left
+      (fun r a -> union r (range_of a))
+      { lo = Float.infinity; hi = Float.neg_infinity; nan = false }
+      starts
+  in
+  let rec range env (e : expr) =
+    let r = range_kind env e in
+    Nodes.replace ranges e r;
+    r
+  and range_kind env (e : expr) =
+    let r = range env in
+    match e.kind with
+    | Int n | Hex n -> exact (Z.to_float n)
+    | Float f -> exact f
+    | Var n when List.mem_assoc n env -> (
+        let r = List.assoc n env in
+        match List.find_opt (fun (i, _, _, _) -> i = n) !along with
+        | Some (_, x, _, a) when List.mem_assoc x env ->
+            meet r (plus (List.assoc x env) !a)
+        | _ -> r)
+    | (Get _ | Read _) when field env e <> None -> range [] (Option.get (field env e))
+    | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
+    | Var n when Hashtbl.mem fns n ->
+        (* A function as a value may be called with anything. *)
+        called n (List.map (fun _ -> any) (Hashtbl.find fns n).params);
+        any
+    | If { condition; then_branch; else_branch } ->
+        ignore (r condition);
+        union
+          (range (facts env condition true) then_branch)
+          (range (facts env condition false) else_branch)
+    | Let { bindings; body; how = h } ->
+        let bind env ((b : binding), (v : expr)) =
+          match (v.kind, h) with
+          | Fn _, Recursive ->
+              ignore (range env v);
+              (b.name, any) :: env
+          | _ -> (b.name, range env v) :: env
+        in
+        range (List.fold_left bind env bindings) body
+    | Par_let { bindings; body } ->
+        range env { e with kind = Let { bindings; body; how = Names } }
+    | Match { scrutinee; clauses } -> (
+        ignore (r scrutinee);
+        let arm (pat, b) = range (List.map (fun n -> (n, any)) (names pat) @ env) b in
+        match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
+    | Fn l ->
+        ignore
+          (range (List.map (fun (b : binding) -> (b.name, any)) l.params @ env) l.body);
+        any
+    | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
+        apply e n args (List.map r args)
+    | _ ->
+        List.iter (fun c -> ignore (r c)) (Ast.children e);
+        by_type e
+  and apply e n args xs =
+    let float = named (type_of e) = "Float" in
+    (match Hashtbl.find_opt fns n with
+    | Some l when List.length l.params = List.length xs -> called n xs
+    | _ -> ());
+    match (n, xs, args) with
+    | _ when fixed_type (type_of e) <> None -> by_type e
+    | "+", [ a; b ], _ -> plus a b
+    | "-", [ a; b ], _ -> minus a b
+    | "*", [ a; _ ], [ { kind = Var x; _ }; { kind = Var y; _ } ] when x = y -> square a
+    | "*", [ a; b ], _ -> times a b
+    | "/", [ a; b ], _ when float -> divide a b
+    | "inc", [ a ], _ -> plus a (exact 1.)
+    | "dec", [ a ], _ -> minus a (exact 1.)
+    | "macro/negate", [ a ], _ -> negate a
+    | "floor", [ a ], _ -> { a with lo = Float.floor a.lo; hi = Float.floor a.hi }
+    | "sqrt", [ a ], _ ->
+        {
+          lo = Float.sqrt (Float.max a.lo 0.);
+          hi = Float.sqrt a.hi;
+          nan = a.nan || a.lo < 0.;
+        }
+    | ("min" | "max"), [ a; b ], _ ->
+        (* NaN is ignored: one side may be all there is. *)
+        let pick = if n = "min" then Float.min else Float.max in
+        if a.nan || b.nan then { (union a b) with nan = a.nan && b.nan }
+        else within (pick a.lo b.lo) (pick a.hi b.hi)
+    | "to-float", [ a ], _ -> a
+    | "to-int", [ a ], [ x ] when named (type_of x) = "Float" ->
+        let t = { lo = Float.trunc a.lo; hi = Float.trunc a.hi; nan = false } in
+        if a.nan || Float.abs a.lo = Float.infinity || Float.abs a.hi = Float.infinity
+        then union t (exact 0.)
+        else t
+    | "to-int", [ a ], _ -> a
+    | "count", _, _ -> within 0. 4294967295.
+    | ( "option/or",
+        [ _; d ],
+        [
+          {
+            kind =
+              Call { func = { kind = Var "mod"; _ }; args = [ _; { kind = Int k; _ } ] };
+            _;
+          };
+          _;
+        ] )
+      when not (Z.equal k Z.zero) ->
+        union (within 0. (Z.to_float (Z.pred (Z.abs k)))) d
+    | "option/or", [ _; d ], _ -> union (by_type e) d
+    | _ -> by_type e
+  (* What [env] knows where [c] is [truth]. *)
+  and facts env (c : expr) truth =
+    let refine env (x : expr) r =
+      match x.kind with Var n when List.mem_assoc n env -> (n, r) :: env | _ -> env
+    in
+    match c.kind with
+    | Call { func = { kind = Var (("<" | ">" | "<=" | ">=") as op); _ }; args = [ a; b ] }
+      ->
+        let a, b, strict =
+          match op with
+          | "<" -> (a, b, true)
+          | ">" -> (b, a, true)
+          | "<=" -> (a, b, false)
+          | _ -> (b, a, false)
+        in
+        let int = is_int a and ra = range env a and rb = range env b in
+        let ra, rb =
+          if truth then order ~strict ~int ~sure:true ra rb
+          else
+            let rb, ra = order ~strict:(not strict) ~int ~sure:false rb ra in
+            (ra, rb)
+        in
+        refine (refine env a ra) b rb
+    | Call { func = { kind = Var "not"; _ }; args = [ x ] } -> facts env x (not truth)
+    | If { condition; then_branch; else_branch = { kind = Bool false; _ } } when truth ->
+        facts (facts env condition true) then_branch true
+    | If { condition; then_branch = { kind = Bool true; _ }; else_branch } when not truth
+      ->
+        facts (facts env condition false) else_branch false
+    | _ -> env
+  in
+  let pass () =
+    Hashtbl.reset seen;
+    Hashtbl.iter (fun _ ((_, _, _, a) as d) -> a := offset d) derived;
+    List.iter
+      (fun (top, _, _) ->
+        match top with
+        | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.mem fns name.name -> (
+            match Hashtbl.find_opt assumed name.name with
+            | Some rs ->
+                along := Hashtbl.find_all derived name.name;
+                ignore
+                  (range
+                     (List.combine (List.map (fun (b : binding) -> b.name) l.params) rs)
+                     l.body);
+                along := []
+            | None -> ())
+        | Def { name; value; _ } ->
+            let r = range [] value in
+            if plain name.name then Hashtbl.replace constants name.name r
+        | Expr e | On { handler = e; _ } -> ignore (range [] e)
+        | View { place; draw; _ } ->
+            ignore (range [] place);
+            ignore (range [] draw)
+        | _ -> ())
+      entries;
+    Hashtbl.fold
+      (fun n rs changed ->
+        let next =
+          match Hashtbl.find_opt assumed n with
+          | None -> rs
+          | Some old ->
+              let k = Option.value (Hashtbl.find_opt rounds n) ~default:0 in
+              Hashtbl.replace rounds n (k + 1);
+              List.map2
+                (fun o r ->
+                  let j = union o r in
+                  if k >= 3 then widened o j else j)
+                old rs
+        in
+        if Hashtbl.find_opt assumed n = Some next then changed
+        else (
+          Hashtbl.replace assumed n next;
+          true))
+      seen false
+    || Hashtbl.fold
+         (fun _ ((_, _, _, a) as d) moved -> moved || offset d <> !a)
+         derived false
+  in
+  let rec settle k =
+    if k = 0 then Nodes.reset ranges else if pass () then settle (k - 1)
+  in
+  settle 100;
+  range_of
