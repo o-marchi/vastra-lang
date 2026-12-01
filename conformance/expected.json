@@ -851,6 +851,12 @@
     "stderr": "runtime error: int_of_string raised Failure(\"int_of_string\")\n",
     "stdout": "42\n"
   },
+  "an-int-masked-by-a-whole-number-is-small": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "low-byte : (-> integer integer)\nchannel : (-> {:rgb Int} Int Int)\n52 : Int\n255 : Int\n0 : Int\n209 : Int\n256 : Int\n2 : Int\n"
+  },
   "an-ocaml-value-of-another-type-is-refused": {
     "exit": 1,
     "mode": "file",

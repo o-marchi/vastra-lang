@@ -4160,3 +4160,13 @@ steps.vas
 (same (Count 100000000000000000000) (Count 100000000000000000000))
 (same (Named "reed") (Named "reeds"))
 (same (Spot {:x 1.0 :y 2.0}) (Spot {:y 2.0 :x 1.0}))
+
+;;; file: an-int-masked-by-a-whole-number-is-small
+(fn low-byte [x] (bit/and x 255))
+(fn channel [c::{:rgb Int} shift] (+ (bit/and (bit/shift-right (:rgb c) shift) 255) 1))
+(low-byte 0x1234)
+(low-byte -1)
+(low-byte (bit/shift-left 1 100))
+(channel {:rgb 0xd0582c} 16)
+(channel {:rgb -1} 4)
+(channel {:rgb 0x123456789abcdef0123} 8)

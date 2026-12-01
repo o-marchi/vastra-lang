@@ -297,6 +297,10 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
         if a.nan || b.nan then { (union a b) with nan = a.nan && b.nan }
         else within (pick a.lo b.lo) (pick a.hi b.hi)
     | "to-float", [ a ], _ -> a
+    (* An and with a side that is never negative is between 0 and that side. *)
+    | "bit/and", [ a; b ], _ when a.lo >= 0. || b.lo >= 0. ->
+        let top r = if r.lo >= 0. then r.hi else Float.infinity in
+        within 0. (Float.min (top a) (top b))
     | "to-int", [ a ], [ x ] when named (type_of x) = "Float" ->
         let t = { lo = Float.trunc a.lo; hi = Float.trunc a.hi; nan = false } in
         if a.nan || Float.abs a.lo = Float.infinity || Float.abs a.hi = Float.infinity

@@ -1100,6 +1100,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 RFixed f )
         | RFixed _ -> Some (wrap f a, RFixed f)
         | _ -> None)
+    | "bit/and", [ RInt; RInt ] when result = RSmall ->
+        both (fun a b -> (p "(Z.to_int (Z.logand %s %s))" a b, RSmall))
     | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] ->
         both (fun a b ->
             (p "(Z.log%s %s %s)" (String.sub n 4 (String.length n - 4)) a b, RInt))
