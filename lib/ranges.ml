@@ -341,6 +341,18 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
             (ra, rb)
         in
         refine (refine env a ra) b rb
+    (* An Int that is c, or isn't, where c is the end of its range, as a loop
+       that stops at c finds. *)
+    | Call { func = { kind = Var "="; _ }; args = [ a; b ] } when is_int a ->
+        let ra = range env a and rb = range env b in
+        let other r x =
+          if x.lo <> x.hi then r
+          else if r.hi = x.lo && r.lo < x.lo then { r with hi = r.hi -. 1. }
+          else if r.lo = x.lo && r.hi > x.lo then { r with lo = r.lo +. 1. }
+          else r
+        in
+        if truth then refine (refine env a (meet ra rb)) b (meet ra rb)
+        else refine (refine env a (other ra rb)) b (other rb ra)
     | Call { func = { kind = Var "not"; _ }; args = [ x ] } -> facts env x (not truth)
     | If { condition; then_branch; else_branch = { kind = Bool false; _ } } when truth ->
         facts (facts env condition true) then_branch true
@@ -348,6 +360,57 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
       ->
         facts (facts env condition false) else_branch false
     | _ -> env
+  in
+  (* The whole numbers a function compares Ints with, constants included: a
+     parameter's range still growing after three rounds widens through them,
+     then to infinity, so a loop counted up to a constant keeps that bound. *)
+  let constants_written = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Int n | Hex n; _ }; _ } when plain name.name ->
+          Hashtbl.replace constants_written name.name (Z.to_float n)
+      | _ -> ())
+    entries;
+  let rec fixed_value (e : expr) =
+    match e.kind with
+    | Int n | Hex n -> Some (Z.to_float n)
+    | Var n -> Hashtbl.find_opt constants_written n
+    | Call { func = { kind = Var (("+" | "-" | "*") as op); _ }; args = [ a; b ] } -> (
+        match (fixed_value a, fixed_value b) with
+        | Some a, Some b ->
+            Some (match op with "+" -> a +. b | "-" -> a -. b | _ -> a *. b)
+        | _ -> None)
+    | Call { func = { kind = Var (("inc" | "dec") as op); _ }; args = [ a ] } ->
+        Option.map (fun a -> if op = "inc" then a +. 1. else a -. 1.) (fixed_value a)
+    | _ -> None
+  in
+  let thresholds = Hashtbl.create 16 in
+  Hashtbl.iter
+    (fun n (l : lambda) ->
+      let found = ref [] in
+      let rec walk (e : expr) =
+        (match e.kind with
+        | Call { func = { kind = Var ("=" | "<" | ">" | "<=" | ">="); _ }; args } ->
+            List.iter
+              (fun a -> Option.iter (fun v -> found := v :: !found) (fixed_value a))
+              args
+        | _ -> ());
+        List.iter walk (Ast.children e)
+      in
+      walk l.body;
+      Hashtbl.replace thresholds n (List.sort_uniq compare !found))
+    fns;
+  let to_threshold n old r =
+    let ts = Option.value (Hashtbl.find_opt thresholds n) ~default:[] in
+    let up = List.find_opt (fun t -> t >= r.hi) ts
+    and down = List.find_opt (fun t -> t <= r.lo) (List.rev ts) in
+    {
+      r with
+      lo =
+        (if r.lo < old.lo then Option.value down ~default:Float.neg_infinity else r.lo);
+      hi = (if r.hi > old.hi then Option.value up ~default:Float.infinity else r.hi);
+    }
   in
   let narrowing = ref false in
   let pass () =
@@ -387,7 +450,9 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
               List.map2
                 (fun o r ->
                   let j = union o r in
-                  if k >= 3 then widened o j else j)
+                  if k >= 3 && k < 9 then to_threshold n o j
+                  else if k >= 9 then widened o j
+                  else j)
                 old rs
         in
         if Hashtbl.find_opt assumed n = Some next then changed

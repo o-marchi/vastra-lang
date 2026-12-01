@@ -813,13 +813,6 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                 if List.mem_assoc v subst then None else Some (v, Types.Row_empty))
               (List.sort_uniq compare rows)
         in
-        if Sys.getenv_opt "VASTRA_TRACE_COPIES" <> None then
-          Printf.eprintf "copy of %s: %s\n" n
-            (String.concat ", "
-               (List.map
-                  (fun (v, t) ->
-                    p "%d=%s" v (if Rewrite.has_var t then "open" else "fixed"))
-                  subst));
         let fixed v =
           match List.assoc_opt v subst with
           | Some t -> not (Rewrite.has_var t)
