@@ -926,6 +926,17 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                 (ahead k)
                 (back (p "(- %s)" k)),
               RFixed f ))
+    | ("bit/shift-left" | "bit/shift-right"), [ ((RInt | RSmall) as r); RSmall ] ->
+        both (fun a b ->
+            let a = if r = RSmall then p "(Z.of_int %s)" a else a in
+            let x = name "x" and k = name "k" in
+            let ahead, back =
+              if n = "bit/shift-left" then ("left", "right") else ("right", "left")
+            in
+            ( p "(let %s = %s in let %s = %s in if %s >= 0 then Z.shift_%s %s %s else \
+                 Z.shift_%s %s (- %s))"
+                x a k b k ahead x k back x k,
+              RInt ))
     | "buffer/repeat", [ RSmall; r ] ->
         both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
     (* Anything else on a small Int takes it as a Z.t. *)
