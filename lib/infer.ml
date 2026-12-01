@@ -39,6 +39,7 @@ type env = {
   unknowns : unknown Ints.t;
   changing : string Env.t; (* the names the files' code set!s, and where *)
   messages : Types.t option; (* the messages the page's handlers and views share *)
+  waiting : string list; (* functions used above their definition: see [ahead] *)
 }
 
 (* Where a type's current definition is: its name, then a number for each
@@ -110,6 +111,7 @@ let empty_env =
     unknowns = Ints.empty;
     changing = Env.empty;
     messages = None;
+    waiting = [];
   }
 
 type var_state =
@@ -2229,96 +2231,139 @@ let native_scheme env (node : Reader.node) =
   inside None ty;
   { vars = a; ty; holds = []; reads; told }
 
-(* [name]'s definition, kept under [key]. A type is equatable unless a field
-   holds a function; parameters count as equatable. *)
-let new_type env key (name : Ast.binding) params (ctors : Ast.ctor list) shape =
-  let index = List.mapi (fun i (p : Ast.binding) -> (p.name, i)) params in
-  let var v span =
-    match List.assoc_opt v index with
-    | Some i -> Gen i
-    | None ->
-        Diagnostic.fail
-          (Diagnostic.make ~why:"unknown-name" Name span
-             (Printf.sprintf "unknown type variable `%s`" v)
-          |> Diagnostic.note
-               (Printf.sprintf "declare it as a parameter: (type (%s ... %s) ...)"
-                  (shown env name.name) v))
+(* Types defined together, each kept under its key: each may name the others
+   and itself (D84). A type is equatable unless a field holds a function;
+   parameters count as equatable. *)
+type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
+
+let new_types env (group : (string * definition) list) =
+  let keys = List.map fst group in
+  let stubs =
+    List.fold_left
+      (fun types (key, (_, params, _, _)) ->
+        Env.add key (primitive (List.length params)) types)
+      env.types group
   in
-  let self = primitive (List.length params) in
-  let env' = { env with types = Env.add key self env.types } in
-  let parsed =
-    Util.map_in_order
-      (fun (c : Ast.ctor) ->
-        if Env.mem c.ctor_name env.ctors then
+  let env' = { env with types = stubs } in
+  let one env (key, ((name : Ast.binding), params, (ctors : Ast.ctor list), shape)) =
+    let index = List.mapi (fun i (p : Ast.binding) -> (p.name, i)) params in
+    let var v span =
+      match List.assoc_opt v index with
+      | Some i -> Gen i
+      | None ->
           Diagnostic.fail
-            (Diagnostic.make ~why:"defined-once" Type c.ctor_span
-               (Printf.sprintf "the constructor `%s` is already defined"
-                  (shown env c.ctor_name)));
-        (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
-      ctors
-  in
-  (* Without its own name: a map can't hold itself. *)
-  let shape = Option.map (parse_type ~given:true env var) shape in
-  let rec equatable = function
-    | Gen _ -> true
-    | Con (n, args) ->
-        (n = key || (Env.find n env'.types).equatable)
-        && List.for_all equatable args
-    | Record r -> equatable r
-    | Row_extend (_, f, rest) -> equatable f && equatable rest
-    | Fun _ -> false
-    | _ -> true
-  in
-  (* A type without constructors is opaque (its values come from natives): not equatable. *)
-  let def =
+            (Diagnostic.make ~why:"unknown-name" Name span
+               (Printf.sprintf "unknown type variable `%s`" v)
+            |> Diagnostic.note
+                 (Printf.sprintf "declare it as a parameter: (type (%s ... %s) ...)"
+                    (shown env name.name) v))
+    in
+    let parsed =
+      Util.map_in_order
+        (fun (c : Ast.ctor) ->
+          if Env.mem c.ctor_name env.ctors then
+            Diagnostic.fail
+              (Diagnostic.make ~why:"defined-once" Type c.ctor_span
+                 (Printf.sprintf "the constructor `%s` is already defined"
+                    (shown env c.ctor_name)));
+          (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
+        ctors
+    in
+    (* Without its own name: a map can't hold itself. *)
+    let shape = Option.map (parse_type ~given:true env var) shape in
+    let rec equatable = function
+      | Gen _ -> true
+      | Con (n, args) ->
+          (List.mem n keys || (Env.find n env'.types).equatable)
+          && List.for_all equatable args
+      | Record r -> equatable r
+      | Row_extend (_, f, rest) -> equatable f && equatable rest
+      | Fun _ -> false
+      | _ -> true
+    in
+    (* A type without constructors is opaque (its values come from natives):
+       not equatable. *)
+    let def =
+      {
+        (primitive (List.length params)) with
+        shape;
+        ctors = parsed;
+        words =
+          List.filter_map
+            (fun (c : Ast.ctor) -> Option.map (fun w -> (c.ctor_name, w)) c.word)
+            ctors;
+        equatable =
+          parsed <> [] && List.for_all (fun (_, fs) -> List.for_all equatable fs) parsed;
+      }
+    in
     {
-      self with
-      shape;
-      ctors = parsed;
-      words =
-        List.filter_map
-          (fun (c : Ast.ctor) -> Option.map (fun w -> (c.ctor_name, w)) c.word)
-          ctors;
-      equatable =
-        parsed <> [] && List.for_all (fun (_, fs) -> List.for_all equatable fs) parsed;
+      env with
+      types = Env.add key def env.types;
+      ctors = List.fold_left (fun m (k, _) -> Env.add k key m) env.ctors parsed;
     }
   in
-  {
-    env with
-    types = Env.add key def env.types;
-    ctors = List.fold_left (fun m (k, _) -> Env.add k key m) env.ctors parsed;
-  }
+  List.fold_left one env group
 
 (* [env] without the current version of [name]'s constructors. *)
 let without_ctors env name =
   let key = type_key env name in
   { env with ctors = Env.filter (fun _ t -> t <> key) env.ctors }
 
-(* Whether [name] is defined already, as something else than this definition.
-   The same definition again (a file submitted twice) changes nothing. *)
-let changes env (name : Ast.binding) params ctors shape =
-  let key = type_key env name.name in
-  match Env.find_opt key env.types with
-  | None -> false
-  | Some old ->
-      let env = { (without_ctors env name.name) with types = Env.remove key env.types } in
-      Env.find_opt key (new_type env key name params ctors shape).types <> Some old
+let keyed env (defs : definition list) =
+  List.map (fun (((name : Ast.binding), _, _, _) as d) -> (type_key env name.name, d))
+    defs
 
-(* A definition that changes a type is a new version of it. *)
-let define_type env (name : Ast.binding) params ctors shape =
-  if not (Env.mem name.name env.types) then new_type env name.name name params ctors shape
-  else if not (changes env name params ctors shape) then env
+(* Whether the types are defined already, as something else than these
+   definitions. The same definitions again (a file submitted twice) change
+   nothing. *)
+let changes env (defs : definition list) =
+  let old ((name : Ast.binding), _, _, _) =
+    let key = type_key env name.name in
+    Option.map (fun o -> (key, o)) (Env.find_opt key env.types)
+  in
+  match List.filter_map old defs with
+  | [] -> false
+  | olds ->
+      let without env ((name : Ast.binding), _, _, _) =
+        let key = type_key env name.name in
+        { (without_ctors env name.name) with types = Env.remove key env.types }
+      in
+      let env = List.fold_left without env defs in
+      let env = new_types env (keyed env defs) in
+      List.exists (fun (key, o) -> Env.find_opt key env.types <> Some o) olds
+
+(* Definitions that change types are new versions of them. *)
+let define_types env (defs : definition list) =
+  let exists ((name : Ast.binding), _, _, _) = Env.mem name.name env.types in
+  if List.exists exists defs && not (changes env defs) then env
   else
-    let v = 1 + Option.value (Env.find_opt name.name env.type_versions) ~default:0 in
-    let env = without_ctors env name.name in
-    let env = { env with type_versions = Env.add name.name v env.type_versions } in
-    new_type env (type_key env name.name) name params ctors shape
+    let version env (((name : Ast.binding), _, _, _) as d) =
+      if not (exists d) then env
+      else
+        let v = 1 + Option.value (Env.find_opt name.name env.type_versions) ~default:0 in
+        let env = without_ctors env name.name in
+        { env with type_versions = Env.add name.name v env.type_versions }
+    in
+    let env = List.fold_left version env defs in
+    new_types env (keyed env defs)
 
 (* A new unknown of [owner]'s. *)
 let unknown c owner constr =
   let u = Ints.cardinal c.unknowns in
   c.unknowns <- Ints.add u (Open constr) c.unknowns;
   Unknown (u, owner)
+
+(* A function used above its definition, by a function it uses too (D84):
+   until it is defined its type is an unknown, which its uses fix and its
+   definition must fit. *)
+let ahead (env : env) name =
+  let u = Ints.cardinal env.unknowns in
+  {
+    env with
+    unknowns = Ints.add u (Open None) env.unknowns;
+    vars = Env.add name (mono (Unknown (u, name))) env.vars;
+    waiting = name :: env.waiting;
+  }
 
 
 (* [ty] as the session keeps it: the names' unknowns as such, and each
@@ -2531,8 +2576,13 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         | Some { ty = old; vars = [||]; _ } -> share c ty (knowns c (map_type left old))
         | _ -> ty)
     | Def { name; value = { kind = Fn _; _ } as value; _ } ->
-        (* A function may call itself; within its body its name is monomorphic. *)
-        let self = mono (fresh c) in
+        (* A function may call itself; within its body its name is monomorphic.
+           One used above it has the type its uses gave it. *)
+        let self =
+          if List.mem name.name env.waiting then
+            mono (instantiate c (Env.find name.name env.vars))
+          else mono (fresh c)
+        in
         c.self <- Some self;
         c.naming <- Some name.name;
         let ty = with_locals c [ (name.name, self) ] (fun () -> infer c value) in
@@ -2608,7 +2658,12 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         | Open _, Unbound (_, k) -> c.unknowns <- Ints.add u (Open k) c.unknowns
         | Fixed _, _ -> ())
       c.named;
-  let env = { env with unknowns = c.unknowns; messages = c.messages } in
+  let waiting =
+    match top with
+    | Def { name; _ } -> List.filter (( <> ) name.name) env.waiting
+    | _ -> env.waiting
+  in
+  let env = { env with unknowns = c.unknowns; messages = c.messages; waiting } in
   match (top, generalize c (zonk ~lazily:true c ty)) with
   (* One cell holds values of one type, like ML's ref. *)
   | Def { name; _ }, scheme when changing && Array.length scheme.vars > 0 ->

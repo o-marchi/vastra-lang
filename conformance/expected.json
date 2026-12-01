@@ -197,6 +197,12 @@
     "stderr": "type error: expected Msg, found Other\n --> a-file-has-one-message-type.vas:6:1\n  |\n6 | (on Something (set! total 0))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a file's handlers and views share one type of message\n",
     "stdout": ""
   },
+  "a-file-opens-with-its-main-idea": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "hello : (-> String)\ngreeting : (-> {:name a | r} String)\n\"Hi, Ana\" : String\n"
+  },
   "a-function-a-call-made-hands-back-its-last-call": {
     "exit": 0,
     "mode": "run",
@@ -238,6 +244,12 @@
     "mode": "file",
     "stderr": "type error: `mark` takes a [number], and this is a (Buffer number)\n --> a-function-on-vectors-is-not-given-a-buffer.vas:4:7\n  |\n4 | (mark (buffer/repeat 3 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `mark`\n",
     "stdout": ""
+  },
+  "a-function-reads-a-let-below-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "prices : [Int]\ntotal : (-> Int)\n7 : Int\n"
   },
   "a-function-reads-or-takes-what-it-is-given": {
     "exit": 0,
@@ -328,6 +340,18 @@
     "mode": "run",
     "stderr": "",
     "stdout": "12 13\n"
+  },
+  "a-let-needs-a-let-below-it": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `total` needs `prices`, defined on line 2, after it\n --> a-let-needs-a-let-below-it.vas:1:24\n  |\n1 | (let total (reduce + 0 prices))\n  |                        ^^^^^^\n  = a let is known from its line on\n",
+    "stdout": ""
+  },
+  "a-let-needs-a-let-below-it-through-a-function": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `total` needs `sum-prices`, which reads `prices`, defined on line 3, after it\n --> a-let-needs-a-let-below-it-through-a-function.vas:1:13\n  |\n1 | (let total (sum-prices))\n  |             ^^^^^^^^^^\n  = a let is known from its line on\n",
+    "stdout": ""
   },
   "a-let-of-a-parameter": {
     "exit": 1,
@@ -1283,6 +1307,12 @@
     "stderr": "",
     "stdout": "greet : (-> {:name a | r} String)\n#<fn greet> : (-> {:name a | r} String)\n#<fn +> : (-> Int Int Int)\n#<fn string-append> : (-> String String String)\n#<fn> : (-> a a)\n"
   },
+  "functions-that-call-each-other": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "is-odd : (-> Int Bool)\nis-even : (-> Int Bool)\ntrue : Bool\ntrue : Bool\n"
+  },
   "generic-code-passes-a-buffer-on": {
     "exit": 0,
     "mode": "file",
@@ -2060,7 +2090,7 @@
   "modules-that-require-each-other": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: p.a and p.b require each other\n --> p/b.vas:1:19\n  |\n1 | (ns p.b (:require [p.a :as a]))\n  |                   ^^^^^^^^^^^\n  = files that require each other, even through others, can't run\n",
+    "stderr": "name error: p.a requires p.b, which requires p.a\n --> p/b.vas:1:19\n  |\n1 | (ns p.b (:require [p.a :as a]))\n  |                   ^^^^^^^^^^^\n  = move what both need into a third file that both require\n",
     "stdout": ""
   },
   "name-of-is-polymorphic": {
@@ -3059,6 +3089,12 @@
     "stderr": "",
     "stdout": "2 : Int\n[3 4] : [Int]\n[10 20 30] : [Int]\n[1 2 3 4] : [Int]\n[] : [a]\n"
   },
+  "three-modules-require-each-other": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: p.a requires p.b, which requires p.c, which requires p.a\n --> p/c.vas:1:19\n  |\n1 | (ns p.c (:require [p.a :as a]))\n  |                   ^^^^^^^^^^^\n  = move what they share into another file that they all require\n",
+    "stdout": ""
+  },
   "to-float-takes-whole-numbers": {
     "exit": 1,
     "mode": "file",
@@ -3166,6 +3202,12 @@
     "mode": "file",
     "stderr": "type error: `=` can't compare a Handler, since it holds a function\n --> types-holding-functions-are-not-equatable.vas:2:4\n  |\n2 | (= (Handler inc) (Handler inc))\n  |    ^^^^^^^^^^^^^\n  = in argument 1 of `=`\n",
     "stdout": ""
+  },
+  "types-that-name-each-other": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Expr\ntype Stmt\nresult : (-> Stmt Int)\nvalue : (-> Expr Int)\n5 : Int\n"
   },
   "types-without-constructors": {
     "exit": 0,

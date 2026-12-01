@@ -262,14 +262,25 @@ its values.
   (match flag [true "yes"] [false "no"])
 
 ## unknown-name
-A name is defined before it is used: by let or fn in the file, as a
-parameter, by a required module, or in the prelude. A name nothing
-defines is most often misspelt, or its module not required.
+A name is defined in the file, a fn or a type anywhere in it and a let
+above its use, as a parameter, by a required module, or in the prelude. A
+name nothing defines is most often misspelt, or its module not required.
 
   (gret {:name "Ana"})              ; refused: no gret
   (greet {:name "Ana"})
   (clock/now)                       ; refused without vastra.clock
   (ns app (:require [vastra.clock :as clock]))
+
+## order
+A file's functions and types are known everywhere in it, so it can open
+with its main idea. Its values run in the order written, and a let is
+known from its line on, so a value can't need a let below it, itself or
+through a function it calls.
+
+  (let total (sum-items))           ; refused: sum-items reads items
+  (fn sum-items [] (reduce + 0 items))
+  (let items [1 2 3])
+  (let total (sum-items))           ; here it runs
 
 ## defined-once
 A name, a type or a constructor has one definition in a file, or in one
@@ -284,8 +295,10 @@ is; changing it is the prompt's and saving's job.
 ## modules
 (ns app (:require [shop.cart :as cart])) finds shop/cart.vas next to the
 program, or a standard library module. A file declares the
-module its path names, files can't require each other in a circle, and a
-module for one platform runs only there.
+module its path names, and a module for one platform runs only there.
+Files can't require each other, even through others: each runs its lets
+when it loads, so none could load first. What they share goes in a file
+that each of them requires.
 
   ;; shop/cart.vas
   (ns cart)                         ; refused: its path names shop.cart

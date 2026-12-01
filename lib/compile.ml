@@ -88,6 +88,26 @@ let globals entries =
           List.iter (fun n -> Hashtbl.replace counts n Cell) (changes e)
       | _ -> ())
     entries;
+  (* So is a function used above its definition, by a function it uses too:
+     it is filled where it is defined. *)
+  let later = Hashtbl.create 64 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with Def { name; _ } -> Hashtbl.replace later name.name () | _ -> ())
+    entries;
+  List.iter
+    (fun (top, _, _) ->
+      let own = match top with Def { name; _ } -> name.name | _ -> "" in
+      let uses = function
+        | Def { value = e; _ } | Expr e | On { handler = e; _ } -> references e
+        | View { place; draw; _ } -> references place @ references draw
+        | _ -> []
+      in
+      List.iter
+        (fun n -> if n <> own && Hashtbl.mem later n then Hashtbl.replace counts n Cell)
+        (uses top);
+      Hashtbl.remove later own)
+    entries;
   counts
 
 (* The globals the program's top-level expressions use, directly or not: only

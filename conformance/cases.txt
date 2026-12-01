@@ -2584,7 +2584,7 @@ unless
 (macro unless [c then else] `(if ~c ~else ~then))
 
 ;;; file: modules-that-require-each-other
-; Not decided: for now, a clear error.
+; Files can't require each other: the error names the loop and its way out.
 (ns app (:require [p.a :as a]))
 (a/f)
 ;;;; file: p/a.vas
@@ -3974,3 +3974,49 @@ steps.vas
     @(console/print (str "all: " (+ a b c)))
     [(Err why) @(console/print why)]))
 @(run!)
+;; ---------------------------------------------------------------------------
+;; A file's functions and types are known everywhere in it; its values run in
+;; the order written.
+
+;;; file: functions-that-call-each-other
+(fn is-even [n] (if (= n 0) true (is-odd (dec n))))
+(fn is-odd [n] (if (= n 0) false (is-even (dec n))))
+(is-even 10)
+(is-odd 7)
+
+;;; file: a-file-opens-with-its-main-idea
+(fn greeting [person] (str (hello) ", " (:name person)))
+(fn hello [] "Hi")
+(greeting {:name "Ana"})
+
+;;; file: types-that-name-each-other
+(type Expr (Num Int) (Block [Stmt]))
+(type Stmt (Return Expr) (Skip))
+(fn value [e] (match e [(Num n) n] [(Block ss) (reduce + 0 (map result ss))]))
+(fn result [s] (match s [(Return e) (value e)] [Skip 0]))
+(value (Block [(Return (Num 2)) Skip (Return (Block [(Return (Num 3))]))]))
+
+;;; file: a-function-reads-a-let-below-it
+(fn total [] (reduce + 0 prices))
+(let prices [3 4])
+(total)
+
+;;; file: a-let-needs-a-let-below-it
+(let total (reduce + 0 prices))
+(let prices [3 4])
+
+;;; file: a-let-needs-a-let-below-it-through-a-function
+(let total (sum-prices))
+(fn sum-prices [] (reduce + 0 prices))
+(let prices [3 4])
+
+;;; file: three-modules-require-each-other
+(ns app (:require [p.a :as a]))
+(a/f)
+;;;; file: p/a.vas
+(ns p.a (:require [p.b :as b]))
+(fn f [] 1)
+;;;; file: p/b.vas
+(ns p.b (:require [p.c :as c]))
+;;;; file: p/c.vas
+(ns p.c (:require [p.a :as a]))

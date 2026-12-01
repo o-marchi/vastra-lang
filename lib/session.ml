@@ -66,6 +66,7 @@ type state = {
   changers : string list Env.t; (* each file's names its code set!s *)
   handled : (string option * Ast.pattern) list;
       (* the patterns of the page's handlers, in order, and where they come from *)
+  ahead : string list; (* the names the forms being run define further down *)
 }
 
 type t = {
@@ -116,7 +117,8 @@ type t = {
 let with_scope st scope = { st with env = { st.env with scope } }
 
 let defined st q =
-  Env.mem q st.env.vars || Env.mem q st.macros || Env.mem q st.env.types
+  List.mem q st.ahead || Env.mem q st.env.vars || Env.mem q st.macros
+  || Env.mem q st.env.types
   || Env.mem q st.env.ctors || Env.mem q st.env.suspended
 
 (* The global a name refers to: alias/x is x in the aliased module; a plain x
@@ -586,6 +588,50 @@ let changing st file source (nodes : Reader.node list) =
        Env.add file (List.map fst !found @ if file = "" then prompt else []) st.changers);
   }
 
+(* What a top-level form defines that may be used above it (D84): a
+   function, or a type and its constructors. *)
+let hoisted (node : Reader.node) =
+  let upper (n : Reader.node) =
+    match n.form with
+    | (Symbol c | List ({ form = Symbol c; _ } :: _)) when Analyze.is_upper c -> [ c ]
+    | _ -> []
+  in
+  match node.form with
+  | List ({ form = Symbol "fn"; _ } :: { form = Symbol f; _ } :: _) -> [ f ]
+  | List ({ form = Symbol "type"; _ } :: name :: rest) ->
+      upper name @ List.concat_map upper rest
+  | _ -> []
+
+(* The name a top-level let defines: it is known from its line on. *)
+let let_name (node : Reader.node) =
+  match node.form with
+  | List ({ form = Symbol "let"; _ } :: { form = Symbol x; _ } :: _)
+  | List
+      ({ form = Symbol "let"; _ }
+      :: { form = List [ { form = Symbol "::"; _ }; { form = Symbol x; _ }; _ ]; _ }
+      :: _) ->
+      Some x
+  | _ -> None
+
+(* The global names a form refers to. *)
+let refers (top : Ast.top) =
+  let exprs = List.concat_map Ast.references in
+  match top with
+  | Def { value; _ } -> exprs [ value ]
+  | Expr e | On { handler = e; _ } -> exprs [ e ]
+  | View v -> exprs [ v.place; v.draw ]
+  | Macro m -> exprs [ m.body ]
+  | Type { ctors; shape; _ } ->
+      List.concat_map Ast.type_names
+        (Option.to_list shape @ List.concat_map (fun (c : Ast.ctor) -> c.fields) ctors)
+  | Native _ | Ns _ -> []
+
+(* Where [name] is used in [e], to point at. *)
+let rec use_of name (e : Ast.expr) =
+  match e.kind with
+  | Var n when n = name -> Some e.span
+  | _ -> List.find_map (use_of name) (Ast.children e)
+
 (* A top-level form, expanded, analyzed and with its names resolved. *)
 let analyze s st node =
   let macro name =
@@ -622,8 +668,9 @@ let rec run_form s st source (node : Reader.node) =
   let { Reader.start; stop } = node.span in
   run_node s st (String.sub source start (stop - start)) node
 
-and run_node s st text node =
-  let top = analyze s st node in
+and run_node s st text node = run_analyzed s st text node (analyze s st node)
+
+and run_analyzed s st text node top =
   let shown = (not s.trusted) && s.loading = [] in
   (match top with
   | Expr _ when not s.trusted ->
@@ -636,45 +683,10 @@ and run_node s st text node =
 
 and run_top s st text node top =
   match top with
-  | Type { name; params; ctors; shape } ->
-      let changed = Infer.changes st.env name params ctors shape in
-      if changed then (
-        owned s st "the type" name.name name.name_span [];
-        (* In one submission a type has one definition, as in a built program. *)
-        if List.mem name.name s.declared then
-          Diagnostic.fail
-            (Diagnostic.make ~why:"defined-once" Type name.name_span
-               (Printf.sprintf "the type `%s` is already defined" (short st name.name))
-            |> Diagnostic.note
-                 "a type has one definition in a file, or in one submission at the prompt"));
-      s.declared <- name.name :: s.declared;
-      let uses =
-        match Env.find_opt (Infer.type_key st.env name.name) st.env.types with
-        | Some def -> List.map fst def.ctors
-        | None -> []
-      in
-      let env = Infer.define_type st.env name params ctors shape in
-      List.iter
-        (fun (c : Ast.ctor) -> Option.iter (Hashtbl.replace Value.words c.ctor_name) c.word)
-        ctors;
-      let values =
-        List.fold_left
-          (fun vs (c : Ast.ctor) ->
-            Env.add c.ctor_name
-              (ref (constructor_value c.ctor_name (List.length c.fields)))
-              vs)
-          st.values ctors
-      in
-      s.globals := values;
-      let shown =
-        String.concat " "
-          (short st name.name :: List.map (fun (p : Ast.binding) -> p.name) params)
-      in
-      let deps = Option.fold shape ~none:[] ~some:Ast.type_names in
-      let st = remember s { st with env; values } name.name top text deps node.span in
-      if changed then s.changed <- s.changed @ [ short st name.name ];
-      ( (if changed then suspend ~uses st name.name name.name_span else st),
-        Declared ("type " ^ if params = [] then shown else "(" ^ shown ^ ")") )
+  | Type _ -> (
+      match run_types s st [ (text, node, top) ] with
+      | st, [ outcome ] -> (st, outcome)
+      | _ -> assert false)
   | Native { name; ty } ->
       let scheme = Infer.native_scheme st.env ty in
       let value =
@@ -707,9 +719,12 @@ and run_top s st text node top =
             Option.fold s.file ~none:d ~some:(fun (path, _) ->
                 Diagnostic.fix (Run ("vastra run " ^ path)) d))
       | _ -> ());
+      (* A function used above it had a stand-in type, not an old one. *)
+      let ahead = List.mem name.name st.env.waiting in
       let scheme, st = checked s st top text node.span in
       let previous =
         match Env.find_opt name.name st.env.vars with
+        | Some _ when ahead -> None
         | Some p -> Some p
         | None ->
             Option.map
@@ -879,6 +894,237 @@ and run_top s st text node top =
                 ty = show st ?width:s.width ~col:2 scheme;
               } )
 
+(* Types defined together: each may name the others (D84), and itself. *)
+and run_types s st members =
+  let defs =
+    List.map
+      (function
+        | _, _, Ast.Type { name; params; ctors; shape } -> (name, params, ctors, shape)
+        | _ -> assert false)
+      members
+  in
+  let changed = Infer.changes st.env defs in
+  List.iter
+    (fun ((name : Ast.binding), _, _, _) ->
+      if changed then (
+        owned s st "the type" name.name name.name_span [];
+        (* In one submission a type has one definition, as in a built program. *)
+        if List.mem name.name s.declared then
+          Diagnostic.fail
+            (Diagnostic.make ~why:"defined-once" Type name.name_span
+               (Printf.sprintf "the type `%s` is already defined" (short st name.name))
+            |> Diagnostic.note
+                 "a type has one definition in a file, or in one submission at the \
+                  prompt"));
+      s.declared <- name.name :: s.declared)
+    defs;
+  let uses (name : Ast.binding) =
+    match Env.find_opt (Infer.type_key st.env name.name) st.env.types with
+    | Some def -> List.map fst def.ctors
+    | None -> []
+  in
+  let old ((name : Ast.binding), _, _, _) = (name.name, uses name) in
+  let olds = List.map old defs in
+  let env = Infer.define_types st.env defs in
+  let ctors = List.concat_map (fun (_, _, ctors, _) -> ctors) defs in
+  List.iter
+    (fun (c : Ast.ctor) -> Option.iter (Hashtbl.replace Value.words c.ctor_name) c.word)
+    ctors;
+  let values =
+    List.fold_left
+      (fun vs (c : Ast.ctor) ->
+        let value = constructor_value c.ctor_name (List.length c.fields) in
+        Env.add c.ctor_name (ref value) vs)
+      st.values ctors
+  in
+  s.globals := values;
+  let one st ((text, (node : Reader.node), top), (name, params, _, shape)) =
+    let name : Ast.binding = name in
+    let params = List.map (fun (p : Ast.binding) -> p.name) params in
+    let shown = String.concat " " (short st name.name :: params) in
+    let deps = Option.fold shape ~none:[] ~some:Ast.type_names in
+    let st = remember s st name.name top text deps node.span in
+    if changed then s.changed <- s.changed @ [ short st name.name ];
+    let uses = List.assoc name.name olds in
+    ( (if changed then suspend ~uses st name.name name.name_span else st),
+      Declared ("type " ^ if params = [] then shown else "(" ^ shown ^ ")") )
+  in
+  List.fold_left_map one { st with env; values } (List.combine members defs)
+
+(* Runs a file's forms, or a submission's, and gives their outcomes. A
+   function or a type is known everywhere in it (D84), so one used above its
+   definition runs first, and one that reads a let further down waits for
+   it; values run in the order written. Of functions that use each other,
+   the first to run sees the others' types as unknowns (Infer.ahead). *)
+and run_nodes s st source nodes =
+  let nodes = Array.of_list nodes in
+  let module_ =
+    match module_of (Array.to_list nodes) with
+    | Some m -> Some m
+    | None -> st.env.scope.module_
+  in
+  let q x = match module_ with Some m -> m ^ "/" ^ x | None -> x in
+  let index = Hashtbl.create 16 in
+  Array.iteri
+    (fun i node ->
+      List.iter (fun x -> Hashtbl.replace index (q x) (i, true)) (hoisted node);
+      Option.iter (fun x -> Hashtbl.replace index (q x) (i, false)) (let_name node))
+    nodes;
+  let outer = st.ahead in
+  let st = ref { st with ahead = Hashtbl.fold (fun x _ l -> x :: l) index [] } in
+  let tops = Array.map (fun _ -> None) nodes in
+  let outcomes = Array.map (fun _ -> None) nodes in
+  let top i =
+    match tops.(i) with
+    | Some t -> t
+    | None ->
+        let t = analyze s !st nodes.(i) in
+        tops.(i) <- Some t;
+        t
+  in
+  let finished i = Option.is_some outcomes.(i) in
+  (* The names of this submission [i] uses that haven't run yet. *)
+  let uses i =
+    List.filter_map
+      (fun x ->
+        match Hashtbl.find_opt index x with
+        | Some (j, hoist) when j <> i && not (finished j) -> Some (x, j, hoist)
+        | _ -> None)
+      (List.sort_uniq compare (refers (top i)))
+  in
+  (* The forms [root] needs, in an order they can run in, itself last, and a
+     let among them that hasn't run: its name, its form, and the form that
+     reads it. *)
+  let needs root =
+    let seen = Hashtbl.create 8 and order = ref [] and waits = ref None in
+    let rec go i =
+      if not (Hashtbl.mem seen i) then (
+        Hashtbl.add seen i ();
+        List.iter
+          (fun (x, j, hoist) ->
+            if hoist then go j else if !waits = None then waits := Some (x, j, i))
+          (uses i);
+        order := i :: !order)
+    in
+    go root;
+    (List.rev !order, !waits)
+  in
+  let text i =
+    let { Reader.start; stop } = nodes.(i).span in
+    String.sub source start (stop - start)
+  in
+  (* The types not run yet that type [i] reaches, itself included: with [i]
+     last in the order, they name each other. *)
+  let group i =
+    let seen = Hashtbl.create 4 in
+    let rec go i =
+      if not (Hashtbl.mem seen i) then (
+        Hashtbl.add seen i ();
+        List.iter (fun (_, j, _) -> match top j with Type _ -> go j | _ -> ()) (uses i))
+    in
+    go i;
+    List.sort compare (Hashtbl.fold (fun i () l -> i :: l) seen [])
+  in
+  (* The outcomes are given in the order the forms ran, which is what a
+     program built with --show prints. *)
+  let ran = ref [] in
+  let finish i outcome =
+    outcomes.(i) <- Some outcome;
+    ran := i :: !ran
+  in
+  let stood_in = ref [] in
+  let run i =
+    if not (finished i) then
+      match top i with
+      | Type _ when List.length (group i) > 1 ->
+          let members = group i in
+          let next, done_ =
+            run_types s !st (List.map (fun j -> (text j, nodes.(j), top j)) members)
+          in
+          st := next;
+          List.iter2
+            (fun j outcome ->
+              finish j outcome;
+              let shown = (not s.trusted) && s.loading = [] in
+              let entry = (top j, outcome, shown) in
+              Option.iter (fun t -> s.trace <- Some (entry :: t)) s.trace)
+            members done_
+      | _ ->
+          List.iter
+            (fun (x, j, _) ->
+              match top j with
+              | Def { value = { kind = Fn _; _ }; _ } when not (Env.mem x !st.env.vars) ->
+                  st := { !st with env = Infer.ahead !st.env x };
+                  stood_in := i :: !stood_in
+              | _ -> ())
+            (uses i);
+          let next, outcome = run_analyzed s !st (text i) nodes.(i) (top i) in
+          st := next;
+          finish i outcome
+  in
+  let exprs = function
+    | Ast.Def { value = e; _ } | Expr e | On { handler = e; _ } -> [ e ]
+    | View v -> [ v.place; v.draw ]
+    | _ -> []
+  in
+  (* A value that needs a let below it, itself or through a function. *)
+  let too_early i x j via =
+    let subject =
+      match top i with
+      | Def { name; _ } -> "`" ^ short !st name.name ^ "`"
+      | _ -> "this line"
+    in
+    let through =
+      match top via with Def { name; _ } when via <> i -> name.name | _ -> x
+    in
+    let needed =
+      if via = i then "`" ^ short !st x ^ "`"
+      else Printf.sprintf "`%s`, which reads `%s`" (short !st through) (short !st x)
+    in
+    let span =
+      List.find_map (use_of through) (exprs (top i))
+      |> Option.value ~default:nodes.(i).span
+    in
+    Diagnostic.fail
+      (Diagnostic.make ~why:"order" Name span
+         (Printf.sprintf "%s needs %s, defined on line %d, after it" subject needed
+            (Diagnostic.line source nodes.(j).span.start))
+      |> Diagnostic.note "a let is known from its line on")
+  in
+  let waiting = ref [] in
+  let attempt i =
+    match needs i with
+    | order, None -> List.iter run order
+    | _, Some (_, j, _) when hoisted nodes.(i) <> [] -> waiting := (j, i) :: !waiting
+    | _, Some (x, j, via) -> too_early i x j via
+  in
+  Array.iteri
+    (fun i _ ->
+      if not (finished i || List.exists (fun (_, h) -> h = i) !waiting) then attempt i;
+      (* What waited for a let that has run may run now. *)
+      let ready, rest = List.partition (fun (j, _) -> finished j) !waiting in
+      waiting := rest;
+      List.iter (fun (_, h) -> attempt h) (List.rev ready))
+    nodes;
+  (* A type shown while another's was a stand-in is shown as it ended, by
+     the program built too. *)
+  List.iter
+    (fun i ->
+      match top i with
+      | Def { name; _ } ->
+          let ty = show !st ?width:s.width ~col:2 (Env.find name.name !st.env.vars) in
+          let outcome = Defined { name = short !st name.name; ty } in
+          outcomes.(i) <- Some outcome;
+          let ended = function
+            | (Ast.Def d as top), _, shown when d.name.name = key !st name.name ->
+                (top, outcome, shown)
+            | entry -> entry
+          in
+          s.trace <- Option.map (List.map ended) s.trace
+      | _ -> ())
+    !stood_in;
+  ({ !st with ahead = outer }, List.rev_map (fun i -> Option.get outcomes.(i)) !ran)
+
 (* An ES module, named in this module as a js/Value. *)
 and import s st (i : Ast.import) =
   if s.platform <> "js" then
@@ -897,13 +1143,19 @@ and import s st (i : Ast.import) =
 
 (* Brings a module into scope, loading it first if needed. *)
 and require s st (r : Ast.require) =
-  (* The plain minimum: files that require each other are not decided yet. *)
-  if List.mem r.module_ s.loading then
+  (* Files that require each other can't load: each runs its lets when it
+     loads, so none could load first (D84). *)
+  if List.mem r.module_ s.loading then (
+    let rec from = function m :: rest when m <> r.module_ -> from rest | loop -> loop in
+    let loop = from (List.rev s.loading) in
     Diagnostic.fail
       (Diagnostic.make ~why:"modules" Name r.at
-         (Printf.sprintf "%s and %s require each other" r.module_
-            (Option.value st.env.scope.module_ ~default:"this file"))
-      |> Diagnostic.note "files that require each other, even through others, can't run");
+         (r.module_ ^ " requires "
+         ^ String.concat ", which requires " (List.tl loop @ [ r.module_ ]))
+      |> Diagnostic.note
+           (if List.length loop = 2 then
+              "move what both need into a third file that both require"
+            else "move what they share into another file that they all require")));
   let st = if List.mem r.module_ st.loaded then st else load s st r in
   let refer n =
     let q = r.module_ ^ "/" ^ n in
@@ -970,7 +1222,7 @@ and load s st (r : Ast.require) =
       | Error e -> raise (Diagnostic.Error (Diagnostic.of_read_error e))
       | Ok nodes ->
           let st = changing st (Some origin) source nodes in
-          List.fold_left (fun st node -> fst (run_form s st source node)) st nodes
+          fst (run_nodes s st source nodes)
     with Diagnostic.Error d ->
       s.trusted <- was_trusted;
       s.loading <- List.tl s.loading;
@@ -1267,14 +1519,8 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
         let st =
           if file = None then st else { st with env = { st.env with messages = None } }
         in
-        let st = ref st in
-        let step node =
-          let next, outcome = run_form s !st source node in
-          st := next;
-          outcome
-        in
-        let outcomes = Util.map_in_order step nodes in
-        let st = restore s !st in
+        let st, outcomes = run_nodes s st source nodes in
+        let st = restore s st in
         let st = Option.fold ~none:st ~some:(forget s st) file in
         s.state <- one_match s st file;
         Ok outcomes
@@ -1345,6 +1591,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       loaded = [];
       changers = Env.empty;
       handled = [];
+      ahead = [];
     }
   in
   let s =
