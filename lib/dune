@@ -1,7 +1,7 @@
 (library
  (name vastra)
  (public_name vastra)
- (libraries zarith unix mtime.clock))
+ (libraries zarith unix str mtime.clock))
 
 (rule
  (target prelude_source.ml)
