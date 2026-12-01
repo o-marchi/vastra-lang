@@ -863,6 +863,12 @@
     "stderr": "",
     "stdout": "hello\nAna\n3\n"
   },
+  "an-empty-vector-a-function-gives-may-be-of-any-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Pile\nemptied : (-> {:items [Int], :n Int} {:items [a], :n Int})\nsize : (-> {:n Int, :items [a] | r} Int)\n5 : Int\n0 : Int\n"
+  },
   "an-error-in-an-earlier-submission-points-there": {
     "exit": 0,
     "mode": "repl",

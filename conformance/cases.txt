@@ -4222,3 +4222,10 @@ steps.vas
   (map by xs))
 (scaled [1 2 3] 10)
 (scaled [1.5 2.0] 2.0)
+
+;;; file: an-empty-vector-a-function-gives-may-be-of-any-type
+(type Pile {:items [Int] :n Int})
+(fn emptied [p::Pile] (set p :items []))
+(fn size [p] (+ (get p :n) (count (get p :items))))
+(size (emptied {:items [1 2] :n 5}))
+(count (get (emptied {:items [1 2] :n 5}) :items))

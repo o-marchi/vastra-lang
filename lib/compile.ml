@@ -894,6 +894,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 if List.mem_assoc v subst then None else Some (v, Types.Row_empty))
               (List.sort_uniq compare rows)
         in
+        (* So is any other variable only the result has, as an empty vector's
+           elements: the function can make no value of it, so the copy takes
+           it as Unit. *)
+        let only_result =
+          List.filter
+            (fun v -> not (List.mem v in_params))
+            (Option.fold r ~none:[] ~some:vars_of)
+        in
+        let subst =
+          subst
+          @ List.filter_map
+              (fun v ->
+                if List.mem_assoc v subst then None else Some (v, Types.con "Unit"))
+              (List.sort_uniq compare only_result)
+        in
         let fixed v =
           match List.assoc_opt v subst with
           | Some t -> not (Rewrite.has_var t)
