@@ -4204,3 +4204,14 @@ steps.vas
 (mix 0x12345678 -1)
 (spread -3 10)
 (spread 5 70)
+
+;;; file: a-set-that-rebinds-a-map-keeps-it-typed
+(fn tidy [g::{:drops [Float] :raining Int}]
+  (set g :raining 3)
+  (set g :drops 0 9.5)
+  (+ (reduce + 0.0 (get g :drops)) (to-float (get g :raining))))
+(tidy {:drops [1.0 2.5] :raining 0})
+(fn count-up [p::{:n Int :xs [Int]}]
+  (set p :n (+ (get p :n) (count (get p :xs))))
+  (get p :n))
+(count-up {:n 40 :xs [1 2]})

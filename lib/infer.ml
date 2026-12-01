@@ -1693,10 +1693,12 @@ let for_step c ((step : Ast.pattern), _) ((clause : Ast.pattern), _) =
   | Some _, None -> true
   | None, _ -> false
 
-let rec infer c (e : Ast.expr) =
-  let t = infer_kind c e in
+(* [e] is of type [t]: written on it once every type is known, for the printers. *)
+let typed_as c (e : Ast.expr) t =
   later c (fun () -> if e.typed = Untyped then e.typed <- Type (as_written c (zonk c t)));
   t
+
+let rec infer c (e : Ast.expr) = typed_as c e (infer_kind c e)
 
 and infer_kind c (e : Ast.expr) =
   (* What an earlier check noted may have changed with a redefinition. *)
@@ -1993,7 +1995,8 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
   let ty =
     match value.kind with
     | Set { target; path; value = last } ->
-        change_at c (infer c target) path ~adds:false ~last (fun _ -> infer c last)
+        typed_as c value
+          (change_at c (infer c target) path ~adds:false ~last (fun _ -> infer c last))
     | _ -> infer c value
   in
   unify_at c (instantiate c old) ty value.span (Kept_type (b.name, "set and update"));

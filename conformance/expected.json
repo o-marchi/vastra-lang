@@ -671,6 +671,12 @@
     "stderr": "",
     "stdout": "type Msg\non Again\non Done\n"
   },
+  "a-set-that-rebinds-a-map-keeps-it-typed": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "tidy : (-> {:drops [Float], :raining Int} Float)\n15.0 : Float\ncount-up : (-> {:n Int, :xs [Int]} Int)\n42 : Int\n"
+  },
   "a-sleep-of-zero-or-less-returns-at-once": {
     "exit": 0,
     "mode": "run",
