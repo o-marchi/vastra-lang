@@ -443,6 +443,12 @@
     "stderr": "",
     "stdout": "digits : (-> integer [integer])\n[4 0 9 6] : [Int]\n"
   },
+  "a-local-function-in-a-copy-takes-the-copys-types": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "scaled : (-> [number] number [number])\n[10 20 30] : [Int]\n[3.0 4.0] : [Float]\n"
+  },
   "a-local-function-using-a-value-twice-is-not-given-a-buffer": {
     "exit": 1,
     "mode": "file",

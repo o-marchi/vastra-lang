@@ -478,9 +478,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | t -> t
   in
   (* A local function a let names and uses at one set of types is one
-     function at those types: copied to them, it is typed. *)
-  let rec local_copies (e : expr) =
-    let e = Rewrite.map_children local_copies e in
+     function at those types: copied to them, it is typed. [kept] is told of
+     each node made in another's place, so a copy's nodes keep their ranges. *)
+  let rec local_copies ?(kept = fun _ _ -> ()) (e : expr) =
+    let made e' =
+      kept e e';
+      e'
+    in
+    let e = made (Rewrite.map_children (local_copies ~kept) e) in
     match e.kind with
     | Let
         ({ bindings = [ (b, ({ kind = Fn _; typed = Type ft; _ } as fn)) ]; body; _ } as
@@ -495,11 +500,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         match List.sort_uniq compare (uses body) with
         | [ t ] when not (Rewrite.has_var t) ->
             let copy =
-              Rewrite.renamed (Rewrite.retyped (Rewrite.bind_types [] ft t)) [] fn
+              Rewrite.renamed ~origin:kept
+                (Rewrite.retyped (Rewrite.bind_types [] ft t))
+                [] fn
             in
             let typed = match copy.typed with Type t -> close t | _ -> ft in
             if Rewrite.has_var typed then e
-            else { e with kind = Let { l with bindings = [ (b, copy) ] } }
+            else made { e with kind = Let { l with bindings = [ (b, copy) ] } }
         | _ -> e)
     | _ -> e
   in
@@ -900,6 +907,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | None ->
               let origin o c = Ranges.Nodes.replace origins c o in
               let copy = Rewrite.renamed ~origin (Rewrite.retyped subst) [] fn in
+              (* At its types, its local functions may be typed too. *)
+              let copy =
+                match copy.kind with
+                | Fn cl ->
+                    let kept o c =
+                      origin (Option.value (Ranges.Nodes.find_opt origins o) ~default:o) c
+                    in
+                    { copy with kind = Fn { cl with body = local_copies ~kept cl.body } }
+                | _ -> copy
+              in
               let c =
                 match copy.kind with
                 | Fn cl ->

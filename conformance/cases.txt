@@ -4215,3 +4215,10 @@ steps.vas
   (set p :n (+ (get p :n) (count (get p :xs))))
   (get p :n))
 (count-up {:n 40 :xs [1 2]})
+
+;;; file: a-local-function-in-a-copy-takes-the-copys-types
+(fn scaled [xs k]
+  (fn by [x] (* x k))
+  (map by xs))
+(scaled [1 2 3] 10)
+(scaled [1.5 2.0] 2.0)
