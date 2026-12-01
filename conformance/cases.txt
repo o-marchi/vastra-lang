@@ -3867,7 +3867,7 @@ order.vas
 (fn down [n] (if (= n 0) (Some 0) (option/and-then (Some n) (fn [x] (down (dec x))))))
 (down 1000000)
 
-;;; file: a-line-that-runs-gives-a-value-nothing-takes
+;;; file: a-line-that-runs-may-drop-a-value-holding-no-result
 (ns lines (:require [vastra.console :as console]))
 (fn shout! [text]
   @(console/print text)
@@ -3876,7 +3876,7 @@ order.vas
   @(shout! "a")
   @(shout! "b"))
 
-;;; file: a-handler-ends-with-a-value-nothing-takes
+;;; file: a-handler-may-end-with-a-value-holding-no-result
 (type Msg Go)
 (on Go (+ 1 2))
 
@@ -4072,3 +4072,18 @@ steps.vas
 (type Comment {:text String :replies [Comment]})
 (fn first-text [c::Comment] (:text c))
 (first-text [1 2])
+
+
+;;; file: a-dropped-value-may-not-hold-a-result-inside
+(ns d (:require [vastra.file :as file]))
+(fn save-all! [paths]
+  @(task/concurrent (map #(file/write-text % "x") paths))
+  unit)
+
+;;; file: a-dropped-task-never-runs
+(ns d (:require [vastra.clock :as clock]))
+(fn wait! [] @(clock/sleep 0.1))
+(fn start! []
+  (wait!)
+  unit)
+

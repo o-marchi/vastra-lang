@@ -1894,21 +1894,20 @@ and infer_kind c (e : Ast.expr) =
 
 (* A line's value is used, or it is Unit: a value dropped may hold a failure. *)
 and dropped c (span : Reader.span) ty what =
-  (* What is still unknown, as a task that always fails gives, holds nothing;
-     a number, say, holds a value. *)
-  try
-    let unknown v =
-      match snd (state c v) with None | Some (Bufferless _) -> true | _ -> false
-    in
-    match resolve c ty with Var v when unknown v -> () | ty -> unify c ty (con "Unit")
-  with Unify _ ->
+  let fail message note =
     Diagnostic.fail
-      (Diagnostic.make ~why:"body-lines" Type span
-         (Printf.sprintf "%s gives %s, which nothing takes" what
-            (show_with (namer_of c) (zonk c ty)))
-      |> Diagnostic.note
-           "a line's value is used: name it with let, or drop it on purpose with \
-            (let _ ...)")
+      (Diagnostic.make ~why:"body-lines" Type span message |> Diagnostic.note note)
+  in
+  match zonk c ty with
+  | Con ("Task", _) ->
+      fail (what ^ " gives a task it doesn't run")
+        "a task runs where @ is written before it"
+  | t when Types.holds_result t ->
+      fail
+        (Printf.sprintf "%s gives %s, which may hold a failure, and nothing takes it" what
+           (show_with (namer_of c) t))
+        "take it with match or with, or drop it on purpose with (let _ ...)"
+  | _ -> ()
 
 and let_ c ~how (e : Ast.expr) bindings body =
   let saved = c.locals in

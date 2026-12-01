@@ -185,6 +185,18 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n --> a-disagreement-names-where-the-type-was-fixed.vas:4:7\n  |\n4 | (add! 42)\n  |       ^^\n  = in argument 1 of `add!`\n  = `log` holds [String], fixed at a-disagreement-names-where-the-type-was-fixed.vas:3\n",
     "stdout": ""
   },
+  "a-dropped-task-never-runs": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this line gives a task it doesn't run\n --> a-dropped-task-never-runs.vas:4:3\n  |\n4 |   (wait!)\n  |   ^^^^^^^\n  = a task runs where @ is written before it\n",
+    "stdout": ""
+  },
+  "a-dropped-value-may-not-hold-a-result-inside": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this line gives [(Result file/Error Unit)], which may hold a failure, and nothing takes it\n --> a-dropped-value-may-not-hold-a-result-inside.vas:3:3\n  |\n3 |   @(task/concurrent (map #(file/write-text % \"x\") paths))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
+    "stdout": ""
+  },
   "a-failure-that-comes-first-wins-a-race": {
     "exit": 0,
     "mode": "run",
@@ -308,7 +320,7 @@
   "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: this handler's last line gives (Result file/Error Unit), which nothing takes\n --> a-handler-drops-no-result.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this handler's last line gives (Result file/Error Unit), which may hold a failure, and nothing takes it\n --> a-handler-drops-no-result.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-handler-ends-with-a-task-it-runs": {
@@ -317,11 +329,11 @@
     "stderr": "type error: this handler ends with a task it doesn't run\n --> a-handler-ends-with-a-task-it-runs.vas:3:1\n  |\n3 | (on Hello (console/print \"hello\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a task runs where @ is written before it\n  try: (on Hello @(console/print \"hello\"))\n",
     "stdout": ""
   },
-  "a-handler-ends-with-a-value-nothing-takes": {
-    "exit": 1,
+  "a-handler-may-end-with-a-value-holding-no-result": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: this handler's last line gives number, which nothing takes\n --> a-handler-ends-with-a-value-nothing-takes.vas:2:1\n  |\n2 | (on Go (+ 1 2))\n  | ^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "type Msg\non Go\n"
   },
   "a-handler-that-waits-first-is-a-retry": {
     "exit": 0,
@@ -383,11 +395,11 @@
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-line-that-does-nothing.vas:1:9\n  |\n1 | (fn [x] 1 2)\n  |         ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
     "stdout": ""
   },
-  "a-line-that-runs-gives-a-value-nothing-takes": {
-    "exit": 1,
+  "a-line-that-runs-may-drop-a-value-holding-no-result": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: this line gives String, which nothing takes\n --> a-line-that-runs-gives-a-value-nothing-takes.vas:6:3\n  |\n6 |   @(shout! \"a\")\n  |   ^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "module lines\nshout! : (-> String (Task String))\ntwice! : (-> (Task String))\n"
   },
   "a-line-whose-branches-only-act": {
     "exit": 0,
@@ -560,7 +572,7 @@
   "a-program-drops-no-failure": {
     "exit": 1,
     "mode": "run",
-    "stderr": "type error: this line gives (Result String a), which nothing takes\n --> fail.vas:1:1\n  |\n1 | @(task/succeed (Err \"nobody handled this\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this line gives (Result String a), which may hold a failure, and nothing takes it\n --> fail.vas:1:1\n  |\n1 | @(task/succeed (Err \"nobody handled this\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-program-ends-when-its-top-level-tasks-have-run": {
@@ -572,7 +584,7 @@
   "a-program-line-gives-a-value-nothing-takes": {
     "exit": 1,
     "mode": "run",
-    "stderr": "type error: this line gives Int, which nothing takes\n --> quiet.vas:2:1\n  |\n2 | (+ x 1)\n  | ^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this line gives Int, which nothing takes\n --> quiet.vas:2:1\n  |\n2 | (+ x 1)\n  | ^^^^^^^\n  = a line that only computes does nothing here: name its value with let, or run a task with @\n",
     "stdout": ""
   },
   "a-qualified-name-is-suggested-by-its-own-name": {

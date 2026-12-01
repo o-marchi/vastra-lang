@@ -350,3 +350,14 @@ let same a b =
   && ruled_out a = ruled_out b
   && constraints a = constraints b
   && unknowns a.ty = unknowns b.ty
+
+(* Whether a value of type [t] may hold a failure: a Result, also inside a
+   vector, an Option, a map or another type's arguments. A function or a task
+   holds none yet. *)
+let rec holds_result = function
+  | Con ("Result", _) -> true
+  | Con ("Task", _) | Fun _ -> false
+  | Con (_, ts) -> List.exists holds_result ts
+  | Record row -> holds_result row
+  | Row_extend (_, t, rest) -> holds_result t || holds_result rest
+  | _ -> false

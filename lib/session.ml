@@ -652,17 +652,26 @@ let read = ref (fun path -> In_channel.with_open_bin path In_channel.input_all)
 
 (* In a page or a program nothing shows a top-level expression's value: one
    other than Unit would be dropped, and may hold a failure. *)
-let dropped s st (scheme : Types.scheme) (span : Reader.span) =
+let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
+  let fail message note =
+    Diagnostic.fail
+      (Diagnostic.make ~why:"body-lines" Type span message |> Diagnostic.note note)
+  in
   match scheme.ty with
   | Con ("Unit", []) | Var _ | Gen _ -> ()
   | _ when s.file = None || not s.run_tasks -> ()
+  | t when runs && not (Types.holds_result t) -> ()
+  | _ when runs ->
+      fail
+        (Printf.sprintf
+           "this line gives %s, which may hold a failure, and nothing takes it"
+           (show st scheme))
+        "take it with match or with, or drop it on purpose with (let _ ...)"
   | _ ->
-      Diagnostic.fail
-        (Diagnostic.make ~why:"body-lines" Type span
-           (Printf.sprintf "this line gives %s, which nothing takes" (show st scheme))
-        |> Diagnostic.note
-             "a line's value is used: name it with let, or drop it on purpose with \
-              (let _ ...)")
+      fail
+        (Printf.sprintf "this line gives %s, which nothing takes" (show st scheme))
+        "a line that only computes does nothing here: name its value with let, or run a \
+         task with @"
 
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
@@ -851,9 +860,9 @@ and run_top s st text node top =
       (st, Declared ("view " ^ v.shown))
   (* `vastra FILE` runs no tasks: the one an @ would run is shown. *)
   | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
-  | Expr _ when s.check_only || s.definitions_only ->
+  | Expr e when s.check_only || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
-      dropped s st scheme node.span;
+      dropped s st scheme node.span ~runs:(match e.kind with Run _ -> true | _ -> false);
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
       ( st,
@@ -864,8 +873,8 @@ and run_top s st text node top =
           } )
   | Expr e ->
       let scheme, st = checked s st top text node.span in
-      dropped s st scheme node.span;
       let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
+      dropped s st scheme node.span ~runs;
       let v = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
       match Value.frozen v with
       | Task run when runs -> (
