@@ -161,6 +161,7 @@ type rep =
   | RFixed of Num.fixed (* an int, with the bits Num.wrap keeps *)
   | RArray of rep * bool (* a vector, or a buffer when true *)
   | RRecord of int (* a record type the printed program declares *)
+  | RVariant of int (* a type with constructors, at its arguments' types *)
   | RFn of rep list * rep (* curried; one with no parameters takes () *)
 
 let num_rep : Num.t -> rep = function
@@ -189,7 +190,7 @@ let rec closed = function
 let params xs = if xs = [] then "()" else String.concat " " xs
 let call f args = p "(%s %s)" f (params args)
 
-let generate ~show ?(window = false) ?(names = []) entries =
+let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) entries =
   let entries =
     let go = function
       | Def d -> Def { d with value = Rewrite.local_types d.value }
@@ -303,6 +304,8 @@ let generate ~show ?(window = false) ?(names = []) entries =
   (* The program's record types, numbered as they are met: their fields,
      sorted by key. A map with a key that may be missing stays a Value.t. *)
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
+  (* The types with constructors, at their arguments: each constructor's fields. *)
+  let variants = Hashtbl.create 8 and variant_ctors = Dynarray.create () in
   let rec rep_of t = rep_closed (close t)
   and rep_closed (t : Types.t) =
     match t with
@@ -327,7 +330,39 @@ let generate ~show ?(window = false) ?(names = []) entries =
             Hashtbl.add records fields i;
             RRecord i)
     | Fun (ps, r, _) -> RFn (List.map rep_closed ps, rep_closed r)
+    | Con (key, args) when not (List.exists Rewrite.has_var args) -> (
+        match Infer.Env.find_opt key types with
+        | Some ({ Infer.ctors = _ :: _; shape = None; _ } as d) -> variant key args d
+        | Some { Infer.shape = Some t; holds_itself = false; _ } ->
+            rep_closed (close (Rewrite.given args t))
+        | _ -> RValue)
     | _ -> RValue
+  (* Numbered before its fields are found, so a type may hold itself. *)
+  and variant key args (d : Infer.typedef) =
+    match Hashtbl.find_opt variants (key, args) with
+    | Some i -> RVariant i
+    | None ->
+        let i = Dynarray.length variant_ctors in
+        Dynarray.add_last variant_ctors [];
+        Hashtbl.add variants (key, args) i;
+        let fields ts =
+          List.map (fun t -> rep_closed (close (Rewrite.given args t))) ts
+        in
+        Dynarray.set variant_ctors i (List.map (fun (c, ts) -> (c, fields ts)) d.ctors);
+        RVariant i
+  in
+  let constructor i c = p "V%d_%s" i (mangle c) in
+  let construct i c = function
+    | [] -> constructor i c
+    | xs -> p "(%s (%s))" (constructor i c) (String.concat ", " xs)
+  in
+  (* An Option's: what its Some holds. *)
+  let optional = function
+    | RVariant i -> (
+        match List.sort compare (Dynarray.get variant_ctors i) with
+        | [ ("None", []); ("Some", [ r ]) ] -> Some (i, r)
+        | _ -> None)
+    | _ -> None
   in
   let rep_e e = Option.fold (type_of e) ~none:RValue ~some:rep_of in
   let rec ocaml_type = function
@@ -340,6 +375,7 @@ let generate ~show ?(window = false) ?(names = []) entries =
     | RFixed _ -> "int"
     | RArray (r, _) -> p "(%s array)" (ocaml_type r)
     | RRecord i -> p "r%d" i
+    | RVariant i -> p "v%d" i
     | RFn ([], r) -> p "(unit -> %s)" (ocaml_type r)
     | RFn (ps, r) -> p "(%s)" (String.concat " -> " (List.map ocaml_type (ps @ [ r ])))
   in
@@ -376,6 +412,7 @@ let generate ~show ?(window = false) ?(names = []) entries =
         let x = name "x" in
         p "(Value.%s (Array.map (fun %s -> %s) %s))" (kind b) x (box r x) code
     | RRecord i -> p "(box_r%d %s)" i code
+    | RVariant i -> p "(box_v%d %s)" i code
     | RFn (ps, r) ->
         let f = name "f" and xs = List.map (fun _ -> name "x") ps in
         p
@@ -397,6 +434,7 @@ let generate ~show ?(window = false) ?(names = []) entries =
         let x = name "x" in
         p "(Array.map (fun %s -> %s) (Rt.items %s))" x (unbox r x) code
     | RRecord i -> p "(unbox_r%d %s)" i code
+    | RVariant i -> p "(unbox_v%d %s)" i code
     | RFn (ps, r) ->
         let f = name "f" and xs = List.map (fun _ -> name "x") ps in
         p "(let %s = %s in fun %s -> %s)" f code (params xs)
@@ -834,6 +872,13 @@ let generate ~show ?(window = false) ?(names = []) entries =
         | Told_type s, _ -> (p "(Json.told %s %s)" (shape s) (fst (global n)), RValue)
         | Use _, Some (code, RValue) -> (at e code, RValue)
         | _, Some local -> local
+        | _ when Analyze.is_upper n && not (Hashtbl.mem natives n) -> (
+            match rep_e e with
+            | RVariant i -> (construct i n [], RVariant i)
+            | RFn (ps, RVariant i) as r ->
+                let xs = List.map (fun _ -> name "x") ps in
+                (p "(fun %s -> %s)" (params xs) (construct i n xs), r)
+            | _ -> global n)
         | _ when Hashtbl.mem natives n -> (
             match native_value n e with
             | Some v -> v
@@ -878,6 +923,17 @@ let generate ~show ?(window = false) ?(names = []) entries =
         let c, h = gen env target in
         match (keys_only h path, indexed env h path) with
         | Some (code, r), _ -> (code c, r)
+        | None, Some (arr, i, r)
+          when match optional (rep_e e) with Some (_, r') -> r = r' | None -> false ->
+            let v, _ = Option.get (optional (rep_e e))
+            and a = name "a"
+            and j = name "j" in
+            ( p
+                "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> %s | %s \
+                 -> %s)"
+                a (arr c) i a (construct v "None" []) j
+                (construct v "Some" [ p "%s.(%s)" a j ]),
+              RVariant v )
         | None, Some (arr, i, r) ->
             let a = name "a" and j = name "j" in
             ( p
@@ -1038,11 +1094,21 @@ let generate ~show ?(window = false) ?(names = []) entries =
               unmatched,
             r )
     | Call { func = { kind = Var n; _ }; args }
-      when Analyze.is_upper n && not (List.mem_assoc n env) ->
-        ordered
-          ~wants:(List.map (fun _ -> RValue) args)
-          args
-          (fun xs -> (p "(Value.Ctor (%S, [ %s ]))" n (boxed xs), RValue))
+      when Analyze.is_upper n && not (List.mem_assoc n env) -> (
+        let fields =
+          match rep_e e with
+          | RVariant i -> List.assoc_opt n (Dynarray.get variant_ctors i)
+          | _ -> None
+        in
+        match (rep_e e, fields) with
+        | RVariant i, Some fields when List.length fields = List.length args ->
+            ordered ~wants:fields args (fun xs ->
+                (construct i n (List.map fst xs), RVariant i))
+        | _ ->
+            ordered
+              ~wants:(List.map (fun _ -> RValue) args)
+              args
+              (fun xs -> (p "(Value.Ctor (%S, [ %s ]))" n (boxed xs), RValue)))
     | Call { func = { kind = Var n; typed; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
@@ -1097,6 +1163,8 @@ let generate ~show ?(window = false) ?(names = []) entries =
     match (r, e.kind) with
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
         Hashtbl.find values n
+    | RValue, Var n when Analyze.is_upper n && not (List.mem_assoc n env) ->
+        fst (global n)
     | RValue, Var n
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
@@ -1234,6 +1302,13 @@ let generate ~show ?(window = false) ?(names = []) entries =
           else (
             guards := "false" :: !guards;
             Some "_")
+      | PCtor (c, ps), RVariant i -> (
+          match List.assoc_opt c (Dynarray.get variant_ctors i) with
+          | Some fields when List.length fields = List.length ps ->
+              let each = List.map2 go fields ps in
+              if List.mem None each then None
+              else Some (construct i c (List.map Option.get each))
+          | _ -> None)
       | PStr s, RStr -> Some (p "%S" s)
       | PBool b, RBool -> Some (p "%b" b)
       | PVector ps, RArray (r, _) ->
@@ -1420,7 +1495,7 @@ let generate ~show ?(window = false) ?(names = []) entries =
             | RUnit -> "()"
             | RFixed _ -> "0"
             | RArray _ -> "[||]"
-            | RRecord _ | RFn _ -> "(Obj.magic 0)"
+            | RRecord _ | RVariant _ | RFn _ -> "(Obj.magic 0)"
           in
           p "let g_%s : %s ref = ref %s in\n" (mangle n) (ocaml_type r) start :: acc
         else acc)
@@ -1428,8 +1503,38 @@ let generate ~show ?(window = false) ?(names = []) entries =
   in
   (* The record types, and how each becomes a Value.t and back. *)
   let declarations =
-    let count = Dynarray.length record_fields in
-    if count = 0 then ""
+    let count = Dynarray.length record_fields
+    and variants = Dynarray.length variant_ctors in
+    let variant i =
+      let ctors = Dynarray.get variant_ctors i in
+      let decl (c, fields) =
+        if fields = [] then constructor i c
+        else
+          p "%s of %s" (constructor i c)
+            (String.concat " * " (List.map ocaml_type fields))
+      in
+      let xs fields = List.mapi (fun k _ -> p "x%d" k) fields in
+      let boxed (c, fields) =
+        p "%s -> Value.Ctor (%S, [ %s ])"
+          (construct i c (xs fields))
+          c
+          (String.concat "; " (List.map2 box fields (xs fields)))
+      and unboxed (c, fields) =
+        p "Value.Ctor (%S, [ %s ]) -> %s" c
+          (String.concat "; " (xs fields))
+          (construct i c (List.map2 unbox fields (xs fields)))
+      in
+      ( p "v%d = %s" i (String.concat " | " (List.map decl ctors)),
+        p
+          "box_v%d = function %s\n\
+           and unbox_v%d = function %s | _ -> Rt.internal \"expected a constructor\""
+          i
+          (String.concat " | " (List.map boxed ctors))
+          i
+          (String.concat " | " (List.map unboxed ctors)) )
+    in
+    let variants = List.init variants variant in
+    if count = 0 && variants = [] then ""
     else
       let decl i =
         let fs = Dynarray.get record_fields i in
@@ -1456,9 +1561,9 @@ let generate ~show ?(window = false) ?(names = []) entries =
                 fs))
       in
       "type "
-      ^ String.concat "\nand " (List.init count decl)
+      ^ String.concat "\nand " (List.init count decl @ List.map fst variants)
       ^ "\n\nlet rec "
-      ^ String.concat "\nand " (List.init count convert)
+      ^ String.concat "\nand " (List.init count convert @ List.map snd variants)
       ^ "\n\n"
   in
   let order_lines =
@@ -1504,7 +1609,7 @@ let program ~show path source =
       let window = List.mem "vastra.window" s.state.loaded in
       let entries = List.rev (Option.value s.trace ~default:[]) in
       let library = if window then "vastra.window" else "vastra" in
-      match generate ~show ~window ~names entries with
+      match generate ~show ~window ~names ~types:s.state.env.types entries with
       | code -> Ok (code, library)
       | exception Unsupported (what, span) ->
           Error
