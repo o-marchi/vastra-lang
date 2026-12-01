@@ -200,6 +200,8 @@ let decode (shape : Shape.t) j =
     | Ctor ("vastra.json/JArray", _) -> "an array"
     | _ -> "an object"
   in
+  (* The named maps around, which hold themselves. *)
+  let named = ref [] in
   (* [path]: where [j] is, innermost first, as [1] and .gender. *)
   let rec go path (shape : Shape.t) j =
     let fail what =
@@ -214,6 +216,12 @@ let decode (shape : Shape.t) j =
     let expected what = fail (Printf.sprintf "expected %s, found %s" what (found j)) in
     match (shape, j) with
     | Json, _ -> j
+    | Named (n, s), _ ->
+        named := (n, s) :: !named;
+        let v = go path s j in
+        named := List.tl !named;
+        v
+    | Again n, _ -> go path (List.assoc n !named) j
     | String, Ctor ("vastra.json/JString", [ s ]) -> s
     | Bool, Ctor ("vastra.json/JBool", [ b ]) -> b
     | Float, Ctor ("vastra.json/JNumber", [ f ]) -> f

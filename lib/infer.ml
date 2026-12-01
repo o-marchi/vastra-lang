@@ -16,6 +16,7 @@ type typedef = {
   equatable : bool;
   shape : Types.t option;
   words : (string * string) list; (* each constructor's outside word *)
+  holds_itself : bool; (* a named map that holds itself is kept as its name (D85) *)
 }
 
 (* The module being defined, and the names it brought in with :require. *)
@@ -82,7 +83,15 @@ let shown env name =
         | Some (a, _) -> a ^ "/" ^ x
         | None -> name)
 
-let primitive n = { params = n; ctors = []; equatable = true; shape = None; words = [] }
+let primitive n =
+  {
+    params = n;
+    ctors = [];
+    equatable = true;
+    shape = None;
+    words = [];
+    holds_itself = false;
+  }
 
 let empty_env =
   {
@@ -221,6 +230,7 @@ type checker = {
      and the place being checked. *)
   fixed : (int, Reader.span) Hashtbl.t;
   mutable checking : Reader.span;
+  mutable met : (Types.t * Types.t) list; (* named maps that hold themselves, compared *)
 }
 
 let checker env =
@@ -256,6 +266,7 @@ let checker env =
     telling = [];
     fixed = Hashtbl.create 8;
     checking = Diagnostic.nowhere;
+    met = [];
   }
 
 let later c note = c.later <- note :: c.later
@@ -633,6 +644,14 @@ and unify c a b =
       inside (fun () -> unify c x y)
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
+  (* A named map that holds itself is its map, opened one step where it meets
+     another type (D85). Two such met again are taken as equal, so comparing
+     them ends. *)
+  | Con _, Con _ when List.mem (a, b) c.met -> ()
+  | Con (n, xs), _ when itself c n ->
+      (match b with Con (m, _) when itself c m -> c.met <- (a, b) :: c.met | _ -> ());
+      opening a b (fun () -> unify c (opened c n xs) b)
+  | _, Con (m, ys) when itself c m -> opening a b (fun () -> unify c a (opened c m ys))
   | Fun (pa, ra, ea), Fun (pb, rb, eb) ->
       if List.length pa <> List.length pb then
         raise (Unify (Arity { expected = List.length pa; found = List.length pb }));
@@ -658,6 +677,17 @@ and unify c a b =
 
 (* A path of keys stops at a vector, a constructor or a function. *)
 and inside f = try f () with Unify (Key _ as e) -> raise (Unify (Inside e))
+
+and itself c n =
+  match Env.find_opt n c.env.types with Some d -> d.holds_itself | None -> false
+
+and opened c n args =
+  match Env.find_opt n c.env.types with
+  | Some { shape = Some t; _ } -> substitute (Array.of_list args) (current c.env t)
+  | _ -> Con (n, args)
+
+(* Two types that differ as wholes are named as written. *)
+and opening a b f = try f () with Unify (Mismatch _) -> raise (Unify (Mismatch (a, b)))
 
 (* A type shown [s] as a sentence says it: a map {:a Int}, an (Option Int),
    a U8 (said "you"). *)
@@ -991,10 +1021,108 @@ let explain c error expected found span site =
     | _ -> "one-type")
     d
 
+(* A function that walks maps holding more of themselves, as
+   (map size (:replies c)), with no name written for them: the error points
+   at the parameter and gives the name to write (D85). [v] is in [ty]. *)
+let walking c v ty site =
+  let rec mentions t =
+    match resolve c t with
+    | Var u -> u = v
+    | Con (_, ts) -> List.exists mentions ts
+    | Fun (ps, r, _) -> List.exists mentions (r :: ps)
+    | Record r -> mentions r
+    | Row_extend (_, t, r) -> mentions t || mentions r
+    | _ -> false
+  in
+  let map = resolve c ty in
+  let rec key row =
+    match resolve c row with
+    | Row_extend (k, t, rest) -> if mentions t then Some (k, t) else key rest
+    | _ -> None
+  in
+  let param =
+    List.find_opt
+      (fun (_, t) -> match resolve c t with Var u -> u = v | t -> t = map)
+      c.bound
+  in
+  match (map, param) with
+  | Record row, Some ((p : Ast.binding), _) when key row <> None ->
+      let k, held = Option.get (key row) in
+      let walker =
+        match (site, c.place) with
+        | Recursion g, _ | _, In_fn { name = Some g; _ } -> Some (shown c.env g)
+        | _ -> None
+      in
+      (* Whether the named map [s] is what the function walks. *)
+      let fits s =
+        let table = Dynarray.copy c.table and holds = Hashtbl.copy c.holds in
+        let met = c.met in
+        let fits =
+          try
+            Dynarray.set c.table v (Link (Con (s, [])));
+            unify c (Con (s, [])) map;
+            true
+          with Unify _ -> false
+        in
+        Dynarray.truncate c.table (Dynarray.length table);
+        Dynarray.iteri (Dynarray.set c.table) table;
+        Hashtbl.reset c.holds;
+        Hashtbl.iter (Hashtbl.replace c.holds) holds;
+        c.met <- met;
+        fits
+      in
+      let named =
+        Env.fold
+          (fun key (d : typedef) found ->
+            let current = type_key c.env (List.hd (String.split_on_char ' ' key)) in
+            if d.holds_itself && d.params = 0 && current = key then key :: found
+            else found)
+          c.env.types []
+        |> List.filter fits |> List.map (shown c.env) |> List.sort compare
+      in
+      let on name = Printf.sprintf "[%s::%s]" p.name name in
+      let fix =
+        match named with
+        | [ s ] -> "write the shape on the parameter: " ^ on s
+        | _ :: _ ->
+            "write one of them on the parameter: "
+            ^ String.concat " or " (List.map on named)
+        | [] ->
+            let name =
+              if String.length p.name < 2 then "Node"
+              else String.concat "" (List.map String.capitalize_ascii
+                                       (String.split_on_char '-' p.name))
+            in
+            let held =
+              zonk c held
+              |> map_type (function Var u when u = v -> Con (name, []) | t -> t)
+            in
+            Printf.sprintf
+              "name the shape, with all its keys, and write it on the parameter:\n\
+              \    (type %s {:%s %s ...})\n\
+              \    (fn %s %s ...)"
+              name k (show_with (namer_of c) held) (Option.value walker ~default:"f")
+              (on name)
+      in
+      let goes =
+        match walker with
+        | Some w -> Printf.sprintf "each of its `:%s` goes back into `%s`" k w
+        | None -> Printf.sprintf "each of its `:%s` is a map like it" k
+      in
+      let who = Option.fold walker ~none:"this function" ~some:(Printf.sprintf "`%s`") in
+      Some
+        (Diagnostic.make ~why:"infinite-type" Type p.name_span
+           (who ^ " walks maps that hold more of themselves")
+        |> Diagnostic.caption goes |> Diagnostic.note fix)
+  | _ -> None
+
 let unify_at c expected found span site =
   c.checking <- span;
   try unify c expected found
-  with Unify e -> Diagnostic.fail (explain c e expected found span site)
+  with Unify e ->
+    let walked = match e with Occurs (v, ty) -> walking c v ty site | _ -> None in
+    Diagnostic.fail
+      (match walked with Some d -> d | None -> explain c e expected found span site)
 
 (* A name that begins a group of names (task for task/map) lists the group. *)
 let unknown env phase what name span candidates =
@@ -1319,7 +1447,7 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
              (Printf.sprintf "`%s` expects %s, but was given %d" (shown env name)
                 (Diagnostic.plural def.params "type argument")
                 (List.length args)))
-    | Some { shape = Some t; _ } ->
+    | Some { shape = Some t; holds_itself = false; _ } ->
         let args = Util.map_in_order (fun a -> parse_type a) args in
         substitute (Array.of_list args) (current env t)
     | Some _ -> (
@@ -1419,8 +1547,15 @@ let describe c (w : Reader.node) ty : Shape.t =
       "a lowercase name, or | r in a map, could be anything: there is nothing to check \
        the data against"
   in
+  let around = ref [] in
   let rec go ty : Shape.t =
     match resolve c ty with
+    | Con (k, _) when itself c k && List.mem k !around -> Again k
+    | Con (k, args) when itself c k ->
+        around := k :: !around;
+        let s = go (opened c k args) in
+        around := List.tl !around;
+        Named (k, s)
     | Con ("Int", []) -> Int
     | Con ("Float", []) -> Float
     | Con ("String", []) -> String
@@ -1900,6 +2035,10 @@ and change_at c ty path ~adds ~(last : Ast.expr) change =
   | [] -> change ty
   | Ast.Key (key, span) :: rest -> (
       no_key_into_collection c ty key span;
+      (* A named map that holds itself changes as its map. *)
+      let ty =
+        match resolve c ty with Con (n, args) when itself c n -> opened c n args | t -> t
+      in
       match resolve c ty with
       | Record row when adds && rest = [] && closed row key && not (has_key row key) ->
           Record (replace_field c row key (change (fresh c)))
@@ -2231,17 +2370,22 @@ let native_scheme env (node : Reader.node) =
   inside None ty;
   { vars = a; ty; holds = []; reads; told }
 
-(* Types defined together, each kept under its key: each may name the others
-   and itself (D84). A type is equatable unless a field holds a function;
-   parameters count as equatable. *)
 type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
+
+(* Types defined together, each kept under its key: each may name the others
+   and itself (D84), and a named map that does is kept as its name (D85). A
+   type is equatable unless a field holds a function; parameters count as
+   equatable. *)
 
 let new_types env (group : (string * definition) list) =
   let keys = List.map fst group in
   let stubs =
     List.fold_left
-      (fun types (key, (_, params, _, _)) ->
-        Env.add key (primitive (List.length params)) types)
+      (fun types (key, (_, params, _, shape)) ->
+        let stub =
+          { (primitive (List.length params)) with holds_itself = shape <> None }
+        in
+        Env.add key stub types)
       env.types group
   in
   let env' = { env with types = stubs } in
@@ -2269,8 +2413,14 @@ let new_types env (group : (string * definition) list) =
           (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
         ctors
     in
-    (* Without its own name: a map can't hold itself. *)
-    let shape = Option.map (parse_type ~given:true env var) shape in
+    let shape = Option.map (parse_type ~given:true env' var) shape in
+    let rec names = function
+      | Con (n, args) -> List.mem n keys || List.exists names args
+      | Fun (ps, r, _) -> List.exists names (r :: ps)
+      | Record r -> names r
+      | Row_extend (_, f, rest) -> names f || names rest
+      | _ -> false
+    in
     let rec equatable = function
       | Gen _ -> true
       | Con (n, args) ->
@@ -2293,7 +2443,11 @@ let new_types env (group : (string * definition) list) =
             (fun (c : Ast.ctor) -> Option.map (fun w -> (c.ctor_name, w)) c.word)
             ctors;
         equatable =
-          parsed <> [] && List.for_all (fun (_, fs) -> List.for_all equatable fs) parsed;
+          (match shape with
+          | Some t -> equatable t
+          | None ->
+              parsed <> [] && List.for_all (fun (_, fs) -> List.for_all equatable fs) parsed);
+        holds_itself = Option.fold shape ~none:false ~some:names;
       }
     in
     {
@@ -2600,6 +2754,15 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   (match top with
   | Def { name; value; _ } -> written c name.name name.written ty value.span
   | _ -> ());
+  (* A name written as a named map that holds itself keeps that name. *)
+  let ty =
+    match top with
+    | Def { name = { written = Some w; _ }; _ } -> (
+        match resolve c (written_type c w) with
+        | Con (n, _) as t when itself c n -> t
+        | _ -> ty)
+    | _ -> ty
+  in
   (* A native no written type told gives what it does otherwise. *)
   List.iter
     (fun (d, otherwise, (e : Ast.expr)) ->

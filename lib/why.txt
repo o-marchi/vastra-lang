@@ -345,6 +345,14 @@ function called with the wrong one of its arguments.
   (fn [x] (x x))                    ; refused
   (fn [f x] (f x))
 
+A map that holds more of itself, a comment with its replies, has a name,
+and a function that walks one has it written on its parameter: the checker
+never makes such a type on its own, so a mistake stays where it is made.
+
+  (type Comment {:text String :replies [Comment]})
+  (fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))   ; refused
+  (fn size [c::Comment] (+ 1 (reduce + 0 (map size (:replies c)))))
+
 ## keys
 A function's type says which keys it reads, and a map it is given must have
 them; other keys pass through. A map type written out means exactly

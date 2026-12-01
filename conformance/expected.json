@@ -503,6 +503,18 @@
     "stderr": "syntax error: a named fn defines a function, on a line of its own\n --> a-named-fn-in-an-expression.vas:1:10\n  |\n1 | (map (fn square [x] (* x x)) [1 2])\n  |          ^^^^^^\n  = for a function value, leave out the name: (fn [x] ...)\n",
     "stdout": ""
   },
+  "a-named-map-held-through-an-option": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Link\ntotal : (-> Link Int)\nchain : Link\n3 : Int\n4 : Int\n1 : Int\n"
+  },
+  "a-named-map-meets-another-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `first-text` takes a Comment, and this is a [number]\n --> a-named-map-meets-another-type.vas:3:13\n  |\n3 | (first-text [1 2])\n  |             ^^^^^\n  = in argument 1 of `first-text`\n",
+    "stdout": ""
+  },
   "a-par-let-binding-cannot-use-a-buffer-from-outside": {
     "exit": 1,
     "mode": "file",
@@ -735,6 +747,30 @@
     "exit": 1,
     "mode": "file",
     "stderr": "type error: a view only reads: it cannot change the file's names\n --> a-view-stops-nothing.vas:3:18\n  |\n3 | (view \"#app\" (do (stop! running) (html [:p \"x\"])))\n  |                  ^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
+    "stdout": ""
+  },
+  "a-walk-that-no-name-fits": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `size` walks maps that hold more of themselves\n --> a-walk-that-no-name-fits.vas:1:11\n  |\n1 | (fn size [post] (+ 1 (reduce + 0 (map size (:replies post)))))\n  |           ^^^^ each of its `:replies` goes back into `size`\n  = name the shape, with all its keys, and write it on the parameter:\n    (type Post {:replies [Post] ...})\n    (fn size [post::Post] ...)\n",
+    "stdout": ""
+  },
+  "a-walk-that-two-names-fit": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `size` walks maps that hold more of themselves\n --> a-walk-that-two-names-fit.vas:3:11\n  |\n3 | (fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))\n  |           ^ each of its `:replies` goes back into `size`\n  = write one of them on the parameter: [c::Comment] or [c::Reply]\n",
+    "stdout": ""
+  },
+  "a-walk-through-a-named-map": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module thread\ntype Comment\nsize : (-> Comment number)\nhello : Comment\n2 : Int\n[\"a\"] : [String]\ntrue : Bool\nread : (-> String String)\n\"3 comments, first: hi\" : String\n\"in replies[0].replies[0].text: expected a string, found a number\" : String\n"
+  },
+  "a-walk-without-its-name-gets-the-name": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `size` walks maps that hold more of themselves\n --> a-walk-without-its-name-gets-the-name.vas:2:11\n  |\n2 | (fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))\n  |           ^ each of its `:replies` goes back into `size`\n  = write the shape on the parameter: [c::Comment]\n",
     "stdout": ""
   },
   "a-window-runs-frames-until-it-closes": {
@@ -2099,17 +2135,23 @@
     "stderr": "",
     "stdout": "name-of : (-> {:name a | r} a)\n\"Rex\" : String\n42 : Int\n"
   },
-  "named-map-type-cannot-hold-itself": {
-    "exit": 1,
+  "named-map-type-holds-itself": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "name error: unknown type `Tree`\n --> named-map-type-cannot-hold-itself.vas:1:31\n  |\n1 | (type Tree {:value Int :kids [Tree]})\n  |                               ^^^^\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "type Tree\nleaf : Tree\n"
   },
   "named-map-type-means-exactly-its-keys": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: missing key :age\n --> named-map-type-means-exactly-its-keys.vas:2:17\n  |\n2 | (let bo::Person {:name \"Bo\"})\n  |                 ^^^^^^^^^^^^\n  = as written: `bo::Person`\n  = expected: {:name String, :age Int}\n  = found:    {:name String}\n",
     "stdout": ""
+  },
+  "named-maps-that-hold-each-other": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Post\ntype Reply\ndepth : (-> Post number)\n2 : Int\n"
   },
   "names-as-typed-and-in-output": {
     "exit": 0,

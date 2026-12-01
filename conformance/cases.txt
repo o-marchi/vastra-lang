@@ -2639,8 +2639,10 @@ unless
 (type Person {:name String :age Int})
 (let bo::Person {:name "Bo"})
 
-;;; file: named-map-type-cannot-hold-itself
+;;; file: named-map-type-holds-itself
+; A named map may hold itself, and a name written as it keeps that name.
 (type Tree {:value Int :kids [Tree]})
+(let leaf::Tree {:value 1 :kids []})
 
 ;;; file: written-type-disagrees-with-the-value
 (let count::Int "three")
@@ -4020,3 +4022,53 @@ steps.vas
 (ns p.b (:require [p.c :as c]))
 ;;;; file: p/c.vas
 (ns p.c (:require [p.a :as a]))
+
+;; ---------------------------------------------------------------------------
+;; A named map may hold itself; a function that walks one has its name written.
+
+;;; file: a-walk-through-a-named-map
+(ns thread (:require [vastra.json :as json]))
+(type Comment {:text String :replies [Comment]})
+(fn size [c::Comment] (+ 1 (reduce + 0 (map size (:replies c)))))
+(let hello::Comment {:text "hi" :replies [{:text "a" :replies []}]})
+(size hello)
+(map :text (:replies hello))
+(= hello (set hello :text "hi"))
+(fn read [text]
+  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
+         (Ok top::Comment) (json/decode data)]
+    (str (size top) " comments, first: " (:text top))
+    [(Err why) why]))
+(read "{\"text\": \"hi\", \"replies\": [{\"text\": \"a\", \"replies\": [{\"text\": \"b\", \"replies\": []}]}]}")
+(read "{\"text\": \"hi\", \"replies\": [{\"text\": \"a\", \"replies\": [{\"text\": 3}]}]}")
+
+;;; file: a-named-map-held-through-an-option
+(type Link {:value Int :next (Option Link)})
+(fn total [l::Link] (+ (:value l) (match (:next l) [(Some m) (total m)] [None 0])))
+(let chain::Link {:value 1 :next (Some {:value 2 :next None})})
+(total chain)
+(total (update chain :value inc))
+(total (set chain :next None))
+
+;;; file: named-maps-that-hold-each-other
+(type Post {:title String :replies [Reply]})
+(type Reply {:by String :post Post})
+(fn depth [p::Post] (+ 1 (reduce max 0 (map (fn [r] (depth (:post r))) (:replies p)))))
+(depth {:title "a" :replies [{:by "x" :post {:title "b" :replies []}}]})
+
+;;; file: a-walk-without-its-name-gets-the-name
+(type Comment {:text String :replies [Comment]})
+(fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))
+
+;;; file: a-walk-that-two-names-fit
+(type Comment {:text String :replies [Comment]})
+(type Reply {:by String :replies [Reply]})
+(fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))
+
+;;; file: a-walk-that-no-name-fits
+(fn size [post] (+ 1 (reduce + 0 (map size (:replies post)))))
+
+;;; file: a-named-map-meets-another-type
+(type Comment {:text String :replies [Comment]})
+(fn first-text [c::Comment] (:text c))
+(first-text [1 2])
