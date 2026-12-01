@@ -499,6 +499,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
   (* The types with constructors, at their arguments: each constructor's fields. *)
   let variants = Hashtbl.create 8 and variant_ctors = Dynarray.create () in
+  let record_types = Hashtbl.create 16 in
   let rec rep_of t = rep_closed (close t)
   and rep_closed (t : Types.t) =
     match t with
@@ -521,6 +522,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
             let i = Dynarray.length record_fields in
             Dynarray.add_last record_fields fields;
             Hashtbl.add records fields i;
+            Hashtbl.add record_types i t;
             RRecord i)
     | Fun (ps, r, _) -> RFn (List.map rep_closed ps, rep_closed r)
     | Con (key, args) when not (List.exists Rewrite.has_var args) -> (
@@ -556,6 +558,30 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | [ ("None", []); ("Some", [ r ]) ] -> Some (i, r)
         | _ -> None)
     | _ -> None
+  in
+  (* The type a rep stands for, where it stands for one: a generic function
+     passed where a typed one is wanted is copied at it. *)
+  let rec type_of_rep = function
+    | RInt | RSmall -> Some Types.int
+    | RFloat -> Some Types.float
+    | RBool -> Some Types.bool
+    | RStr -> Some Types.str
+    | RUnit -> Some Types.unit
+    | RFixed f -> Some (Types.con (Num.name (Fixed f)))
+    | RArray (r, unique) ->
+        let mode = if unique then Types.unique else Types.shared in
+        Option.map (Types.vector ~mode) (type_of_rep r)
+    | RRecord i -> Hashtbl.find_opt record_types i
+    | RVariant i ->
+        Hashtbl.fold
+          (fun (k, args) j t -> if i = j then Some (Types.Con (k, args)) else t)
+          variants None
+    | RFn (ps, r) -> (
+        match (List.filter_map type_of_rep ps, type_of_rep r) with
+        | ts, Some t when List.length ts = List.length ps ->
+            Some (Types.Fun (ts, t, Types.plain))
+        | _ -> None)
+    | RValue -> None
   in
   let small t node = t = Types.int && Ranges.safe (range node) in
   let rep_e e =
@@ -1530,6 +1556,17 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem generics n -> (
         match copy_of e n None with
         | Some (_, g, _) -> g
+        | None ->
+            let c, h = gen env e in
+            coerce h r c)
+    | RFn _, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem generics n -> (
+        let typed t = copy_of { e with typed = Type t } n None in
+        match
+          match copy_of e n None with
+          | None -> Option.bind (type_of_rep r) typed
+          | copy -> copy
+        with
+        | Some (f, _, h) -> coerce h r f
         | None ->
             let c, h = gen env e in
             coerce h r c)
