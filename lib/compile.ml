@@ -263,7 +263,60 @@ let rec plainer (e : expr) =
         fields body
   | _ -> e
 
+(* Each form's type variables are numbered from zero by its own check: shifted
+   apart, a number names one variable across the program, as the analyses of
+   which variables are generic need. *)
+let unique_vars entries =
+  let offset = ref 0 in
+  let rec walk f (e : expr) =
+    f e;
+    List.iter (walk f) (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      let exprs =
+        match top with
+        | Def { value; _ } -> [ value ]
+        | Expr e -> [ e ]
+        | On { handler; _ } -> [ handler ]
+        | View { place; draw; _ } -> [ place; draw ]
+        | _ -> []
+      in
+      let k = !offset and high = ref (-1) in
+      let rec shift (t : Types.t) : Types.t =
+        match t with
+        | Var v ->
+            high := max !high v;
+            Var (v + k)
+        | Con (c, ts) -> Con (c, List.map shift ts)
+        | Fun (ps, r, a) -> Fun (List.map shift ps, shift r, shift a)
+        | Record r -> Record (shift r)
+        | Row_extend (l, t, r) -> Row_extend (l, shift t, shift r)
+        | t -> t
+      in
+      let num = function
+        | Hidden v ->
+            high := max !high v;
+            Hidden (v + k)
+        | n -> n
+      in
+      let renumber (e : expr) =
+        e.typed <-
+          (match e.typed with
+          | Type t -> Type (shift t)
+          | Literal n -> Literal (num n)
+          | Use ns -> Use (List.map num ns)
+          | Generic vs ->
+              List.iter (fun v -> high := max !high v) vs;
+              Generic (List.map (( + ) k) vs)
+          | t -> t)
+      in
+      List.iter (walk renumber) exprs;
+      offset := k + !high + 1)
+    entries
+
 let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) entries =
+  unique_vars entries;
   let entries =
     let go = function
       | Def d -> Def { d with value = Rewrite.local_types d.value }
@@ -294,15 +347,6 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
-  (* What each number may be; a copy's nodes take their original's. *)
-  let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
-  let range_of =
-    Ranges.analyse ~assumed
-      ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
-      ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
-      entries
-  in
-  let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
   let is_cell n = Hashtbl.find_opt how n = Some Cell in
@@ -404,6 +448,52 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | Row_extend (k, t, r) -> Row_extend (k, close t, close r)
     | t -> t
   in
+  (* A local function a let names and uses at one set of types is one
+     function at those types: copied to them, it is typed. *)
+  let rec local_copies (e : expr) =
+    let e = Rewrite.map_children local_copies e in
+    match e.kind with
+    | Let
+        ({ bindings = [ (b, ({ kind = Fn _; typed = Type ft; _ } as fn)) ]; body; _ } as
+         l)
+      when Rewrite.has_var (close ft) -> (
+        let rec uses (x : expr) =
+          (match (x.kind, x.typed) with
+            | Var n, Type t when n = b.name -> [ close t ]
+            | _ -> [])
+          @ List.concat_map uses (Ast.children x)
+        in
+        match List.sort_uniq compare (uses body) with
+        | [ t ] when not (Rewrite.has_var t) ->
+            let copy =
+              Rewrite.renamed (Rewrite.retyped (Rewrite.bind_types [] ft t)) [] fn
+            in
+            let typed = match copy.typed with Type t -> close t | _ -> ft in
+            if Rewrite.has_var typed then e
+            else { e with kind = Let { l with bindings = [ (b, copy) ] } }
+        | _ -> e)
+    | _ -> e
+  in
+  let entries =
+    let go = function
+      | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->
+          Def
+            { d with value = { v with kind = Fn { l with body = local_copies l.body } } }
+      | Def d -> Def { d with value = local_copies d.value }
+      | Expr e -> Expr (local_copies e)
+      | t -> t
+    in
+    List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
+  in
+  (* What each number may be; a copy's nodes take their original's. *)
+  let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
+  let range_of =
+    Ranges.analyse ~assumed
+      ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
+      ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
+      entries
+  in
+  let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
   (* The program's record types, numbered as they are met: their fields,
      sorted by key. A map with a key that may be missing stays a Value.t. *)
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
@@ -702,9 +792,16 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
               List.fold_left2 bind subst ps (List.map type_of args)
           | _ -> subst
         in
-        (* A row nothing fixes is the keys written; any other variable must be fixed. *)
+        (* A row only the result has, and nothing fixes, is the keys the
+           function writes; any other variable must be fixed, since a
+           parameter's open row may hold keys the copy can't see. *)
         let types = List.filter_map Fun.id (r :: ps) in
-        let rows = List.concat_map tails types in
+        let in_params = List.concat_map vars_of (List.filter_map Fun.id ps) in
+        let rows =
+          List.filter
+            (fun v -> not (List.mem v in_params))
+            (Option.fold r ~none:[] ~some:tails)
+        in
         let subst =
           subst
           @ List.filter_map
@@ -712,6 +809,13 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                 if List.mem_assoc v subst then None else Some (v, Types.Row_empty))
               (List.sort_uniq compare rows)
         in
+        if Sys.getenv_opt "VASTRA_TRACE_COPIES" <> None then
+          Printf.eprintf "copy of %s: %s\n" n
+            (String.concat ", "
+               (List.map
+                  (fun (v, t) ->
+                    p "%d=%s" v (if Rewrite.has_var t then "open" else "fixed"))
+                  subst));
         let fixed v =
           match List.assoc_opt v subst with
           | Some t -> not (Rewrite.has_var t)
@@ -775,7 +879,13 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | ("<" | ">" | "<=" | ">=" | "="), [ RSmall; RSmall ] ->
         both (fun a b -> (p "((%s : int) %s %s)" a n b, RBool))
     | ("max" | "min"), [ RSmall; RSmall ] ->
-        both (fun a b -> (p "(%s (%s : int) %s)" n a b, RSmall))
+        both (fun a b ->
+            ( named a (fun a ->
+                  named b (fun b ->
+                      p "(if (%s : int) %s %s then %s else %s)" a
+                        (if n = "max" then ">=" else "<=")
+                        b a b)),
+              RSmall ))
     | "macro/negate", [ RSmall ] when result = RSmall ->
         Some (p "(- %s)" (fst (List.hd xs)), RSmall)
     | "abs", [ RSmall ] when result = RSmall ->
@@ -804,6 +914,21 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | "to-string", [ RSmall ] -> Some (p "(string_of_int %s)" (fst (List.hd xs)), RStr)
     | "count", [ RArray _ ] when result = RSmall ->
         Some (p "(Array.length %s)" (fst (List.hd xs)), RSmall)
+    (* A shift by an amount the ranges keep small, as OCaml's; past 32 every
+       bit is gone either way. *)
+    | ("bit/shift-left" | "bit/shift-right"), [ RFixed f; RSmall ] ->
+        both (fun a b ->
+            let x = name "x" and k = name "k" in
+            let upto k = p "(if %s < 32 then %s else 32)" k k in
+            let left k = wrap f (p "(%s lsl %s)" x (upto k))
+            and right k = wrap f (p "(%s asr %s)" x (upto k)) in
+            let ahead, back =
+              if n = "bit/shift-left" then (left, right) else (right, left)
+            in
+            ( p "(let %s = %s in let %s = %s in if %s >= 0 then %s else %s)" x a k b k
+                (ahead k)
+                (back (p "(- %s)" k)),
+              RFixed f ))
     | "buffer/repeat", [ RSmall; r ] ->
         both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
     (* Anything else on a small Int takes it as a Z.t. *)
@@ -854,7 +979,16 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | "not", [ RBool ] -> Some (p "(not %s)" (fst (List.hd xs)), RBool)
     | "to-float", [ RInt ] -> Some (p "(Z.to_float %s)" (fst (List.hd xs)), RFloat)
     | "to-float", [ RFixed _ ] -> Some (p "(float_of_int %s)" (fst (List.hd xs)), RFloat)
-    | "to-int", [ RFloat ] -> Some (p "(Builtins.truncated %s)" (fst (List.hd xs)), RInt)
+    | "to-int", [ RFloat ] ->
+        let x = name "x" in
+        Some
+          ( p
+              "(let %s = %s in if Float.abs %s < 0x1p62 then Z.of_int (int_of_float %s) \
+               else Builtins.truncated %s)"
+              x
+              (fst (List.hd xs))
+              x x x,
+            RInt )
     | "to-int", [ RInt ] -> Some (fst (List.hd xs), RInt)
     | "to-int", [ RFixed _ ] -> Some (p "(Z.of_int %s)" (fst (List.hd xs)), RInt)
     | ("to-u8" | "to-u16" | "to-u32" | "to-i8" | "to-i16" | "to-i32"), [ r ] -> (
@@ -878,7 +1012,17 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                   (p "(%s)" (Z.to_string low))
                   x (Z.to_float high) (Z.to_string high) x,
                 RFixed f )
-        | RInt -> Some (p "(Rt.fixed_of_z Num.%s %s)" (Num.name (Fixed f)) a, RFixed f)
+        (* A Z.t that fits an int is one, unboxed: Zarith keeps it so. *)
+        | RInt ->
+            let z = name "z" in
+            Some
+              ( p
+                  "(let %s = %s in if Obj.is_int (Obj.repr %s) then %s else \
+                   Rt.fixed_of_z Num.%s %s)"
+                  z a z
+                  (wrap f (p "(Obj.magic %s : int)" z))
+                  (Num.name (Fixed f)) z,
+                RFixed f )
         | RFixed _ -> Some (wrap f a, RFixed f)
         | _ -> None)
     | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] ->
@@ -1120,12 +1264,16 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | None, None -> (p "(Value.get %s [ %s ])" (box h c) (steps path), RValue))
     | Set { target; path; value } -> (
         let c, h = gen env target in
-        (* A set may give the value another type, which stays a Value.t. *)
+        (* A set may give the value another type: a map's one key, or else a
+           Value.t. *)
         match
           if rep_e e = h then changed env h path (fun _ r -> want env r value) ~adds:true
           else None
         with
         | Some change -> (change c, h)
+        | None when rebuilt h (rep_e e) path (fun _ _ r -> want env r value) <> None ->
+            ( Option.get (rebuilt h (rep_e e) path (fun _ _ r -> want env r value)) c,
+              rep_e e )
         | None ->
             ( p "(Value.change ~adds:true %s [ %s ] (fun _ -> %s))" (box h c) (steps path)
                 (want env RValue value),
@@ -1134,13 +1282,18 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         let f = name "f" in
         let fc, fr = gen env func in
         let c, h = gen env target in
-        let update old r =
+        let update' old was r =
           match fr with
-          | RFn ([ a ], b) -> coerce b r (call f [ coerce r a old ])
-          | _ -> unbox r (p "(Rt.apply %s [ %s ])" f (box r old))
+          | RFn ([ a ], b) -> coerce b r (call f [ coerce was a old ])
+          | _ -> unbox r (p "(Rt.apply %s [ %s ])" f (box was old))
         in
+        let update old r = update' old r r in
         match if rep_e e = h then changed env h path update ~adds:false else None with
         | Some change -> (p "(let %s = %s in %s)" f fc (change c), h)
+        | None when rebuilt h (rep_e e) path update' <> None ->
+            ( p "(let %s = %s in %s)" f fc
+                (Option.get (rebuilt h (rep_e e) path update') c),
+              rep_e e )
         | None ->
             ( p
                 "(let %s = %s in Value.change ~adds:false %s [ %s ] (function Some old \
@@ -1223,9 +1376,22 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
             (want env r else_branch),
           r )
     (* A match on a vector's element, by Some and None, checks the index. *)
-    | Match { scrutinee = { kind = Read { target; path }; _ }; clauses }
-      when element_clauses env e target path clauses <> None ->
-        Option.get (element_clauses env e target path clauses)
+    | Match { scrutinee; clauses } when element_clauses env e scrutinee clauses <> None ->
+        Option.get (element_clauses env e scrutinee clauses)
+    (* nth of a vector, where its Option is typed: the index checked. *)
+    | Call { func = { kind = Var "nth"; _ }; args = [ _; _ ] }
+      when (not (List.mem_assoc "nth" env))
+           &&
+           match (element env e, optional (rep_e e)) with
+           | Some (_, _, r), Some (_, r') -> r = r'
+           | _ -> false ->
+        let c, i, _ = Option.get (element env e)
+        and v, _ = Option.get (optional (rep_e e)) in
+        let a = name "a" in
+        let some j = construct v "Some" [ p "(Array.unsafe_get %s %s)" a j ] in
+        ( p "(let %s = %s in %s)" a c
+            (slot env a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
+          RVariant v )
     | Match { scrutinee; clauses } ->
         let c, h = gen env scrutinee and r = rep_e e in
         let typed =
@@ -1360,6 +1526,33 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | _ ->
         let c, h = gen env e in
         coerce h r c
+  (* A set or update of a map's one key that gives the map another type: a new
+     map of that type, its other keys carried over. [leaf] makes the key's new
+     value from its old one and the old and new reps. *)
+  and rebuilt h out path leaf =
+    match (h, out, path) with
+    | RRecord i, RRecord j, [ Key (key, _) ]
+      when (not (Util.may_miss key))
+           && List.map fst (Dynarray.get record_fields i)
+              = List.map fst (Dynarray.get record_fields j) ->
+        Some
+          (fun c ->
+            let x = name "r" in
+            let order =
+              match (all_floats i, all_floats j) with
+              | true, false -> p "(int_of_float %s.r%d')" x i
+              | false, true -> p "(float %s.r%d')" x i
+              | _ -> p "%s.r%d'" x i
+            in
+            let carry (k, r) =
+              let old = p "%s.%s" x (field i k) in
+              p "%s = %s" (field j k)
+                (if k = key then leaf old (field_rep i k) r
+                 else coerce (field_rep i k) r old)
+            in
+            p "(let %s = %s in { r%d' = %s; %s })" x c j order
+              (String.concat "; " (List.map carry (Dynarray.get record_fields j))))
+    | _ -> None
   (* A path of keys only, through typed records: its code, from the target's. *)
   and keys_only h path =
     match (h, path) with
@@ -1378,7 +1571,18 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | Some (code, RArray (r, _)) -> Some (code, i, r)
         | _ -> None)
     | _ -> None
-  and element_clauses env (m : expr) target path clauses =
+  (* The element of a vector an expression reads by index, a path or nth: the
+     vector's code, the index, and the element's rep. *)
+  and element env (o : expr) =
+    match o.kind with
+    | Read { target; path } ->
+        let c, h = gen env target in
+        Option.map (fun (arr, i, r) -> (arr c, i, r)) (indexed h path)
+    | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] }
+      when not (List.mem_assoc "nth" env) -> (
+        match gen env xs with c, RArray (r, _) -> Some (c, i, r) | _ -> None)
+    | _ -> None
+  and element_clauses env (m : expr) scrutinee clauses =
     let clause c =
       List.find_map
         (fun ((pat : pattern), b) ->
@@ -1387,8 +1591,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     in
     match (clause "Some", clause "None", clauses) with
     | Some ([ x ], some), Some ([], none), [ _; _ ] -> (
-        let c, h = gen env target in
-        match (indexed h path, x.pat) with
+        match (element env scrutinee, x.pat) with
         | Some (arr, i, er), ((PVar _ | PWild) as named) ->
             let a = name "a" and r = rep_e m in
             let inside j =
@@ -1399,7 +1602,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
               | _ -> want env r some
             in
             let outside _ = want env r none in
-            Some (p "(let %s = %s in %s)" a (arr c) (slot env a i ~inside ~outside), r)
+            Some (p "(let %s = %s in %s)" a arr (slot env a i ~inside ~outside), r)
         | _ -> None)
     | _ -> None
   (* [index] into [a]: [inside] given it as an int, when it is one of a's; else
