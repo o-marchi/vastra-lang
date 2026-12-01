@@ -2007,7 +2007,7 @@ let program ~show ?(typed = []) ?entry path source =
     (* What JavaScript gives back is decoded by the type on its let, if any;
        what it sends the page, by the messages' types. *)
     | ( "vastra.js/global" | "vastra.js/get" | "vastra.js/call*" | "vastra.js/method*"
-      | "vastra.js/new*" | "vastra.http/get" | "vastra.js/message*"
+      | "vastra.js/new*" | "vastra.http/get" | "vastra.json/decode" | "vastra.js/message*"
       | "vastra.js/receive*" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
         (layout (value_of n ^ "(") (shape :: args xs) ")", call)

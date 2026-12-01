@@ -1601,6 +1601,18 @@
     "stderr": "",
     "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result String json/Json)\n(Err \"expected a JSON value at character 7\") : (Result String json/Json)\nperson : (-> json/Json (Result String {:name String, :age Int, :pet (Option String)}))\n(Ok {:name \"Ana\", :age 30, :pet None}) : (Result String {:name String, :age Int, :pet (Option String)})\n(Err \"in field \\\"age\\\": expected a whole number, found a string\") : (Result String {:name String, :age Int, :pet (Option String)})\n(Err \"missing field \\\"age\\\"\") : (Result String {:name String, :age Int, :pet (Option String)})\n(Ok [1 2 3]) : (Result String [Int])\n(Err \"expected a whole number, found a number\") : (Result String [Int])\n(Err \"expected a JSON value at character 1\") : (Result String String)\n"
   },
+  "json-decode-gives-a-result-told-by-the-name": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\ntype Person\ndata : json/Json\ndecoded : (Result String [{:name String, :age Int}])\n(Ok [{:name \"Ada\", :age 36}]) : (Result String [{:name String, :age Int}])\nbad : (Result String [{:name String, :age Int}])\n(Err \"expected an array, found \\\"x\\\"\") : (Result String [{:name String, :age Int}])\n(Ok (json/JArray [(json/JObject {\"age\" (json/JNumber 36.0), \"name\" (json/JString \"Ada\")})])) : (Result String json/Json)\n"
+  },
+  "json-decode-told-through-or-stop": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: settings: expected an object, found null\n",
+    "stdout": "loud at 7\n"
+  },
   "json-decodes-only-to-a-type-fully-known": {
     "exit": 1,
     "mode": "file",

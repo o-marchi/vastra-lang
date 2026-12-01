@@ -1480,9 +1480,9 @@ let written c name (w : Reader.node option) ty span =
           |> Diagnostic.note
                "data from outside can always be wrong: (let people::[Person] data \
                 [(Err why) ...])");
-      let waiting =
-        if known c t then List.filter (fun (d, _, _) -> not (known c d)) c.telling else []
-      in
+      (* The natives whose answer the written type may fix: those it does are
+         told. A part left as _, as a Result's error, is the native's. *)
+      let waiting = List.filter (fun (d, _, _) -> not (known c d)) c.telling in
       let site = Written (shown c.env name ^ "::" ^ Reader.to_source w) in
       unify_at c t ty span site;
       List.iter

@@ -515,6 +515,10 @@ let all =
         in
         match args with [ v ] -> of_list (child v) | _ -> wrong "child");
     fn "vastra.json/parse" (function [ Str s ] -> Json.parse s | _ -> wrong "parse");
+    fn "vastra.json/decode" (function
+      | [ Opaque (Json.Shape shape); j ] -> Json.decode shape j
+      | [ j ] -> ok j
+      | _ -> wrong "decode");
     (* Forms: code as data, for macros. *)
     fn "form/view" (function
       | [ Form n ] -> (

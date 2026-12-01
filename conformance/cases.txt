@@ -3956,3 +3956,24 @@ copy.vas notes.txt
 (fn start []
   (later (task/succeed unit))
   unit)
+
+;;; file: json-decode-gives-a-result-told-by-the-name
+(ns d (:require [vastra.json :as json]))
+(type Person {:name String :age Int})
+(let data (result/or (json/parse "[{\"name\": \"Ada\", \"age\": 36}]") json/JNull))
+(let decoded::(Result _ [Person]) (json/decode data))
+decoded
+(let bad::(Result _ [Person]) (json/decode (json/JString "x")))
+bad
+(json/decode data)
+
+;;; run: json-decode-told-through-or-stop
+settings.vas
+;;;; file: settings.vas
+(ns settings (:require [vastra.json :as json] [vastra.console :as console]))
+(type Settings {:volume Int :name String})
+(let data (result/or (json/parse "{\"volume\": 7, \"name\": \"loud\"}") json/JNull))
+(let settings::Settings @(result/or-stop (json/decode data) (fn [why] (str "settings: " why))))
+@(console/print (str (:name settings) " at " (:volume settings)))
+(let broken::Settings @(result/or-stop (json/decode json/JNull) (fn [why] (str "settings: " why))))
+@(console/print "never")

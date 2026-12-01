@@ -9,3 +9,8 @@
   (JObject (Dict String Json)))
 
 (native parse (-> String (Result String Json)))
+
+; A Json value as the type written on its let, or why it isn't one: where and
+; what, "in [1].gender: expected a string, found a number". With no type
+; written, the Json value itself.
+(native decode (-> Json (Result String (Told Json))))
