@@ -664,13 +664,8 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) =
              "a line's value is used: name it with let, or drop it on purpose with \
               (let _ ...)")
 
-let rec run_form s st source (node : Reader.node) =
-  let { Reader.start; stop } = node.span in
-  run_node s st (String.sub source start (stop - start)) node
-
-and run_node s st text node = run_analyzed s st text node (analyze s st node)
-
-and run_analyzed s st text node top =
+(* A top-level form, analyzed, run: [text] is its source. *)
+let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
   (match top with
   | Expr _ when not s.trusted ->
