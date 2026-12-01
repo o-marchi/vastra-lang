@@ -740,7 +740,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           p "(Array.map (fun %s -> %s) %s)" x (coerce a c x) code
       | _ -> unbox want (box have code)
   in
-  (* Values defined once as a literal: a use prints the literal. *)
+  (* Values defined once as a literal, or as the name of one: a use prints the
+     literal. *)
   let literals = Hashtbl.create 16 in
   List.iter
     (fun (top, _, _) ->
@@ -749,6 +750,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           { name; value = { kind = Int _ | Hex _ | Float _ | Bool _ | Str _; _ } as v; _ }
         when Hashtbl.find_opt how name.name = Some Plain ->
           Hashtbl.replace literals name.name v
+      | Def { name; value = { kind = Var m; _ }; _ }
+        when Hashtbl.find_opt how name.name = Some Plain && Hashtbl.mem literals m ->
+          Hashtbl.replace literals name.name (Hashtbl.find literals m)
       | _ -> ())
     entries;
   let natives = Hashtbl.create 64 in

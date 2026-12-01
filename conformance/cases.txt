@@ -4229,3 +4229,12 @@ steps.vas
 (fn size [p] (+ (get p :n) (count (get p :items))))
 (size (emptied {:items [1 2] :n 5}))
 (count (get (emptied {:items [1 2] :n 5}) :items))
+
+;;; file: a-name-for-a-constant-divides-like-the-constant
+(let size 1024)
+(let side size)
+(fn row [c] (option/or (quot c side) 0))
+(fn column [c] (option/or (mod c side) 0))
+(row 5000)
+(row -5000)
+(column -5)

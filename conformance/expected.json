@@ -515,6 +515,12 @@
     "stderr": "name error: `a` is already defined, at line 1\n  | (let a 1) (let a 2)\n  |                ^\n  = a name has one definition in a file, or in one submission at the prompt\n",
     "stdout": "vastra> vastra> a : Int\nvastra> 3 : Int\nvastra> vastra> \n"
   },
+  "a-name-for-a-constant-divides-like-the-constant": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "size : Int\nside : Int\nrow : (-> Int Int)\ncolumn : (-> Int Int)\n4 : Int\n-4 : Int\n1019 : Int\n"
+  },
   "a-name-holding-an-action-ends-in-!": {
     "exit": 1,
     "mode": "file",
