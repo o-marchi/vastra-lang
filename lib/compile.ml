@@ -3,6 +3,12 @@
    program), in order. The output links with this library and behaves like
    `vastra run` (or, with [show], like `vastra FILE`).
 
+   A value is held as OCaml's own type for it where the checker knows its type
+   (a Float as a float, a map of known keys as an OCaml record, a vector of
+   Floats as a float array), and as the runtime's Value.t elsewhere: natives,
+   tasks, constructors. The two meet through conversions. A generic function
+   gets a copy for each set of types a use gives it, so most code knows them.
+
    Functions defined once become OCaml functions called directly (OCaml then
    does the tail calls); names the program redefines become reference cells,
    so late binding still holds. *)
@@ -34,7 +40,9 @@ let told v = "t" ^ string_of_int v (* a type a generic function is told *)
 let generic (fn : expr) code =
   match fn.typed with
   | Generic vars ->
-      p "(Value.Generic (function [ %s ] -> %s | _ -> Rt.internal \"wrong number of types\"))"
+      p
+        "(Value.Generic (function [ %s ] -> %s | _ -> Rt.internal \"wrong number of \
+         types\"))"
         (String.concat "; " (List.map told vars))
         code
   | _ -> code
@@ -50,7 +58,8 @@ let literal t n =
   match t with
   | Known Num.Int -> p "(Value.Int %s)" (z n)
   | Known Num.Float -> p "(Value.Float (%h))" (Z.to_float n)
-  | Known (Fixed f) -> p "(Value.Fixed (Num.%s, (%ldl)))" (Num.name (Fixed f)) (Num.of_z f n)
+  | Known (Fixed f) ->
+      p "(Value.Fixed (Num.%s, (%ldl)))" (Num.name (Fixed f)) (Num.of_z f n)
   | Hidden v -> p "(Value.literal %s %s)" (told v) (z n)
 
 (* A global's name without its version (see Session.key). *)
@@ -139,63 +148,428 @@ let needed ?(roots = []) entries =
   List.iter visit roots;
   seen
 
+(* How the printed OCaml holds a value: as the runtime's Value.t, which natives,
+   tasks and constructors take, or as OCaml's own type, where the checker knows
+   the value's type. *)
+type rep =
+  | RValue
+  | RInt (* Z.t *)
+  | RFloat
+  | RBool
+  | RStr
+  | RUnit
+  | RFixed of Num.fixed (* an int, with the bits Num.wrap keeps *)
+  | RArray of rep * bool (* a vector, or a buffer when true *)
+  | RRecord of int (* a record type the printed program declares *)
+  | RFn of rep list * rep (* curried; one with no parameters takes () *)
+
+let num_rep : Num.t -> rep = function
+  | Int -> RInt
+  | Float -> RFloat
+  | Fixed f -> RFixed f
+
+let fixed_int f x =
+  if f = Num.U32 then Int32.to_int x land 0xFFFF_FFFF else Int32.to_int x
+
+(* [code], an int, kept to the bits of [f]. *)
+let wrap f code =
+  match (f : Num.fixed) with
+  | U8 -> p "(%s land 0xFF)" code
+  | U16 -> p "(%s land 0xFFFF)" code
+  | U32 -> p "(%s land 0xFFFF_FFFF)" code
+  | I8 -> p "((%s lsl 55) asr 55)" code
+  | I16 -> p "((%s lsl 47) asr 47)" code
+  | I32 -> p "((%s lsl 31) asr 31)" code
+
+let rec closed = function
+  | Types.Row_extend (_, _, r) -> closed r
+  | Row_empty -> true
+  | _ -> false
+
+let params xs = if xs = [] then "()" else String.concat " " xs
+let call f args = p "(%s %s)" f (params args)
+
 let generate ~show ?(window = false) ?(names = []) entries =
+  let entries =
+    let go = function
+      | Def d -> Def { d with value = Rewrite.local_types d.value }
+      | Expr e -> Expr (Rewrite.local_types e)
+      | t -> t
+    in
+    List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
+  in
   let how = globals entries in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
-  let global n =
-    match Hashtbl.find_opt how n with
-    | Some Cell -> p "!g_%s" (mangle n)
-    | _ -> p "g_%s" (mangle n)
+  let is_cell n = Hashtbl.find_opt how n = Some Cell in
+  let fresh = ref 0 in
+  let name base =
+    incr fresh;
+    p "%s%d" base !fresh
   in
-  (* A generic function defined once also gets a copy for each number types it
-     is used at, where its literals are constants. While a copy is
-     compiled, [copying] gives its variables' types. *)
-  let generics = Hashtbl.create 16 in
+  let type_of (e : expr) =
+    match e.typed with
+    | Type t -> Some t
+    | Literal (Known n) -> Some (Types.con (Num.name n))
+    | _ -> None
+  in
+  let rec vars_of (t : Types.t) =
+    match t with
+    | Var v -> [ v ]
+    | Con (_, ts) -> List.concat_map vars_of ts
+    | Fun (ps, r, _) -> List.concat_map vars_of (r :: ps)
+    | Record r -> vars_of r
+    | Row_extend (_, t, r) -> vars_of t @ vars_of r
+    | _ -> []
+  in
+  (* A function's parameter and result types: as checked, or for a generic
+     function's copy, as its body uses them. *)
+  let signature_types (fn : expr) (l : lambda) =
+    match fn.typed with
+    | Type (Fun (ps, r, _)) when List.length ps = List.length l.params ->
+        (List.map Option.some ps, Some r)
+    | _ ->
+        ( List.map (fun (b : binding) -> Rewrite.find_var b.name l.body) l.params,
+          type_of l.body )
+  in
+  (* The type variables a function a let names is generic in: each use gives
+     them types of its own, so they appear nowhere outside the function. Any
+     other variable left at the end of a map's type stands for no keys, since
+     nothing adds one to the keys a map was written with. *)
+  let count table (e : expr) =
+    let rec go (e : expr) =
+      (match type_of e with
+      | Some t ->
+          List.iter
+            (fun v ->
+              Hashtbl.replace table v
+                (1 + Option.value (Hashtbl.find_opt table v) ~default:0))
+            (List.sort_uniq compare (vars_of t))
+      | None -> ());
+      List.iter go (Ast.children e)
+    in
+    go e
+  in
+  let everywhere = Hashtbl.create 256 and functions = ref [] in
+  let rec walk (e : expr) =
+    (match e.kind with
+    | Let { bindings; _ } ->
+        List.iter
+          (function
+            | _, ({ kind = Fn _; _ } as fn) -> functions := fn :: !functions | _ -> ())
+          bindings
+    | _ -> ());
+    List.iter walk (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      let each e =
+        count everywhere e;
+        walk e
+      in
+      match top with
+      | Def { value = { kind = Fn _; _ } as fn; _ } ->
+          functions := fn :: !functions;
+          each fn
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> each e
+      | View { place; draw; _ } ->
+          each place;
+          each draw
+      | _ -> ())
+    entries;
+  let generalized = Hashtbl.create 64 in
+  List.iter
+    (fun (fn : expr) ->
+      let l = match fn.kind with Fn l -> l | _ -> assert false in
+      let inside = Hashtbl.create 64 in
+      count inside fn;
+      let ps, r = signature_types fn l in
+      List.iter
+        (fun v ->
+          if Hashtbl.find_opt inside v = Hashtbl.find_opt everywhere v then
+            Hashtbl.replace generalized v ())
+        (List.concat_map vars_of (List.filter_map Fun.id (r :: ps))))
+    !functions;
+  let rec close (t : Types.t) : Types.t =
+    match t with
+    | Con (c, ts) -> Con (c, List.map close ts)
+    | Fun (ps, r, a) -> Fun (List.map close ps, close r, a)
+    | Record r -> Record (close r)
+    | Row_extend (k, t, Var v) when not (Hashtbl.mem generalized v) ->
+        Row_extend (k, close t, Row_empty)
+    | Row_extend (k, t, r) -> Row_extend (k, close t, close r)
+    | t -> t
+  in
+  (* The program's record types, numbered as they are met: their fields,
+     sorted by key. A map with a key that may be missing stays a Value.t. *)
+  let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
+  let rec rep_of t = rep_closed (close t)
+  and rep_closed (t : Types.t) =
+    match t with
+    | Con ("Bool", []) -> RBool
+    | Con ("String", []) -> RStr
+    | Con ("Unit", []) -> RUnit
+    | Con (c, []) when Num.is_name c -> num_rep (Num.of_name c)
+    | Con ("Vector", [ a; Con ("unique", []) ]) -> RArray (rep_closed a, true)
+    | Con ("Vector", [ a; Con ("shared", []) ]) -> RArray (rep_closed a, false)
+    | Record row
+      when closed row
+           && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
+        let fields =
+          List.sort compare
+            (List.map (fun (k, t) -> (k, rep_closed t)) (Types.fields row))
+        in
+        match Hashtbl.find_opt records fields with
+        | Some i -> RRecord i
+        | None ->
+            let i = Dynarray.length record_fields in
+            Dynarray.add_last record_fields fields;
+            Hashtbl.add records fields i;
+            RRecord i)
+    | Fun (ps, r, _) -> RFn (List.map rep_closed ps, rep_closed r)
+    | _ -> RValue
+  in
+  let rep_e e = Option.fold (type_of e) ~none:RValue ~some:rep_of in
+  let rec ocaml_type = function
+    | RValue -> "Value.t"
+    | RInt -> "Z.t"
+    | RFloat -> "float"
+    | RBool -> "bool"
+    | RStr -> "string"
+    | RUnit -> "unit"
+    | RFixed _ -> "int"
+    | RArray (r, _) -> p "(%s array)" (ocaml_type r)
+    | RRecord i -> p "r%d" i
+    | RFn ([], r) -> p "(unit -> %s)" (ocaml_type r)
+    | RFn (ps, r) -> p "(%s)" (String.concat " -> " (List.map ocaml_type (ps @ [ r ])))
+  in
+  let field i k = p "r%d_%s" i (mangle k) in
+  let field_rep i k = List.assoc k (Dynarray.get record_fields i) in
+  (* A record's order is a float when its fields are, so it stays flat. *)
+  let all_floats i =
+    List.for_all (fun (_, r) -> r = RFloat) (Dynarray.get record_fields i)
+  in
+  let orders = Hashtbl.create 8 in
+  let order i keys =
+    let o =
+      match Hashtbl.find_opt orders keys with
+      | Some o -> o
+      | None ->
+          let o = p "o%d" (Hashtbl.length orders + 1) in
+          Hashtbl.add orders keys o;
+          o
+    in
+    if all_floats i then o ^ "f" else o
+  in
+  let kind buffer = if buffer then "Buffer" else "Vector" in
+  let rec box r code =
+    match r with
+    | RValue -> code
+    | RInt -> p "(Value.Int %s)" code
+    | RFloat -> p "(Value.Float %s)" code
+    | RBool -> p "(Value.Bool %s)" code
+    | RStr -> p "(Value.Str %s)" code
+    | RUnit -> p "(let () = %s in Value.Unit)" code
+    | RFixed f -> p "(Rt.fixed_value Num.%s %s)" (Num.name (Fixed f)) code
+    | RArray (RValue, b) -> p "(Value.%s %s)" (kind b) code
+    | RArray (r, b) ->
+        let x = name "x" in
+        p "(Value.%s (Array.map (fun %s -> %s) %s))" (kind b) x (box r x) code
+    | RRecord i -> p "(box_r%d %s)" i code
+    | RFn (ps, r) ->
+        let f = name "f" and xs = List.map (fun _ -> name "x") ps in
+        p
+          "(let %s = %s in Value.Builtin { builtin_name = \"\"; run = (function [ %s ] \
+           -> %s | _ -> Rt.internal \"wrong number of arguments\") })"
+          f code (String.concat "; " xs)
+          (box r (call f (List.map2 unbox ps xs)))
+  and unbox r code =
+    match r with
+    | RValue -> code
+    | RInt -> p "(Rt.int %s)" code
+    | RFloat -> p "(Rt.float %s)" code
+    | RBool -> p "(Rt.truth %s)" code
+    | RStr -> p "(Rt.str %s)" code
+    | RUnit -> p "(ignore %s)" code
+    | RFixed f -> p "(Rt.fixed Num.%s %s)" (Num.name (Fixed f)) code
+    | RArray (RValue, _) -> p "(Rt.items %s)" code
+    | RArray (r, _) ->
+        let x = name "x" in
+        p "(Array.map (fun %s -> %s) (Rt.items %s))" x (unbox r x) code
+    | RRecord i -> p "(unbox_r%d %s)" i code
+    | RFn (ps, r) ->
+        let f = name "f" and xs = List.map (fun _ -> name "x") ps in
+        p "(let %s = %s in fun %s -> %s)" f code (params xs)
+          (unbox r
+             (p "(Rt.apply %s [ %s ])" f (String.concat "; " (List.map2 box ps xs))))
+  in
+  let rec coerce have want code =
+    if have = want then code
+    else
+      match (have, want) with
+      | RValue, r -> unbox r code
+      | r, RValue -> box r code
+      | RFn (ps, r), RFn (qs, s) when List.length ps = List.length qs ->
+          let f = name "f" and xs = List.map (fun _ -> name "x") qs in
+          let args = List.map2 (fun (q, p') x -> coerce q p' x) (List.combine qs ps) xs in
+          p "(let %s = %s in fun %s -> %s)" f code (params xs) (coerce r s (call f args))
+      | RArray (a, b), RArray (c, d) when b = d ->
+          let x = name "x" in
+          p "(Array.map (fun %s -> %s) %s)" x (coerce a c x) code
+      | _ -> unbox want (box have code)
+  in
+  let natives = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
       match top with
-      | Def { name; value = { kind = Fn l; typed = Generic vars; _ }; _ }
-        when Hashtbl.find_opt how name.name <> Some Cell ->
-          Hashtbl.replace generics name.name (vars, l)
+      | Native { name; _ } -> Hashtbl.replace natives name.name ()
       | _ -> ())
     entries;
-  let copying = ref [] in
-  let resolve = function
-    | Hidden v when List.mem_assoc v !copying -> Known (List.assoc v !copying)
-    | n -> n
+  (* What a cell holds, as its definitions give it: a function stays a Value.t,
+     so a definition that replaces it is called. *)
+  let cell_reps = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value; _ }
+        when is_cell name.name && not (Hashtbl.mem cell_reps name.name) ->
+          Hashtbl.replace cell_reps name.name
+            (match value.kind with Fn _ | Run _ -> RValue | _ -> rep_e value)
+      | _ -> ())
+    entries;
+  let cell_rep n = Option.value (Hashtbl.find_opt cell_reps n) ~default:RValue in
+  (* Each global as typed code reaches it, once defined: its OCaml name and
+     rep. A typed function's Value.t, named for printing, is in [values]. *)
+  let reps = Hashtbl.create 64 and values = Hashtbl.create 64 in
+  let global n =
+    if is_cell n then (p "!g_%s" (mangle n), cell_rep n)
+    else Option.value (Hashtbl.find_opt reps n) ~default:(p "g_%s" (mangle n), RValue)
   in
-  let num n =
-    match resolve n with
+  let num = function
     | Known (Fixed _ as t) -> p "(Num.Fixed Num.%s)" (Num.name t)
     | Known t -> "Num." ^ Num.name t
     | Hidden v -> told v
   in
-  (* The number types a generic name is used at. *)
+  (* The number types a generic name is used at, for a generic function's
+     original, which is told them as it runs. *)
   let types (e : expr) = match e.typed with Use ns -> List.map num ns | _ -> [] in
   let at (e : expr) code =
     match e.typed with
     | Use ns -> p "(Value.at %s [ %s ])" code (String.concat "; " (List.map num ns))
     | _ -> code
   in
-  (* The number of [n]'s copy for the types this use knows, if [n] has copies. *)
-  let copies = Hashtbl.create 16 and wanted = Queue.create () in
-  let copy (e : expr) n =
-    match (Hashtbl.find_opt generics n, e.typed) with
-    | Some _, Use ns -> (
-        let ts = List.filter_map (fun t -> match resolve t with Known t -> Some t | _ -> None) ns in
-        if List.length ts < List.length ns then None
-        else
-          match Hashtbl.find_opt copies (n, ts) with
-          | Some i -> Some i
-          | None ->
-              let i = Hashtbl.length copies + 1 in
-              Hashtbl.add copies (n, ts) i;
-              Queue.add (n, ts, i) wanted;
-              Some i)
-    | _ -> None
+  let signature fn l =
+    let ps, r = signature_types fn l in
+    let rep = Option.fold ~none:RValue ~some:rep_of in
+    (List.map rep ps, rep r)
   in
-  let fresh = ref 0 in
+  let open_ = function Some t -> Rewrite.has_var (close t) | None -> false in
+  (* A function value's types, where none is left open. *)
+  let fn_signature (fn : expr) l =
+    match fn.typed with
+    | Generic _ -> None
+    | _ ->
+        let ps, r = signature_types fn l in
+        if r = None || List.exists open_ (r :: ps) then None else Some (signature fn l)
+  in
+  (* Functions defined once that are generic, over numbers or other types: each
+     use whose types fix them all gets a copy at those types, typed throughout. *)
+  let generics = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Fn _; typed; _ } as fn; _ }
+        when not (is_cell name.name) -> (
+          match typed with
+          | Generic _ -> Hashtbl.replace generics name.name fn
+          | Type t when Rewrite.has_var t -> Hashtbl.replace generics name.name fn
+          | _ -> ())
+      | _ -> ())
+    entries;
+  let copies = Hashtbl.create 16 and wanted = Queue.create () in
+  let rec tails (t : Types.t) =
+    match t with
+    | Row_extend (_, t, Var v) -> v :: tails t
+    | Con (_, ts) -> List.concat_map tails ts
+    | Fun (ps, r, _) -> List.concat_map tails (r :: ps)
+    | Record r -> tails r
+    | Row_extend (_, t, r) -> tails t @ tails r
+    | _ -> []
+  in
+  let copy_of (use : expr) n args =
+    match Hashtbl.find_opt generics n with
+    | None -> None
+    | Some fn -> (
+        let l = match fn.kind with Fn l -> l | _ -> assert false in
+        let ps, r = signature_types fn l in
+        let bind acc p t =
+          match (p, t) with
+          | Some p, Some t -> Rewrite.bind_types acc p (close t)
+          | _ -> acc
+        in
+        let numbers =
+          match (use.typed, fn.typed) with
+          | Use ns, Generic vars when List.length ns = List.length vars ->
+              List.combine vars
+                (List.map
+                   (function
+                     | Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
+                   ns)
+          | _ -> []
+        in
+        let subst =
+          match use.typed with
+          | Type (Fun (ups, ur, _)) when List.length ups = List.length ps ->
+              List.fold_left2 bind (bind numbers r (Some ur)) ps
+                (List.map Option.some ups)
+          | _ -> numbers
+        in
+        let subst =
+          match args with
+          | Some args when List.length args = List.length ps ->
+              List.fold_left2 bind subst ps (List.map type_of args)
+          | _ -> subst
+        in
+        (* A row nothing fixes is the keys written; any other variable must be fixed. *)
+        let types = List.filter_map Fun.id (r :: ps) in
+        let rows = List.concat_map tails types in
+        let subst =
+          subst
+          @ List.filter_map
+              (fun v ->
+                if List.mem_assoc v subst then None else Some (v, Types.Row_empty))
+              (List.sort_uniq compare rows)
+        in
+        let fixed v =
+          match List.assoc_opt v subst with
+          | Some t -> not (Rewrite.has_var t)
+          | None -> false
+        in
+        if not (List.for_all fixed (List.concat_map vars_of types)) then None
+        else
+          let key = (n, List.sort compare subst) in
+          match Hashtbl.find_opt copies key with
+          | Some c -> c
+          | None ->
+              let copy = Rewrite.renamed (Rewrite.retyped subst) [] fn in
+              let c =
+                match copy.kind with
+                | Fn cl ->
+                    let ps, r = signature_types copy cl in
+                    if List.exists open_ (r :: ps) || r = None then None
+                    else
+                      let i = Hashtbl.length copies + 1 in
+                      let sig_ = signature copy cl in
+                      Queue.add (n, i, cl, sig_) wanted;
+                      Some
+                        ( p "f%d_%s" i (mangle n),
+                          p "g%d_%s" i (mangle n),
+                          RFn (fst sig_, snd sig_) )
+                | _ -> None
+              in
+              Hashtbl.add copies key c;
+              c)
+  in
   (* Whether [e] may change a name or send: a set!, a send!, a call of a ! function. *)
   let rec acts (e : expr) =
     match e.kind with
@@ -204,140 +578,675 @@ let generate ~show ?(window = false) ?(names = []) entries =
     | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
     | _ -> List.exists acts (Ast.children e)
   in
-  let rec expr locals (e : expr) =
-    let go = expr locals in
+  (* A native called at OCaml types, as it behaves in Builtins; None leaves the
+     call to the native, through Value.t. *)
+  let typed_native n (xs : (string * rep) list) =
+    let both f = match xs with [ (a, _); (b, _) ] -> Some (f a b) | _ -> None in
+    let named a k =
+      let x = name "v" in
+      p "(let %s = %s in %s)" x a (k x)
+    in
+    let compare op a b r =
+      match r with
+      | RInt ->
+          p "(Z.%s %s %s)"
+            (match op with "<" -> "lt" | ">" -> "gt" | "<=" -> "leq" | _ -> "geq")
+            a b
+      | RStr -> p "(String.compare %s %s %s 0)" a b op
+      | _ -> p "((%s : %s) %s %s)" a (ocaml_type r) op b
+    in
+    match (n, List.map snd xs) with
+    | ("+" | "-" | "*"), [ RInt; RInt ] ->
+        both (fun a b ->
+            ( p "(Z.%s %s %s)"
+                (match n with "+" -> "add" | "-" -> "sub" | _ -> "mul")
+                a b,
+              RInt ))
+    | ("+" | "-" | "*"), [ RFloat; RFloat ] ->
+        both (fun a b -> (p "(%s %s. %s)" a n b, RFloat))
+    | ("+" | "-" | "*"), [ RFixed f; RFixed _ ] ->
+        both (fun a b -> (wrap f (p "(%s %s %s)" a n b), RFixed f))
+    | "/", [ RFloat; RFloat ] -> both (fun a b -> (p "(%s /. %s)" a b, RFloat))
+    | "macro/negate", [ r ] -> (
+        let a = fst (List.hd xs) in
+        match r with
+        | RInt -> Some (p "(Z.neg %s)" a, RInt)
+        | RFloat -> Some (p "(Float.neg %s)" a, RFloat)
+        | RFixed f -> Some (wrap f (p "(- %s)" a), r)
+        | _ -> None)
+    | ("<" | ">" | "<=" | ">="), [ r; r' ]
+      when r = r' && match r with RInt | RFloat | RFixed _ | RStr -> true | _ -> false ->
+        both (fun a b -> (compare n a b r, RBool))
+    | "=", [ r; r' ] when r = r' -> (
+        match r with
+        | RInt -> both (fun a b -> (p "(Z.equal %s %s)" a b, RBool))
+        | RStr -> both (fun a b -> (p "(String.equal %s %s)" a b, RBool))
+        | RFloat | RFixed _ | RBool ->
+            both (fun a b -> (p "((%s : %s) = %s)" a (ocaml_type r) b, RBool))
+        | _ -> None)
+    | ("max" | "min"), [ RFloat; RFloat ] ->
+        both (fun a b -> (p "(Float.%s_num %s %s)" n a b, RFloat))
+    | ("max" | "min"), [ r; r' ]
+      when r = r' && match r with RInt | RFixed _ | RStr -> true | _ -> false ->
+        both (fun a b ->
+            ( named a (fun a ->
+                  named b (fun b ->
+                      p "(if %s then %s else %s)"
+                        (compare (if n = "max" then ">=" else "<=") a b r)
+                        a b)),
+              r ))
+    | "not", [ RBool ] -> Some (p "(not %s)" (fst (List.hd xs)), RBool)
+    | "to-float", [ RInt ] -> Some (p "(Z.to_float %s)" (fst (List.hd xs)), RFloat)
+    | "to-float", [ RFixed _ ] -> Some (p "(float_of_int %s)" (fst (List.hd xs)), RFloat)
+    | "to-int", [ RFloat ] -> Some (p "(Builtins.truncated %s)" (fst (List.hd xs)), RInt)
+    | "to-int", [ RInt ] -> Some (fst (List.hd xs), RInt)
+    | "to-int", [ RFixed _ ] -> Some (p "(Z.of_int %s)" (fst (List.hd xs)), RInt)
+    | ("to-u8" | "to-u16" | "to-u32" | "to-i8" | "to-i16" | "to-i32"), [ r ] -> (
+        let f =
+          match
+            Num.of_name (String.uppercase_ascii (String.sub n 3 (String.length n - 3)))
+          with
+          | Fixed f -> f
+          | _ -> assert false
+        in
+        let a = fst (List.hd xs) in
+        match r with
+        | RFloat ->
+            let low, high = Num.range f in
+            let x = name "x" in
+            Some
+              ( p
+                  "(let %s = %s in if Float.is_finite %s then if %s <= %h then %s else \
+                   if %s >= %h then %s else int_of_float %s else 0)"
+                  x a x x (Z.to_float low)
+                  (p "(%s)" (Z.to_string low))
+                  x (Z.to_float high) (Z.to_string high) x,
+                RFixed f )
+        | RInt -> Some (p "(Rt.fixed_of_z Num.%s %s)" (Num.name (Fixed f)) a, RFixed f)
+        | RFixed _ -> Some (wrap f a, RFixed f)
+        | _ -> None)
+    | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] ->
+        both (fun a b ->
+            (p "(Z.log%s %s %s)" (String.sub n 4 (String.length n - 4)) a b, RInt))
+    | ("bit/and" | "bit/or" | "bit/xor"), [ RFixed f; RFixed _ ] ->
+        both (fun a b ->
+            (p "(%s l%s %s)" a (String.sub n 4 (String.length n - 4)) b, RFixed f))
+    | "bit/not", [ RInt ] -> Some (p "(Z.lognot %s)" (fst (List.hd xs)), RInt)
+    | "bit/not", [ RFixed f ] ->
+        Some (wrap f (p "(lnot %s)" (fst (List.hd xs))), RFixed f)
+    | ("bit/shift-left" | "bit/shift-right"), [ r; RInt ] -> (
+        let dir = if n = "bit/shift-left" then "Z.one" else "Z.minus_one" in
+        match r with
+        | RInt -> both (fun a b -> (p "(Rt.shift_int %s %s %s)" dir a b, RInt))
+        | RFixed f ->
+            both (fun a b ->
+                (p "(Rt.shift_fixed Num.%s %s %s %s)" (Num.name (Fixed f)) dir a b, r))
+        | _ -> None)
+    | ("round" | "floor" | "ceil" | "truncate" | "sqrt"), [ RFloat ] ->
+        let f =
+          match n with
+          | "round" -> "Float.round"
+          | "truncate" -> "Float.trunc"
+          | f -> "Float." ^ f
+        in
+        Some (p "(%s %s)" f (fst (List.hd xs)), RFloat)
+    | "abs", [ r ] -> (
+        let a = fst (List.hd xs) in
+        match r with
+        | RInt -> Some (p "(Z.abs %s)" a, RInt)
+        | RFloat -> Some (p "(Float.abs %s)" a, RFloat)
+        | RFixed f when Num.signed f -> Some (wrap f (p "(abs %s)" a), r)
+        | RFixed _ -> Some (a, r)
+        | _ -> None)
+    | ("quot" | "mod"), [ RInt; RInt ] ->
+        both (fun a b -> (p "(Rt.%s_int %s %s)" n a b, RValue))
+    | ("quot" | "mod"), [ RFixed f; RFixed _ ] ->
+        both (fun a b ->
+            (p "(Rt.%s_fixed Num.%s %s %s)" n (Num.name (Fixed f)) a b, RValue))
+    | "string-append", [ RStr; RStr ] -> both (fun a b -> (p "(%s ^ %s)" a b, RStr))
+    | "to-string", [ r ] -> (
+        let a = fst (List.hd xs) in
+        match r with
+        | RStr -> Some (a, RStr)
+        | RInt -> Some (p "(Z.to_string %s)" a, RStr)
+        | RFloat -> Some (p "(Util.float_to_string %s)" a, RStr)
+        | RBool -> Some (p "(string_of_bool %s)" a, RStr)
+        | RFixed _ -> Some (p "(string_of_int %s)" a, RStr)
+        | r -> Some (p "(Value.to_display %s)" (box r a), RStr))
+    | "count", [ RArray _ ] ->
+        Some (p "(Z.of_int (Array.length %s))" (fst (List.hd xs)), RInt)
+    | "empty?", [ RArray _ ] -> Some (p "(Array.length %s = 0)" (fst (List.hd xs)), RBool)
+    | "conj", [ RArray (r, _); r' ] when r = r' ->
+        both (fun v x -> (p "(Array.append %s [| %s |])" v x, RArray (r, false)))
+    | "cons", [ r'; RArray (r, _) ] when r = r' ->
+        both (fun x v -> (p "(Array.append [| %s |] %s)" x v, RArray (r, false)))
+    | "vector/concat", [ RArray (r, _); RArray (r', _) ] when r = r' ->
+        both (fun a b -> (p "(Array.append %s %s)" a b, RArray (r, false)))
+    | "nth", [ RArray (r, _); RInt ] ->
+        let x = name "x" in
+        both (fun v i -> (p "(Rt.nth (fun %s -> %s) %s %s)" x (box r x) v i, RValue))
+    (* A function given to one: as the vector's elements need it. *)
+    | ("map" | "par/map"), [ (RFn ([ _ ], b) as fr); RArray (a, _) ] ->
+        both (fun f v ->
+            let f = coerce fr (RFn ([ a ], b)) f in
+            ( p "(%s %s %s)" (if n = "map" then "Array.map" else "Rt.par_map") f v,
+              RArray (b, false) ))
+    | "map-indexed", [ (RFn ([ _; _ ], b) as fr); RArray (a, _) ] ->
+        both (fun f v ->
+            let f = coerce fr (RFn ([ RInt; a ], b)) f in
+            ( p "(let f = %s in Array.mapi (fun i x -> f (Z.of_int i) x) %s)" f v,
+              RArray (b, false) ))
+    | ("filter" | "remove"), [ (RFn ([ _ ], _) as fr); RArray (a, _) ] ->
+        both (fun f v ->
+            let f = coerce fr (RFn ([ a ], RBool)) f in
+            let keep =
+              if n = "filter" then f else p "(let f = %s in fun x -> not (f x))" f
+            in
+            (p "(Rt.filter %s %s)" keep v, RArray (a, false)))
+    | "reduce", [ (RFn ([ _; _ ], _) as fr); b; RArray (a, _) ] -> (
+        match xs with
+        | [ (f, _); (init, _); (v, _) ] ->
+            Some
+              (p "(Array.fold_left %s %s %s)" (coerce fr (RFn ([ b; a ], b)) f) init v, b)
+        | _ -> None)
+    | "range", [ RInt; RInt ] ->
+        both (fun a b -> (p "(Rt.range %s %s)" a b, RArray (RInt, false)))
+    | "buffer/repeat", [ RInt; r ] ->
+        both (fun k x ->
+            (p "(Array.make (max 0 (Builtins.small %s)) %s)" k x, RArray (r, true)))
+    | "buffer/from", [ RArray (r, _) ] ->
+        Some (p "(Array.copy %s)" (fst (List.hd xs)), RArray (r, true))
+    | "buffer/freeze", [ RArray (r, _) ] -> Some (fst (List.hd xs), RArray (r, false))
+    | "buffer/to-vector", [ RArray (r, _) ] ->
+        Some (p "(Array.copy %s)" (fst (List.hd xs)), RArray (r, false))
+    | "sort", [ RArray (((RInt | RFloat | RStr | RFixed _) as r), _) ] ->
+        let compare =
+          match r with
+          | RInt -> "Z.compare"
+          | RFloat -> "Float.compare"
+          | RStr -> "String.compare"
+          | _ -> "Int.compare"
+        in
+        Some (p "(Rt.sorted %s %s)" compare (fst (List.hd xs)), RArray (r, false))
+    | _ -> None
+  in
+  (* A native used as a value, at OCaml types where its uses fix them. *)
+  let native_value n (e : expr) =
+    let lambda ps =
+      let xs = List.map (fun r -> (name "x", r)) ps in
+      Option.map
+        (fun (code, r) ->
+          let params = List.map (fun (x, r) -> p "(%s : %s)" x (ocaml_type r)) xs in
+          (p "(fun %s -> %s)" (String.concat " " params) code, RFn (ps, r)))
+        (typed_native (unversioned n) xs)
+    in
+    match (unversioned n, e.typed) with
+    | ("+" | "-" | "*"), Use [ Known t ] -> lambda [ num_rep t; num_rep t ]
+    | ("macro/negate" | "abs"), Use [ Known t ] -> lambda [ num_rep t ]
+    | _, Type (Fun (ps, _, _)) when ps <> [] && not (List.mem RValue (List.map rep_of ps))
+      ->
+        lambda (List.map rep_of ps)
+    | _ -> None
+  in
+  let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
        first, in order. *)
-    let ordered items k =
-      if List.length items > 1 && List.exists acts items then (
-        let names = List.map (fun _ -> incr fresh; p "a%d" !fresh) items in
-        let lets = List.map2 (fun n x -> p "let %s = %s in " n (go x)) names items in
-        p "(%s%s)" (String.concat "" lets) (k names))
-      else k (List.map go items)
+    let ordered ?wants items k =
+      let compiled =
+        match wants with
+        | Some rs -> List.map2 (fun r x -> (want env r x, r)) rs items
+        | None -> List.map (gen env) items
+      in
+      if List.length items > 1 && List.exists acts items then
+        let names = List.map (fun _ -> name "a") items in
+        let lets = List.map2 (fun n (c, _) -> p "let %s = %s in " n c) names compiled in
+        let code, r = k (List.map2 (fun n (_, r) -> (n, r)) names compiled) in
+        (p "(%s%s)" (String.concat "" lets) code, r)
+      else k compiled
     in
+    let boxed xs = String.concat "; " (List.map (fun (c, r) -> box r c) xs) in
     let steps path =
       String.concat "; "
         (List.map
-           (function Key (k, _) -> p "Value.Key %S" k | At x -> p "Value.At %s" (go x))
+           (function
+             | Key (k, _) -> p "Value.Key %S" k
+             | At x -> p "Value.At %s" (want env RValue x))
            path)
     in
     match e.kind with
     | Int n | Hex n -> (
-        match e.typed with Literal t -> literal (resolve t) n | _ -> p "(Value.Int %s)" (z n))
-    | Float f -> p "(Value.Float (%h))" f
-    | Bool b -> p "(Value.Bool %b)" b
-    | Str s -> p "(Value.Str %S)" s
-    | Keyword k -> p "(Value.Keyword %S)" k
-    | Var n -> (
         match e.typed with
-        | Told_type s -> p "(Json.told %s %s)" (shape s) (global n)
-        | _ when List.mem n locals -> at e (local n)
-        (* Values, natives and constructors are never generic. *)
-        | _ when Hashtbl.find_opt how n = Some Plain -> global n
+        | Literal (Known Num.Int) -> (z n, RInt)
+        | Literal (Known Num.Float) -> (p "(%h)" (Z.to_float n), RFloat)
+        | Literal (Known (Fixed f)) -> (p "(%d)" (fixed_int f (Num.of_z f n)), RFixed f)
+        | Literal (Hidden v) -> (p "(Value.literal %s %s)" (told v) (z n), RValue)
+        | _ -> (z n, RInt))
+    | Float f -> (p "(%h)" f, RFloat)
+    | Bool b -> (p "%b" b, RBool)
+    | Str s -> (p "%S" s, RStr)
+    | Keyword k -> (p "(Value.Keyword %S)" k, RValue)
+    | Var n -> (
+        match (e.typed, List.assoc_opt n env) with
+        | Told_type s, _ -> (p "(Json.told %s %s)" (shape s) (fst (global n)), RValue)
+        | Use _, Some (code, RValue) -> (at e code, RValue)
+        | _, Some local -> local
+        | _ when Hashtbl.mem natives n -> (
+            match native_value n e with
+            | Some v -> v
+            | None -> (at e (fst (global n)), RValue))
         | _ -> (
-            match copy e n with
-            | Some i -> p "g%d_%s" i (mangle n)
-            | None -> at e (global n)))
-    | Vector items ->
-        ordered items (fun xs -> p "(Value.Vector [| %s |])" (String.concat "; " xs))
-    | Record fields ->
-        let field (k, _) v = p "(%S, %s)" k v in
-        ordered (List.map snd fields) (fun vs ->
-            p "(Value.Record [ %s ])" (String.concat "; " (List.map2 field fields vs)))
-    | Get { key; record } -> p "(Rt.get %S %s)" key (go record)
-    | Read { target; path } -> p "(Value.get %s [ %s ])" (go target) (steps path)
-    | Set { target; path; value } ->
-        p "(Value.change ~adds:true %s [ %s ] (fun _ -> %s))" (go target) (steps path)
-          (go value)
-    | Update { target; path; func } ->
-        p
-          "(let f = %s in Value.change ~adds:false %s [ %s ] (function Some old -> \
-           Rt.apply f [ old ] | None -> Rt.internal \"update added a step\"))"
-          (go func) (go target) (steps path)
+            match copy_of e n None with
+            | Some (f, _, r) -> (f, r)
+            | None -> (
+                match e.typed with
+                | Use _ -> (at e (fst (global n)), RValue)
+                | _ -> global n)))
+    | Vector items -> (
+        match rep_e e with
+        | RArray (r, b) ->
+            ordered items (fun xs ->
+                ( p "[| %s |]"
+                    (String.concat "; " (List.map (fun (c, h) -> coerce h r c) xs)),
+                  RArray (r, b) ))
+        | _ -> ordered items (fun xs -> (p "(Value.Vector [| %s |])" (boxed xs), RValue)))
+    | Record fields -> (
+        match rep_e e with
+        | RRecord i ->
+            let o = order i (List.map fst fields) in
+            ordered (List.map snd fields) (fun vs ->
+                let set (k, _) (c, h) =
+                  p "%s = %s" (field i k) (coerce h (field_rep i k) c)
+                in
+                ( p "{ r%d' = %s; %s }" i o
+                    (String.concat "; " (List.map2 set fields vs)),
+                  RRecord i ))
+        | _ ->
+            let field (k, _) (c, h) = p "(%S, %s)" k (box h c) in
+            ordered (List.map snd fields) (fun vs ->
+                ( p "(Value.Record [ %s ])"
+                    (String.concat "; " (List.map2 field fields vs)),
+                  RValue )))
+    | Get { key; record } -> (
+        match gen env record with
+        | c, RRecord i -> (p "(%s).%s" c (field i key), field_rep i key)
+        | c, h -> (p "(Rt.get %S %s)" key (box h c), RValue))
+    | Read { target; path } -> (
+        let c, h = gen env target in
+        match (keys_only h path, indexed env h path) with
+        | Some (code, r), _ -> (code c, r)
+        | None, Some (arr, i, r) ->
+            let a = name "a" and j = name "j" in
+            ( p
+                "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> Rt.none \
+                 | %s -> Rt.some %s)"
+                a (arr c) i a j
+                (box r (p "%s.(%s)" a j)),
+              RValue )
+        | None, None -> (p "(Value.get %s [ %s ])" (box h c) (steps path), RValue))
+    | Set { target; path; value } -> (
+        let c, h = gen env target in
+        (* A set may give the value another type, which stays a Value.t. *)
+        match
+          if rep_e e = h then changed env h path (fun _ r -> want env r value) ~adds:true
+          else None
+        with
+        | Some change -> (change c, h)
+        | None ->
+            ( p "(Value.change ~adds:true %s [ %s ] (fun _ -> %s))" (box h c) (steps path)
+                (want env RValue value),
+              RValue ))
+    | Update { target; path; func } -> (
+        let f = name "f" in
+        let fc, fr = gen env func in
+        let c, h = gen env target in
+        let update old r =
+          match fr with
+          | RFn ([ a ], b) -> coerce b r (call f [ coerce r a old ])
+          | _ -> unbox r (p "(Rt.apply %s [ %s ])" f (box r old))
+        in
+        match if rep_e e = h then changed env h path update ~adds:false else None with
+        | Some change -> (p "(let %s = %s in %s)" f fc (change c), h)
+        | None ->
+            ( p
+                "(let %s = %s in Value.change ~adds:false %s [ %s ] (function Some old \
+                 -> Rt.apply %s [ old ] | None -> Rt.internal \"update added a step\"))"
+                f (box fr fc) (box h c) (steps path) f,
+              RValue ))
     | Change { target = { kind = Var n; _ }; value } ->
-        p "(g_%s := %s; Value.Unit)" (mangle n) (go value)
+        (p "(g_%s := %s)" (mangle n) (want env (cell_rep n) value), RUnit)
     | Change _ -> raise (Unsupported ("set! of what is not a name", e.span))
-    | Send x -> p "(Value.send %s; Value.Unit)" (go x)
-    | Fn l -> generic e (p "(Value.Builtin { builtin_name = \"\"; run = %s })" (lambda locals l))
+    | Send x -> (p "(Value.send %s)" (want env RValue x), RUnit)
+    | Fn l -> (
+        match fn_signature e l with
+        | Some (reps, r) ->
+            let env' =
+              List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params reps
+              @ env
+            in
+            let args =
+              List.map2
+                (fun (b : binding) r -> p "(%s : %s)" (local b.name) (ocaml_type r))
+                l.params reps
+            in
+            (p "(fun %s -> %s)" (params args) (want env' r l.body), RFn (reps, r))
+        | None ->
+            ( generic e
+                (p "(Value.Builtin { builtin_name = \"\"; run = %s })" (lambda env l)),
+              RValue ))
     (* A local function that calls itself: a generic one is told its
        types first, and then calls itself at those types. *)
-    | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive } ->
-        let self = local b.name and locals = b.name :: locals in
-        p "(let %s = %s in %s)" self
-          (generic fn
-             (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)" self
-                b.name (lambda locals l) self))
-          (expr locals body)
-    | Let { bindings; body; _ } ->
-        let rec chain locals = function
-          | [] -> expr locals body
-          | (b, v) :: rest ->
-              p "(let %s = %s in %s)" (local b.name) (expr locals v)
-                (chain (b.name :: locals) rest)
+    | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive }
+      when fn_signature fn l <> None ->
+        let self = local b.name in
+        let env =
+          ( b.name,
+            ( self,
+              let ps, r = Option.get (fn_signature fn l) in
+              RFn (ps, r) ) )
+          :: env
         in
-        chain locals bindings
+        let lam, _ = gen env fn in
+        let bc, br = gen env body in
+        (p "(let rec %s = %s in %s)" self lam bc, br)
+    | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive } ->
+        let self = local b.name and env = (b.name, (local b.name, RValue)) :: env in
+        let bc, br = gen env body in
+        ( p "(let %s = %s in %s)" self
+            (generic fn
+               (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)"
+                  self b.name (lambda env l) self))
+            bc,
+          br )
+    | Let { bindings; body; _ } ->
+        let rec chain env = function
+          | [] -> gen env body
+          | (b, v) :: rest ->
+              let c, r = gen env v in
+              let bc, br = chain ((b.name, (local b.name, r)) :: env) rest in
+              (p "(let %s = %s in %s)" (local b.name) c bc, br)
+        in
+        chain env bindings
     (* The bindings run together: Builtins.parallel computes them. *)
     | Par_let { bindings; body } ->
-        let case i (_, v) = p "| %d -> %s " i (expr locals v) in
+        let case i (_, v) = p "| %d -> %s " i (want env RValue v) in
         let name i (b, _) = p "let %s = together.(%d) in " (local b.name) i in
-        p
-          "(let together = !Builtins.parallel %d (function %s| _ -> Rt.internal \
-           \"par/let\") in %s%s)"
-          (List.length bindings)
-          (String.concat "" (List.mapi case bindings))
-          (String.concat "" (List.mapi name bindings))
-          (expr (List.map (fun (b, _) -> b.name) bindings @ locals) body)
-    | If { condition; then_branch; else_branch } ->
-        p "(if Rt.truth %s then %s else %s)" (go condition) (go then_branch)
-          (go else_branch)
-    | Match { scrutinee; clauses } ->
-        let clause (pat, body) =
-          let guards = ref [] in
-          let pattern = pattern guards pat in
-          let guard =
-            if !guards = [] then "" else " when " ^ String.concat " && " !guards
-          in
-          p "| %s%s -> %s" pattern guard
-            (expr (Analyze.pattern_vars pat |> List.map fst |> ( @ ) locals) body)
+        let env =
+          List.map (fun (b, _) -> (b.name, (local b.name, RValue))) bindings @ env
         in
-        p "(match %s with %s | _ -> Rt.internal \"no clause matched\")" (go scrutinee)
-          (String.concat " " (List.map clause clauses))
+        let bc, br = gen env body in
+        ( p
+            "(let together = !Builtins.parallel %d (function %s| _ -> Rt.internal \
+             \"par/let\") in %s%s)"
+            (List.length bindings)
+            (String.concat "" (List.mapi case bindings))
+            (String.concat "" (List.mapi name bindings))
+            bc,
+          br )
+    | If { condition; then_branch; else_branch } ->
+        let r = rep_e e in
+        ( p "(if %s then %s else %s)" (want env RBool condition) (want env r then_branch)
+            (want env r else_branch),
+          r )
+    | Match { scrutinee; clauses } ->
+        let c, h = gen env scrutinee and r = rep_e e in
+        let typed =
+          List.map (fun (pat, body) -> (typed_pattern h pat, (pat, body))) clauses
+        in
+        let unmatched = "| _ -> Rt.internal \"no clause matched\"" in
+        if h <> RValue && List.for_all (fun (t, _) -> t <> None) typed then
+          let clause (t, (_, body)) =
+            let pattern, guards, binds = Option.get t in
+            let env = List.map (fun (n, r) -> (n, (local n, r))) binds @ env in
+            let guard =
+              if guards = [] then "" else " when " ^ String.concat " && " guards
+            in
+            p "| %s%s -> %s" pattern guard (want env r body)
+          in
+          ( p "(match %s with %s %s)" c
+              (String.concat " " (List.map clause typed))
+              unmatched,
+            r )
+        else
+          let clause (pat, body) =
+            let guards = ref [] in
+            let pattern = pattern guards pat in
+            let guard =
+              if !guards = [] then "" else " when " ^ String.concat " && " !guards
+            in
+            (* What a clause names is taken out of its Value.t once, where it is typed. *)
+            let names = Analyze.pattern_vars pat |> List.map fst in
+            let typed n =
+              Option.fold (Rewrite.find_var n body) ~none:RValue ~some:rep_of
+            in
+            let unboxed =
+              List.filter_map
+                (fun n ->
+                  match typed n with
+                  | RValue -> None
+                  | r -> Some (p "let %s = %s in " (local n) (unbox r (local n))))
+                names
+            in
+            let env = List.map (fun n -> (n, (local n, typed n))) names @ env in
+            p "| %s%s -> %s%s" pattern guard (String.concat "" unboxed) (want env r body)
+          in
+          ( p "(match %s with %s %s)" (box h c)
+              (String.concat " " (List.map clause clauses))
+              unmatched,
+            r )
     | Call { func = { kind = Var n; _ }; args }
-      when Analyze.is_upper n && not (List.mem n locals) ->
-        ordered args (fun xs -> p "(Value.Ctor (%S, [ %s ]))" n (String.concat "; " xs))
+      when Analyze.is_upper n && not (List.mem_assoc n env) ->
+        ordered
+          ~wants:(List.map (fun _ -> RValue) args)
+          args
+          (fun xs -> (p "(Value.Ctor (%S, [ %s ]))" n (boxed xs), RValue))
+    | Call { func = { kind = Var n; typed; _ } as func; args }
+      when (not (List.mem_assoc n env))
+           && Hashtbl.mem natives n
+           && match typed with Told_type _ -> false | _ -> true -> (
+        let typed xs =
+          match typed_native (unversioned n) xs with Some x -> x | None -> raise Exit
+        in
+        match ordered args typed with
+        | code -> code
+        | exception Exit ->
+            ordered
+              ~wants:(List.map (fun _ -> RValue) args)
+              args
+              (fun xs ->
+                (p "(Rt.apply %s [ %s ])" (at func (fst (global n))) (boxed xs), RValue)))
+    | Call { func = { kind = Var "option/or"; _ }; args = [ o; d ] }
+      when (not (List.mem_assoc "option/or" env)) && or_default env o d <> None ->
+        Option.get (or_default env o d)
     | Call { func = { kind = Var n; _ } as func; args }
-      when (not (List.mem n locals))
+      when (not (List.mem_assoc n env))
            && Hashtbl.find_opt how n = Some (Direct (List.length args)) -> (
-        ordered args (fun args ->
-            let args = if args = [] then [ "()" ] else args in
-            match copy func n with
-            | Some i -> p "(f%d_%s %s)" i (mangle n) (String.concat " " args)
-            | None -> p "(%s %s)" (direct n) (String.concat " " (types func @ args))))
+        let typed f ps r =
+          ordered ~wants:ps args (fun xs -> (call f (List.map fst xs), r))
+        in
+        match copy_of func n (Some args) with
+        | Some (f, _, RFn (ps, r)) -> typed f ps r
+        | _ -> (
+            match Hashtbl.find_opt reps n with
+            | Some (f, RFn (ps, r)) when List.length ps = List.length args -> typed f ps r
+            | _ ->
+                ordered args (fun xs ->
+                    let xs = List.map (fun (c, h) -> box h c) xs in
+                    (p "(%s %s)" (direct n) (params (types func @ xs)), RValue))))
     | Call { func; args } ->
         ordered (func :: args) (function
-          | f :: xs -> p "(Rt.apply %s [ %s ])" f (String.concat "; " xs)
+          | (f, RFn (ps, r)) :: xs when List.length ps = List.length xs ->
+              (call f (List.map2 (fun (c, h) p' -> coerce h p' c) xs ps), r)
+          | (f, fr) :: xs -> (p "(Rt.apply %s [ %s ])" (box fr f) (boxed xs), RValue)
           | [] -> assert false)
     | Quote n ->
-        p "(Value.Form (Marshal.from_string %S 0 : Reader.node))" (Marshal.to_string n [])
+        ( p "(Value.Form (Marshal.from_string %S 0 : Reader.node))"
+            (Marshal.to_string n []),
+          RValue )
     | Quasi _ -> raise (Unsupported ("quasiquote in a compiled program", e.span))
     | Await _ -> raise (Unsupported ("@ inside a macro", e.span))
-    | Task_of x -> go x
+    | Task_of x -> (want env RValue x, RValue)
     (* Lift puts Run only at a definition's top, which [statement] compiles. *)
     | Run _ -> raise (Unsupported ("a task run inside a value", e.span))
-  and lambda locals l =
+  (* [e]'s code as [r] holds it. A typed function wanted as a Value.t is its
+     own, which prints with its name. *)
+  and want env r (e : expr) =
+    match (r, e.kind) with
+    | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
+        Hashtbl.find values n
+    | RValue, Var n
+      when (not (List.mem_assoc n env))
+           && Hashtbl.mem natives n
+           && match e.typed with Told_type _ -> false | _ -> true ->
+        at e (fst (global n))
+    | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem generics n -> (
+        match copy_of e n None with
+        | Some (_, g, _) -> g
+        | None ->
+            let c, h = gen env e in
+            coerce h r c)
+    | _ ->
+        let c, h = gen env e in
+        coerce h r c
+  (* A path of keys only, through typed records: its code, from the target's. *)
+  and keys_only h path =
+    match (h, path) with
+    | _, [] -> Some (Fun.id, h)
+    | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
+        Option.map
+          (fun (code, r) -> ((fun c -> code (p "(%s).%s" c (field i k))), r))
+          (keys_only (field_rep i k) rest)
+    | _ -> None
+  (* A path of keys, then an index into a typed vector: the vector's code from
+     the target's, the index's code, and the element's rep. *)
+  and indexed env h path =
+    match List.rev path with
+    | At i :: keys -> (
+        match keys_only h (List.rev keys) with
+        | Some (code, RArray (r, _)) -> Some (code, want env RInt i, r)
+        | _ -> None)
+    | _ -> None
+  (* (option/or o d) where o is a vector's element, or a remainder by a number
+     that isn't 0: the element or d, without the Option between. *)
+  and or_default env (o : expr) d =
+    let element arr i r =
+      let a = name "a" and j = name "j" in
+      Some
+        ( p
+            "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> %s | %s -> \
+             %s.(%s))"
+            a arr i a (want env r d) j a j,
+          r )
+    in
+    match o.kind with
+    | Read { target; path } -> (
+        let c, h = gen env target in
+        match indexed env h path with
+        | Some (arr, i, r) -> element (arr c) i r
+        | None -> None)
+    | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] } -> (
+        match gen env xs with
+        | c, RArray (r, _) -> element c (want env RInt i) r
+        | _ -> None)
+    | Call
+        {
+          func = { kind = Var (("mod" | "quot") as op); _ };
+          args = [ a; ({ kind = Int k | Hex k; _ } as b) ];
+        }
+      when not (Z.equal k Z.zero) -> (
+        match (gen env a, gen env b) with
+        | (a, RInt), (b, RInt) ->
+            Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "div") a b, RInt)
+        | (a, RFixed f), (b, RFixed _) ->
+            let x = name "x" in
+            let value =
+              if op = "mod" then
+                p "(let %s = %s mod %s in if %s < 0 then %s + abs %s else %s)" x a b x x b
+                  x
+              else p "(%s / %s)" a b
+            in
+            Some (wrap f value, RFixed f)
+        | _ -> None)
+    | _ -> None
+  (* A set or update along a path through typed records and vectors: what makes
+     the new value, from the target's code; [leaf] makes what goes at the end.
+     As Value.change: a buffer changes in place, a vector is copied, an index
+     outside leaves it as it was, but one just past its end, at the end of a
+     set's path, adds. *)
+  and changed env h path leaf ~adds =
+    match (h, path) with
+    | _, [] -> Some (fun c -> leaf c h)
+    | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
+        Option.map
+          (fun inner c ->
+            let x = name "r" in
+            p "(let %s = %s in { %s with %s = %s })" x c x (field i k)
+              (inner (p "%s.%s" x (field i k))))
+          (changed env (field_rep i k) rest leaf ~adds)
+    | RArray (r, buffer), At index :: rest ->
+        Option.map
+          (fun inner c ->
+            let a = name "a" and n = name "n" and i = name "i" and b = name "b" in
+            let outside =
+              if adds && rest = [] then
+                p
+                  "if Z.equal %s (Z.of_int (Array.length %s)) then Array.append %s [| %s \
+                   |] else %s"
+                  n a a (leaf "(assert false)" r) a
+              else a
+            in
+            p
+              "(let %s = %s in let %s = %s in match Rt.index %s (Array.length %s) with \
+               -1 -> %s | %s -> let %s = %s in %s.(%s) <- %s; %s)"
+              a c n (want env RInt index) n a outside i b
+              (if buffer then a else p "(Array.copy %s)" a)
+              b i
+              (inner (p "%s.(%s)" a i))
+              b)
+          (changed env r rest leaf ~adds)
+    | _ -> None
+  and lambda env l =
     let names = List.map (fun (b : binding) -> b.name) l.params in
+    let env = List.map (fun n -> (n, (local n, RValue))) names @ env in
     p "(function [ %s ] -> %s | _ -> Rt.internal \"wrong number of arguments\")"
       (String.concat "; " (List.map local names))
-      (expr (names @ locals) l.body)
+      (want env RValue l.body)
+  (* A pattern on a typed scrutinee: its OCaml pattern, guards and names, or
+     None for one only a Value.t can take. *)
+  and typed_pattern h (pat : pattern) =
+    let guards = ref [] and binds = ref [] in
+    let rec go h (pat : pattern) =
+      match (pat.pat, h) with
+      | PWild, _ -> Some "_"
+      | PVar n, _ ->
+          binds := (n, h) :: !binds;
+          Some (local n)
+      | PInt n, RInt ->
+          let v = name "n" in
+          guards := p "Z.equal %s %s" v (z n) :: !guards;
+          Some v
+      | PInt n, RFixed f ->
+          let low, high = Num.range f in
+          if Z.leq low n && Z.leq n high then Some (p "(%s)" (Z.to_string n))
+          else (
+            guards := "false" :: !guards;
+            Some "_")
+      | PStr s, RStr -> Some (p "%S" s)
+      | PBool b, RBool -> Some (p "%b" b)
+      | PVector ps, RArray (r, _) ->
+          let each = List.map (go r) ps in
+          if List.mem None each then None
+          else Some (p "[| %s |]" (String.concat "; " (List.map Option.get each)))
+      | _ -> None
+    in
+    Option.map (fun pattern -> (pattern, !guards, !binds)) (go h pat)
   and pattern guards (pat : pattern) =
     let each ps = String.concat "; " (List.map (pattern guards) ps) in
     match pat.pat with
     | PWild -> "_"
     | PVar n -> local n
     | PInt n ->
-        incr fresh;
-        let v = p "n%d" !fresh in
+        let v = name "n" in
         guards := p "Value.is_whole %s %s" (z n) v :: !guards;
         v
     | PStr s -> p "Value.Str %S" s
@@ -346,26 +1255,53 @@ let generate ~show ?(window = false) ?(names = []) entries =
     | PVector ps -> p "Value.Vector [| %s |]" (each ps)
   in
   let say shown text = if show && shown then p "print_endline %S;\n" text else "" in
-  let define n value =
-    match Hashtbl.find_opt how n with
-    | Some Cell -> p "g_%s := %s;\n" (mangle n) value
-    | _ -> p "let g_%s = %s in\n" (mangle n) value
+  let define n code r =
+    if is_cell n then p "g_%s := %s;\n" (mangle n) (coerce r (cell_rep n) code)
+    else (
+      Hashtbl.replace reps n (p "g_%s" (mangle n), r);
+      p "let g_%s = %s in\n" (mangle n) code)
   in
-  (* A function defined once, called directly as [f] after the types it is
-     told, and its value [g], which [wrap] makes wait for those types. *)
-  let direct_function ~f ~g ~told ~wrap name (l : lambda) =
+  (* A function defined once: [f] at its OCaml types, called directly, and [g]
+     its Value.t, for the runtime. *)
+  let typed_function ~f ~g fname (l : lambda) (ps, r) =
+    let env =
+      List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params ps
+    in
+    let args =
+      List.map2
+        (fun (b : binding) r -> p "(%s : %s)" (local b.name) (ocaml_type r))
+        l.params ps
+    in
+    let xs = List.map (fun _ -> name "a") ps in
+    let self = List.mem fname (Ast.references l.body) in
+    (* One that calls itself is defined with its Value.t, which it may pass on. *)
+    p "let %s%s %s : %s = %s %s\n"
+      (if self then "rec " else "")
+      f (params args) (ocaml_type r) (want env r l.body)
+      (if self then "and" else "in let")
+    ^ p
+        "%s = Value.Builtin { builtin_name = %S; run = (function [ %s ] -> %s | _ -> \
+         Rt.internal \"wrong number of arguments\") } in\n"
+        g (unversioned fname) (String.concat "; " xs)
+        (box r (call f (List.map2 unbox ps xs)))
+  in
+  (* A generic function's original, told its number types as it runs: what
+     reaches it at types no use fixes. *)
+  let told_function name (l : lambda) told value =
     let names = List.map (fun (b : binding) -> b.name) l.params in
-    let params =
+    let env = List.map (fun n -> (n, (local n, RValue))) names in
+    let ps =
       String.concat " " (told @ if names = [] then [ "()" ] else List.map local names)
     in
-    p "let rec %s %s = %s\nand %s = %s in\n" f params (expr names l.body) g
-      (wrap
+    let f = direct name and g = "g_" ^ mangle name in
+    p "let rec %s %s = %s\nand %s = %s in\n" f ps (want env RValue l.body) g
+      (generic value
          (p
             "Value.Builtin { builtin_name = %S; run = (function [ %s ] -> %s %s | _ -> \
              Rt.internal \"wrong number of arguments\") }"
             (unversioned name)
             (String.concat "; " (List.map local names))
-            f params))
+            f ps))
   in
   (* A top-level task runs, and the lines after it wait for it to end:
      they are what is called when it ends, so each opens a parenthesis. *)
@@ -375,30 +1311,37 @@ let generate ~show ?(window = false) ?(names = []) entries =
     match top with
     | Def { name; value = { kind = Run task; _ }; _ } ->
         incr waits;
-        p "Rt.now %s (fun v ->\n%s" (expr [] task) (define name.name "v")
+        p "Rt.now %s (fun v ->\n%s" (want [] RValue task) (define name.name "v" RValue)
         ^ say shown text
-    | (Def { name; _ } | Native { name; _ }) when not (used name.name) ->
-        say shown text
-    | Def { name; value = { kind = Fn l; _ } as value; _ }
-      when Hashtbl.find_opt how name.name <> Some Cell ->
-        let told = match value.typed with Generic vars -> List.map told vars | _ -> [] in
-        direct_function ~f:(direct name.name) ~g:("g_" ^ mangle name.name) ~told
-          ~wrap:(generic value) name.name l
-        ^ say shown text
+    | (Def { name; _ } | Native { name; _ }) when not (used name.name) -> say shown text
+    | Def { name; value = { kind = Fn l; typed = Generic vars; _ } as value; _ }
+      when not (is_cell name.name) ->
+        told_function name.name l (List.map told vars) value ^ say shown text
+    | Def { name; value = { kind = Fn l; _ } as value; _ } when not (is_cell name.name) ->
+        let sig_ = signature value l in
+        let f = direct name.name and g = "g_" ^ mangle name.name in
+        Hashtbl.replace reps name.name (f, RFn (fst sig_, snd sig_));
+        Hashtbl.replace values name.name g;
+        typed_function ~f ~g name.name l sig_ ^ say shown text
     | Def { name; value; _ } ->
-        let v =
+        let code, r =
           match value.kind with
           | Fn l ->
-              (* Inside its body the function's own name is itself, as in the interpreter. *)
-              generic value
-                (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)"
-                   (local name.name) (unversioned name.name) (lambda [ name.name ] l)
-                   (local name.name))
-          | _ -> expr [] value
+              (* Inside its body the function's own name is itself, as in the
+                 interpreter. *)
+              let env = [ (name.name, (local name.name, RValue)) ] in
+              ( generic value
+                  (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)"
+                     (local name.name) (unversioned name.name) (lambda env l)
+                     (local name.name)),
+                RValue )
+          | _ -> gen [] value
         in
-        define name.name v ^ say shown text
+        define name.name code r ^ say shown text
     | Native { name; _ } ->
-        define name.name (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" name.name)
+        define name.name
+          (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" name.name)
+          RValue
         ^ say shown text
     | Type { ctors; _ } ->
         String.concat ""
@@ -407,8 +1350,9 @@ let generate ~show ?(window = false) ?(names = []) entries =
                define c.ctor_name
                  (if c.fields = [] then p "(Value.Ctor (%S, []))" c.ctor_name
                   else p "(Rt.constructor %S)" c.ctor_name)
+                 RValue
                ^ Option.fold c.word ~none:"" ~some:(fun w ->
-                     p "Hashtbl.replace Value.words %S %S;\n" c.ctor_name w))
+                   p "Hashtbl.replace Value.words %S %S;\n" c.ctor_name w))
              ctors)
         ^ say shown text
     | Expr e ->
@@ -416,26 +1360,26 @@ let generate ~show ?(window = false) ?(names = []) entries =
         let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
         if shown then (
           incr waits;
-          p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (expr [] e) ty)
+          p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (want [] RValue e) ty)
         else ""
     (* Handlers and views go to the runtime as they come. *)
     | On { handler; window; _ } ->
         p
           "Value.handlers := !Value.handlers @ [ { Value.from = None; window = %b; \
            handle = %s } ];\n"
-          window (expr [] handler)
+          window (want [] RValue handler)
         ^ say shown text
     | View { place; draw; _ } ->
         p
           "Value.views := !Value.views @ [ { Value.at = None; place = %s; draw = %s } \
            ];\n"
-          (expr [] place) (expr [] draw)
+          (want [] RValue place) (want [] RValue draw)
         ^ say shown text
     | Ns { name; imports; _ } ->
         String.concat ""
           (List.map
              (fun (i : Ast.import) ->
-               define (name ^ "/" ^ i.local) (p "(Vastra_web.imported %S)" i.spec))
+               define (name ^ "/" ^ i.local) (p "(Vastra_web.imported %S)" i.spec) RValue)
              imports)
         ^ say shown text
     | Macro _ -> say shown text
@@ -444,40 +1388,95 @@ let generate ~show ?(window = false) ?(names = []) entries =
   (* A copy can ask for copies of other functions, defined before it. *)
   let made = Hashtbl.create 16 in
   while not (Queue.is_empty wanted) do
-    let n, ts, i = Queue.pop wanted in
-    let vars, l = Hashtbl.find generics n in
-    copying := List.combine vars ts;
+    let n, i, l, sig_ = Queue.pop wanted in
     Hashtbl.add made n
-      (direct_function ~f:(p "f%d_%s" i (mangle n)) ~g:(p "g%d_%s" i (mangle n)) ~told:[]
-         ~wrap:Fun.id n l);
-    copying := []
+      (typed_function ~f:(p "f%d_%s" i (mangle n)) ~g:(p "g%d_%s" i (mangle n)) n l sig_)
   done;
   (* Each function's copies come right after it, before anything uses them. *)
   let statements =
     List.map2
       (fun (top, _, _) code ->
         match top with
-        | Def { name; _ } -> code ^ String.concat "" (List.rev (Hashtbl.find_all made name.name))
+        | Def { name; _ } ->
+            code ^ String.concat "" (List.rev (Hashtbl.find_all made name.name))
         | _ -> code)
       entries statements
   in
   let cells =
     Hashtbl.fold
       (fun n h acc ->
-        if h = Cell && used n then p "let g_%s = ref Value.Unit in\n" (mangle n) :: acc
+        if h = Cell && used n then
+          let r = cell_rep n in
+          let start =
+            match r with
+            | RValue -> "Value.Unit"
+            | RInt -> "Z.zero"
+            | RFloat -> "0."
+            | RBool -> "false"
+            | RStr -> "\"\""
+            | RUnit -> "()"
+            | RFixed _ -> "0"
+            | RArray _ -> "[||]"
+            | RRecord _ | RFn _ -> "(Obj.magic 0)"
+          in
+          p "let g_%s : %s ref = ref %s in\n" (mangle n) (ocaml_type r) start :: acc
         else acc)
       how []
   in
-  "[@@@warning \"-a\"]\nopen Vastra\n\nlet () =\n"
+  (* The record types, and how each becomes a Value.t and back. *)
+  let declarations =
+    let count = Dynarray.length record_fields in
+    if count = 0 then ""
+    else
+      let decl i =
+        let fs = Dynarray.get record_fields i in
+        p "r%d = { r%d' : %s; %s }" i i
+          (if all_floats i then "float" else "int")
+          (String.concat "; "
+             (List.map (fun (k, r) -> p "%s : %s" (field i k) (ocaml_type r)) fs))
+      in
+      let convert i =
+        let fs = Dynarray.get record_fields i in
+        let o = if all_floats i then p "(int_of_float r.r%d')" i else p "r.r%d'" i in
+        p
+          "box_r%d (r : r%d) = Rt.record %s [ %s ]\n\
+           and unbox_r%d v = let o, fs = Rt.fields v in { r%d' = %s; %s }"
+          i i o
+          (String.concat "; "
+             (List.map (fun (k, r) -> p "(%S, %s)" k (box r (p "r.%s" (field i k)))) fs))
+          i i
+          (if all_floats i then "float o" else "o")
+          (String.concat "; "
+             (List.map
+                (fun (k, r) ->
+                  p "%s = %s" (field i k) (unbox r (p "(List.assoc %S fs)" k)))
+                fs))
+      in
+      "type "
+      ^ String.concat "\nand " (List.init count decl)
+      ^ "\n\nlet rec "
+      ^ String.concat "\nand " (List.init count convert)
+      ^ "\n\n"
+  in
+  let order_lines =
+    Hashtbl.fold
+      (fun keys o acc ->
+        p "let %s = Rt.order [ %s ]\nlet %sf = float %s\n" o
+          (String.concat "; " (List.map (p "%S") keys))
+          o o
+        :: acc)
+      orders []
+  in
+  "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ declarations ^ String.concat "" order_lines
+  ^ "\nlet () =\n"
   ^ (if window then "  Vastra_window.install ();\n" else "")
   ^ "  Rt.show_mode := " ^ string_of_bool show ^ ";\n"
   ^ p "  Rt.names := [ %s ];\n"
       (String.concat "; " (List.map (fun (n, m) -> p "(%S, %S)" n m) names))
-  ^ "  Rt.main (fun () ->\n" ^ String.concat "" cells
-  ^ String.concat "" statements
+  ^ "  Rt.main (fun () ->\n" ^ String.concat "" cells ^ String.concat "" statements
   (* What it sent is handled, and a window it opened runs its frames. *)
-  ^ "Value.handle_sent ();\n!Value.loop ();\nRt.finish ()" ^ String.make !waits ')'
-  ^ ")\n"
+  ^ "Value.handle_sent ();\n!Value.loop ();\nRt.finish ()"
+  ^ String.make !waits ')' ^ ")\n"
 
 (* Checks the program in [path] like `vastra run` does, and gives its OCaml source
    and the library it links with: a window's links SDL. *)

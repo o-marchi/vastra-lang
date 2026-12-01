@@ -21,6 +21,91 @@ let truth = function Bool b -> b | _ -> internal "if condition is not a Bool"
 let fn name run = Builtin { builtin_name = name; run }
 let constructor name = fn name (fun args -> Ctor (name, args))
 
+(* Typed code holds a value as OCaml's own type for it, and takes it out of a
+   Value.t where the two meet. *)
+let int = function Int n -> n | _ -> internal "expected an Int"
+let float = function Float x -> x | _ -> internal "expected a Float"
+let str = function Str s -> s | _ -> internal "expected a String"
+let items = function Vector a | Buffer a -> a | _ -> internal "expected a vector"
+
+(* A fixed width's bits as an int: a U32 read unsigned, the others signed. *)
+let fixed (f : Num.fixed) = function
+  | Fixed (_, x) -> if f = U32 then Int32.to_int x land 0xFFFF_FFFF else Int32.to_int x
+  | _ -> internal "expected a fixed-width integer"
+
+let wrap (f : Num.fixed) x =
+  match f with
+  | U8 -> x land 0xFF
+  | U16 -> x land 0xFFFF
+  | U32 -> x land 0xFFFF_FFFF
+  | I8 -> (x lsl 55) asr 55
+  | I16 -> (x lsl 47) asr 47
+  | I32 -> (x lsl 31) asr 31
+
+let fixed_value f x = Fixed (f, Int32.of_int x)
+let fixed_of_z f n = wrap f (Int32.to_int (Num.of_z f n))
+
+(* [i] as an index into [n] elements, or -1 outside them. *)
+let index i n =
+  if Z.fits_int i then
+    let i = Z.to_int i in
+    if i >= 0 && i < n then i else -1
+  else -1
+
+let none = Ctor ("None", [])
+let some v = Ctor ("Some", [ v ])
+let nth box a i = match index i (Array.length a) with -1 -> none | i -> some (box a.(i))
+let filter keep a = Array.of_list (List.filter keep (Array.to_list a))
+let range a b =
+  Array.init (max 0 (Builtins.small (Z.sub b a))) (fun i -> Z.add a (Z.of_int i))
+
+let sorted compare a =
+  let b = Array.copy a in
+  Array.stable_sort compare b;
+  b
+
+let quot_int a b = if Z.equal b Z.zero then none else some (Int (Z.div a b))
+let mod_int a b = if Z.equal b Z.zero then none else some (Int (Z.erem a b))
+let quot_fixed f a b = if b = 0 then none else some (fixed_value f (wrap f (a / b)))
+
+let mod_fixed f a b =
+  if b = 0 then none
+  else
+    let r = a mod b in
+    some (fixed_value f (wrap f (if r < 0 then r + abs b else r)))
+
+(* bit/shift-left ([dir] 1) and bit/shift-right ([dir] -1), as Builtins.shift. *)
+let shift_int dir x n =
+  let n = Z.mul dir n in
+  if Z.sign n >= 0 then Z.shift_left x (Builtins.small n)
+  else Z.shift_right x (Builtins.small (Z.neg n))
+
+let shift_fixed f dir x n =
+  let n = Z.to_int (Z.max (Z.of_int (-32)) (Z.min (Z.of_int 32) (Z.mul dir n))) in
+  wrap f (if n >= 0 then x lsl n else x asr -n)
+
+(* The orders a program's maps were written in: a map prints its keys so. *)
+let orders = Hashtbl.create 16
+let written = Dynarray.create ()
+let ordering = Mutex.create ()
+
+let order keys =
+  Mutex.protect ordering (fun () ->
+      match Hashtbl.find_opt orders keys with
+      | Some i -> i
+      | None ->
+          let i = Dynarray.length written in
+          Dynarray.add_last written keys;
+          Hashtbl.add orders keys i;
+          i)
+
+let record o fields =
+  Record (List.map (fun k -> (k, List.assoc k fields)) (Dynarray.get written o))
+
+let fields = function
+  | Record fields -> (order (List.map fst fields), fields)
+  | _ -> internal "expected a map"
+
 (* A top-level expression: in a program its task runs, and the next line
    waits for it to end; otherwise its value is shown. *)
 let show_mode = ref false
@@ -75,12 +160,12 @@ let parallel n f =
   if parts <= 1 then Array.init n f
   else (
     Lazy.force domains |> ignore;
-    let results = Array.make n Unit and failures = Array.make parts None in
+    let results = Array.make n None and failures = Array.make parts None in
     let left = ref parts in
     let part p () =
       (try
          for i = p * n / parts to ((p + 1) * n / parts) - 1 do
-           results.(i) <- f i
+           results.(i) <- Some (f i)
          done
        with e -> failures.(p) <- Some e);
       Mutex.lock lock;
@@ -106,11 +191,13 @@ let parallel n f =
     done;
     Mutex.unlock lock;
     Array.iter (Option.iter raise) failures;
-    results)
+    Array.map Option.get results)
+
+let par_map f a = parallel (Array.length a) (fun i -> f a.(i))
 
 let main ?(exit = Stdlib.exit) body =
   Value.apply := apply;
-  Builtins.parallel := parallel;
+  (Builtins.parallel := fun n f -> parallel n f);
   Builtins.program_args := List.tl (Array.to_list Sys.argv);
   ends := exit;
   (Builtins.ending := fun () -> !ends !Builtins.exit_code);

@@ -141,6 +141,20 @@ let rec renamed ty env (e : expr) =
             let scrutinee = go env scrutinee in
             let clause (q, b) = let env, q = pattern env q in (q, go env b) in
             { e with kind = Match { scrutinee; clauses = List.map clause clauses } }
+        | Par_let { bindings; body } ->
+            let values = List.map (fun (_, v) -> go env v) bindings in
+            let env, bs = binders env (List.map fst bindings) in
+            { e with kind = Par_let { bindings = List.combine bs values; body = go env body } }
+        (* The rest bind nothing, but what they hold is copied too. *)
+        | Update u ->
+            let target = go env u.target in
+            let path = List.map (function At x -> At (go env x) | k -> k) u.path in
+            { e with kind = Update { target; path; func = go env u.func } }
+        | Change c -> { e with kind = Change { target = c.target; value = go env c.value } }
+        | Send x -> { e with kind = Send (go env x) }
+        | Task_of x -> { e with kind = Task_of (go env x) }
+        | Await x -> { e with kind = Await (go env x) }
+        | Run x -> { e with kind = Run (go env x) }
         | _ -> map_children (go env) e
       in
       copy.typed <- ty e.typed;
