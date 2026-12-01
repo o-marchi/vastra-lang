@@ -1315,10 +1315,11 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
 (* What [source] would give, checked without running it, with nothing kept.
    Expressions give their types, with no value. *)
 let check s source =
-  let results = s.results and changed = s.changed in
+  let results = s.results and changed = s.changed and check_only = s.check_only in
   s.check_only <- true;
   let result = eval_source ~keep:false s source in
-  s.check_only <- false;
+  (* A session that only checks, as serve's of a page, stays so. *)
+  s.check_only <- check_only;
   s.results <- results;
   s.changed <- changed;
   result

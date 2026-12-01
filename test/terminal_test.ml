@@ -108,6 +108,11 @@ let () =
     (List.map Vastra.Session.text (Vastra.Session.respond session "check" "(let n \"x\") (+ 1 2)")
     = [ "n : String"; " : Int" ]);
   check "and keeps nothing" (eval "n" = [ "1 : Int" ]);
+  (* serve's session of a page only checks: the page runs what is typed. *)
+  let page = Vastra.Session.create () in
+  page.check_only <- true;
+  ignore (Vastra.Session.respond page "check" "(+ 1 2)");
+  check "a check leaves a page's session checking only" page.check_only;
   (* Results laid out for the window's width. *)
   let shown width src =
     match Vastra.Session.respond session ("eval " ^ string_of_int width) src with
