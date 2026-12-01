@@ -2,7 +2,7 @@
  (alias runtest)
  (deps
   %{exe:../bin/main.exe}
-  (package vastra)
+  (alias_rec ../install)
   (source_tree ../conformance))
  (action
   (run
@@ -16,7 +16,7 @@
  (alias compiled)
  (deps
   %{exe:../bin/main.exe}
-  (package vastra)
+  (alias_rec ../install)
   (source_tree ../conformance))
  (action
   (run
@@ -30,7 +30,7 @@
  (alias compiled-js)
  (deps
   %{exe:../bin/main.exe}
-  (package vastra)
+  (alias_rec ../install)
   (source_tree ../conformance))
  (action
   (run
