@@ -15,12 +15,16 @@
 (type Window)
 (type Error (CannotOpen String))
 
+(fn describe-error [error]
+  (match error
+    [(CannotOpen why) (str "cannot open a window: " why)]))
+
 ; Opens a window :scale times the picture's :width and :height. Its frames run
 ; once the file that opened it has: each frame, at the display's refresh, the
 ; Press events that came in, then the Frame, go to the file's handlers, and
 ; then the window's view is shown: 0xAARRGGBB, row by row from the top left,
 ; the alpha ignored. They run until the window closes.
-(native open (-> {:title String :width Int :height Int :scale Int} (Task Error Window)))
+(native open (-> {:title String :width Int :height Int :scale Int} (Task (Result Error Window))))
 
 ; Closes the window, which ends its frames.
-(native close (-> Window (Task e Unit)))
+(native close (-> Window (Task Unit)))

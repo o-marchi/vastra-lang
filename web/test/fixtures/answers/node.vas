@@ -40,7 +40,9 @@
 
 (fn main [args]
   (match args
-    [[folder twice] (requests folder twice)]
-    [_ (console/print-error "usage: node node.js FOLDER-URL TWICE-URL")]))
+    [[folder twice]
+     @(requests folder twice)
+     (Ok unit)]
+    [_ (Err "usage: node node.js FOLDER-URL TWICE-URL")]))
 
 @(cli/run main (fn [error] error))

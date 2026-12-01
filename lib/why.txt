@@ -425,34 +425,16 @@ code runs. buffer/freeze gives a vector, which any of these can hold.
   (let screen (buffer/repeat 3 0))  ; refused: a definition holds no buffer
   (let screen (buffer/freeze (buffer/repeat 3 0)))
 
-## tasks-share-errors
-The tasks one @ chain runs fail with one type of error, so the failure
-that reaches the code around them has one type. task/map-err
-turns one error into another.
-
-  (+ @(load-count) @(ask-number))   ; refused: one fails with a String,
-                                    ; the other with a number
-  (+ @(load-count) @(task/map-err (ask-number) str))
-
 ## later
-(later task [(Ok x) ...] [(Err e) ...]) starts a task without waiting for
-it; its clauses run on their own when it ends. Nothing is waiting
-there to take a failure, so a task that can fail has a clause for each end,
-and the clauses themselves can't fail.
+(later task [pattern ...] ...) starts a task without waiting for it; its
+clauses run as a handler does when it ends, matching what it gives, and
+each gives Unit. Without clauses, the task gives Unit: nothing would take
+its value.
 
-  (later (http/get-text url))                     ; refused: it can fail
+  (later (http/get-text url))                     ; refused: its Result is dropped
   (later (http/get-text url)
     [(Ok text) (set! page text)]
     [(Err why) (set! problem why)])
-
-## task-failed
-A task that fails, where no let's clause takes the failure, stops the
-program there: the failure is a typed value the program could
-have handled. The error names the form that ran it.
-
-  @(file/read-text "config.json")                 ; stops if it's missing
-  (let text @(file/read-text "config.json")
-    [(Err why) ""])
 
 ## vastra-file
 vastra FILE shows each result, and shows tasks without running them; vastra

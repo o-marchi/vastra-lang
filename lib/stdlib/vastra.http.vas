@@ -13,11 +13,11 @@
   (BadStatus Int Answer)   ; an answer outside 200-299, whole
   (BadBody String))        ; not the data the type says: where and what
 
-(native get-text (-> String (Task Error String)))
+(native get-text (-> String (Task (Result Error String))))
 
 ; Told the type of its answer by the :: on its let: the body is decoded
 ; to a type written there, and with none the answer is the Answer.
-(native get (-> String (Task Error (Told Answer))))
+(native get (-> String (Task (Result Error (Told Answer)))))
 
 (fn describe-error [error]
   (match error

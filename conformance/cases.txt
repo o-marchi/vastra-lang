@@ -741,8 +741,7 @@ messages.vas
 (on Again
   (let _
     (later (task/succeed 1)
-      [(Ok _) (send! Again)]
-      [(Err _) unit]))
+      [_ (send! Again)]))
   unit)
 (on Done unit)
 
@@ -755,7 +754,7 @@ messages.vas
 (on (window/Press window/Escape) unit)
 (send! (window/Press window/Tab))
 
-;;; file: a-handler-cannot-fail
+;;; file: a-handler-drops-no-result
 (ns app (:require [vastra.file :as file] [vastra.html :as html]))
 (type Msg Save)
 (on Save @(file/write-text "notes.txt" "saved"))
@@ -2216,7 +2215,7 @@ later.vas
 (ns later (:require [vastra.console :as console]))
 (fn start []
   (let _
-    (later (task/fail "no answer")
+    (later (task/succeed (Err "no answer"))
       [(Ok text) @(console/print text)]
       [(Err why) @(console/print (str "failed: " why))]))
   @(console/print "went on")
@@ -2224,31 +2223,31 @@ later.vas
 @(start)
 
 ;;; file: the-results-of-later-share-a-type
-(later (task/fail "no answer")
+(later (task/succeed (Err "no answer"))
   [(Ok v) 1]
   [(Err why) why])
 
-;;; file: the-clauses-of-later-cannot-fail
+;;; file: the-clauses-of-later-give-unit
 (ns t (:require [vastra.file :as file]))
 (fn save []
-  (later (task/succeed "text")
-    [(Ok text) @(file/write-text "out.txt" text)]
-    [(Err why) unit])
+  (let _
+    (later (task/succeed "text")
+      [text @(file/write-text "out.txt" text)]))
   unit)
 
-;;; file: later-without-clauses-takes-a-task-that-cannot-fail
+;;; file: later-without-clauses-takes-a-task-that-gives-unit
 (fn start []
-  (let _ (later (task/succeed 1)))
+  (let _ (later (task/succeed unit)))
   unit)
 
-;;; file: a-task-that-can-fail-needs-clauses-in-later
+;;; file: later-without-clauses-drops-no-value
 (fn start []
-  (later (task/fail "no answer"))
+  (let _ (later (task/succeed (Err "no answer"))))
   unit)
 
 ;;; file: a-clause-of-later-goes-in-brackets
 (fn start []
-  (later (task/fail "no answer")
+  (later (task/succeed (Err "no answer"))
     (Ok v) unit
     (Err why) unit)
   unit)
@@ -2921,8 +2920,7 @@ model
 @(task/succeed 41)
 @(task/map (task/succeed 41) inc)
 @(console/print "printed by a task")
-@(task/fail "boom")
-@(task/recover (task/fail "boom") (fn [e] (task/succeed (str "recovered from " e))))
+@(task/succeed (Err "boom"))
 (do (let a @(task/succeed 1)) (let b @(task/succeed 2)) (+ a b))
 (do @(console/print "first") @(console/print "second") "done")
 
@@ -2932,8 +2930,10 @@ hello.vas Ana
 (ns hello (:require [vastra.console :as console] [vastra.cli :as cli]))
 (fn main [args]
   (match args
-    [[name] (console/print (str "Hello, " name "!"))]
-    [_ (task/fail "usage: hello NAME")]))
+    [[name]
+     @(console/print (str "Hello, " name "!"))
+     (Ok unit)]
+    [_ (Err "usage: hello NAME")]))
 @(cli/run main (fn [e] e))
 
 ;;; run: program-usage-error-exit-status
@@ -2942,8 +2942,10 @@ hello.vas
 (ns hello (:require [vastra.console :as console] [vastra.cli :as cli]))
 (fn main [args]
   (match args
-    [[name] (console/print (str "Hello, " name "!"))]
-    [_ (task/fail "usage: hello NAME")]))
+    [[name]
+     @(console/print (str "Hello, " name "!"))
+     (Ok unit)]
+    [_ (Err "usage: hello NAME")]))
 @(cli/run main (fn [e] e))
 
 ;;; run: program-reads-and-writes-files
@@ -2953,25 +2955,20 @@ copy.vas in.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (let text @(file/read-text from))
-     @(file/write-text to (str "copied: " text))
-     (let again @(file/read-text to))
-     @(console/print again)]
-    [_ @(task/fail file/NotFound)]))
+     (let text @(file/read-text from) [(Err why) (Err why)])
+     (let _ @(file/write-text to (str "copied: " text)) [(Err why) (Err why)])
+     (let again @(file/read-text to) [(Err why) (Err why)])
+     @(console/print again)
+     (Ok unit)]
+    [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
 ;;;; file: in.txt
 some text
 
-;;; run: program-unhandled-task-failure
+;;; run: a-program-drops-no-failure
 fail.vas
 ;;;; file: fail.vas
-@(task/fail "nobody handled this")
-
-;;; run: a-definitions-failed-task-says-where
-stop.vas
-;;;; file: stop.vas
-(fn load [] @(task/fail "no answer"))
-(let answer @(load))
+@(task/succeed (Err "nobody handled this"))
 
 ;;; run: program-without-tasks-prints-nothing
 quiet.vas
@@ -2995,17 +2992,14 @@ copy.vas missing.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (let text @(file/read-text from))
+     (let text @(file/read-text from) [(Err why) (Err why)])
      @(file/write-text to text)]
-    [_ @(task/fail file/NotFound)]))
+    [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
 
 ;;; file: task-type-errors
 (ns t (:require [vastra.console :as console]))
 (task/and-then (task/succeed 1) (fn [x] (+ x 1)))
-
-;;; file: task-error-types-must-agree
-(do (let a @(task/fail "text")) (let b @(task/fail 42)) a)
 
 ;;; run: clock-now-gives-the-time
 clock.vas
@@ -3059,7 +3053,7 @@ order.vas
   @(console/print text)
   text)
 (fn start [seconds text]
-  (let _ (later (after seconds text) [(Ok _) unit] [(Err _) unit]))
+  (let _ (later (after seconds text) [_ unit]))
   unit)
 @(start 0.01 "a task started with later goes on while the first waits")
 (let _ @(after 0.05 "first, after its sleep"))
@@ -3090,7 +3084,7 @@ ends.vas
   @(clock/sleep 3600.0)
   @(console/print "never printed"))
 (fn start []
-  (let _ (later (wait-long) [(Ok _) unit] [(Err _) unit]))
+  (let _ (later (wait-long) [_ unit]))
   unit)
 @(start)
 @(console/print "the last line: the program ends, and the task it started stops")
@@ -3322,27 +3316,13 @@ log.vas
 (let _ @(task/all (map note! (range 1 1000))))
 @(console/print (str "in order: " (= log (range 0 1000))))
 
-;;; repl: task-to-result-turns-a-failure-into-a-value
-@(task/to-result (task/succeed 1))
-@(task/to-result (task/fail "b"))
-task/to-result
-
-;;; run: task-to-result-in-a-program
-results.vas
-;;;; file: results.vas
-(ns results (:require [vastra.console :as console]))
-@(console/print (str @(task/to-result (task/succeed 1)) " " @(task/to-result (task/fail "b"))))
-
-;;; file: task-to-result-gives-a-result-not-the-value
-(+ 1 @(task/to-result (task/succeed 1)))
-
 ;;; repl: task-concurrent-runs-every-task-to-the-end
 (let seen ["start"]) (fn note! [x] @(task/succeed unit) (update! seen (fn [s] (conj s x))))
-@(task/concurrent [(note! "a") (task/fail "b") (note! "c")])
+@(task/concurrent [(note! "a") (note! "b") (note! "c")])
 seen
 @(task/concurrent [(task/succeed 1) (task/succeed 2) (task/succeed 3)])
 @(task/concurrent [])
-@(task/concurrent [(task/succeed 1) (task/fail "first") (task/fail "second")])
+@(task/concurrent [(task/succeed (Ok 1)) (task/succeed (Err "first")) (task/succeed (Err "second"))])
 
 ;;; run: task-concurrent-many-tasks-that-finish-at-once
 counter.vas
@@ -3355,11 +3335,8 @@ counter.vas
 (let _ @(task/concurrent (map bump! (range 0 100000))))
 @(console/print (str "counter: " counter))
 
-;;; file: task-concurrent-tasks-share-their-error-type
-(task/concurrent [(task/fail "text") (task/fail 42)])
-
 ;;; file: later-gives-the-running-task
-(fn start [] (later (task/succeed 1) [(Ok _) unit] [(Err _) unit]))
+(fn start [] (later (task/succeed 1) [_ unit]))
 task/ended
 
 ;;; repl: race-and-first-of-types
@@ -3385,11 +3362,11 @@ race.vas
 (fn after [seconds text]
   @(clock/sleep seconds)
   @(console/print (str text " ended"))
-  text)
+  (Ok text))
 (fn fail-after [seconds why]
   @(clock/sleep seconds)
-  @(task/fail why))
-@(console/print (str @(task/to-result (task/race (after 0.1 "slow") (fail-after 0.05 "failed first")))))
+  (Err why))
+@(console/print (str @(task/race (after 0.1 "slow") (fail-after 0.05 "failed first"))))
 @(clock/sleep 0.1)
 
 ;;; run: in-a-tie-the-first-written-wins
@@ -3441,12 +3418,12 @@ first.vas
   text)
 (fn fail-after [seconds why]
   @(clock/sleep seconds)
-  @(task/fail why))
+  (Err why))
 @(console/print (str @(task/first-of [(after 0.1 "slow") (after 0.05 "fast")])))
 (send! Ping)
 @(console/print (str "none at once: " @(task/first-of [])))
-@(console/print (str @(task/to-result (task/first-of [(after 0.1 "slow")
-                                                      (fail-after 0.05 "failed first")]))))
+@(console/print (str @(task/first-of [(task/map (after 0.1 "slow") Ok)
+                                      (fail-after 0.05 "failed first")])))
 @(clock/sleep 0.1)
 
 ;;; run: stop!-stops-a-task-where-it-waits
@@ -3459,11 +3436,11 @@ stop.vas
   (note! "before its wait")
   @(clock/sleep 0.05)
   (note! "after its wait"))
-(let running (later (job!) [(Ok _) (note! "its clauses")] [(Err _) unit]))
+(let running (later (job!) [_ (note! "its clauses")]))
 (stop! running)
 @(clock/sleep 0.1)
 @(console/print (str "stopped while it waits: " log))
-(let quick (later (task/succeed 1) [(Ok _) (note! "a task that ended")] [(Err _) unit]))
+(let quick (later (task/succeed 1) [_ (note! "a task that ended")]))
 (stop! quick)
 (stop! running)
 (stop! task/ended)
@@ -3479,21 +3456,17 @@ group.vas
 (fn with-a-later [text]
   (let _
     (later (after 0.05 (str text ": a task started inside with later goes on"))
-      [(Ok _) unit]
-      [(Err _) unit]))
+      [_ unit]))
   @(after 0.05 (str text ": stopped")))
 (let together
   (later (task/concurrent [(after 0.05 "concurrent: stopped") (with-a-later "concurrent")])
-    [(Ok _) unit]
-    [(Err _) unit]))
+    [_ unit]))
 (let racing
   (later (task/race (after 0.05 "race: stopped") (with-a-later "race"))
-    [(Ok _) unit]
-    [(Err _) unit]))
+    [_ unit]))
 (let first
   (later (task/first-of [(after 0.05 "first-of: stopped") (with-a-later "first-of")])
-    [(Ok _) unit]
-    [(Err _) unit]))
+    [_ unit]))
 (stop! together)
 (stop! racing)
 (stop! first)
@@ -3519,8 +3492,7 @@ search.vas
   (set! loading true)
   (set! searching
     (later (get-text (str "/search?q=" text))
-      [(Ok body) (set! results [body]) (set! loading false)]
-      [(Err _) (set! results []) (set! loading false)])))
+      [body (set! results [body]) (set! loading false)])))
 
 (on ClearSearch
   (stop! searching)
@@ -3608,9 +3580,6 @@ change.vas
 
 ;;; file: await-needs-a-state-or-a-task
 @5
-
-;;; file: await-tasks-must-share-their-error
-(+ @(task/fail "x") @(task/fail 1))
 
 ;;; file: await-definition-not-run-by-vastra-file
 (let snapshot @(task/succeed 1))
@@ -3749,11 +3718,6 @@ par/reduce
 (type Handler (Handler (-> Int Int)))
 (= (Handler inc) (Handler inc))
 
-;;; file: never-is-in-the-prelude
-(fn [t] (task/map-err t (fn [e] e)))
-(let can-fail (task/fail "x"))
-(let handled (task/recover can-fail (fn [e] (task/succeed 0))))
-
 ;;; file: es-modules-need-javascript
 (ns app (:import [dayjs "dayjs"]))
 
@@ -3774,7 +3738,8 @@ window.vas
 ; is drawn, with too few pixels, which is fine. Closing the window ends them.
 (ns app (:require [vastra.window :as window] [vastra.console :as console]))
 (let frames 0)
-(let screen @(window/open {:title "frames" :width 4 :height 3 :scale 2}))
+(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
+                             window/describe-error))
 (on (window/Frame _ _)
   (update! frames inc)
   @(console/print (str "frame " frames))
@@ -3972,3 +3937,17 @@ drop.vas
 (let _ @(twice!))
 (let _ @(task/succeed 2))
 @(console/print "both dropped")
+
+;;; run: or-stop-gives-the-value-or-stops-the-program
+copy.vas notes.txt
+;;;; file: copy.vas
+(ns copy (:require [vastra.console :as console] [vastra.cli :as cli]))
+(let args @cli/args)
+(let first @(result/or-stop (option/to-result (get args 0) "no first argument") (fn [why] why)))
+@(console/print (str "first: " first))
+(let second @(result/or-stop (option/to-result (get args 1) "usage: copy FROM TO") (fn [why] why)))
+@(console/print "never printed")
+
+;;; repl: or-stop-at-the-prompt-ends-the-submission
+@(result/or-stop (Err "no config") (fn [why] why))
+(+ 1 2)

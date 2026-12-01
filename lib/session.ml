@@ -18,7 +18,6 @@ type outcome =
   | Defined of { name : string; ty : string }
   | Evaluated of { value : string; ty : string }
   | Declared of string
-  | Failed of string * Reader.span (* a task that ended with an error value *)
 
 (* A result and its type: on one line if they fit [width], or the type on a
    line of its own. *)
@@ -34,7 +33,6 @@ let outcome_to_string ?width = function
   | Defined { name; ty } -> typed ?width name ty
   | Evaluated { value; ty } -> typed ?width value ty
   | Declared text -> text
-  | Failed (error, _) -> "task failed: " ^ error
 
 (* What the session keeps about a definition, to re-check and export it. [at]
    is the file and line that define it, or None for the prompt. *)
@@ -862,7 +860,7 @@ and run_top s st text node top =
       match Value.frozen v with
       | Task run when runs -> (
           match Eval.run_top run with
-          | Some (Ok v) ->
+          | Some v ->
               let v = Value.frozen v in
               if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
               ( st,
@@ -871,8 +869,6 @@ and run_top s st text node top =
                     value = Value.to_string ~name:(short st) ?width:s.width v;
                     ty = show st ?width:s.width ~col:2 scheme;
                   } )
-          | Some (Error err) ->
-              (st, Failed (Value.to_string ~name:(short st) err, node.span))
           | None -> (st, Declared "task started"))
       | v ->
           if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
@@ -1665,7 +1661,6 @@ let decode text =
         | "defined" -> read "%S %S" (fun name ty -> Outcome (Defined { name; ty }))
         | "evaluated" -> read "%S %S" (fun value ty -> Outcome (Evaluated { value; ty }))
         | "declared" -> read "%S" (fun t -> Outcome (Declared t))
-        | "failed" -> read "%S" (fun e -> Outcome (Failed (e, Diagnostic.nowhere)))
         | "problem" ->
             read "%S %S %d %d %S %S" (fun label message start stop notes text ->
                 let notes = if notes = "" then [] else String.split_on_char '\n' notes in

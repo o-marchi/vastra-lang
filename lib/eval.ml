@@ -192,12 +192,10 @@ and run ev (e : Ast.expr) locals =
       match here x with
       | Task run -> (
           match run_top run with
-          | Some (Ok v) -> v
-          | Some (Error err) ->
-              Diagnostic.fail (Diagnostic.untaken e.span (Value.to_string err))
+          | Some v -> v
           | None ->
               Diagnostic.fail
-                (Diagnostic.make ~why:"task-failed" Runtime e.span
+                (Diagnostic.make Runtime e.span
                    "a definition whose task finishes later (in a page) is not supported \
                     yet"))
       | _ -> internal e.span "running a definition's value that is not a task")

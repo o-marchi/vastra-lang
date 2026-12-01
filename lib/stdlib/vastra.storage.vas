@@ -15,16 +15,16 @@
     [_ (Unexpected (js/describe-error problem))]))
 
 (fn read
-  "The text stored under key, or None."
+  "The text stored under key, or None, in a Result."
   [key]
-  (let storage @(js/global "localStorage") [(Err why) @(task/fail (error why))])
+  (let storage @(js/global "localStorage") [(Err why) (Err (error why))])
   (let stored::(Option String) @(js/method storage "getItem" [key])
-    [(Err why) @(task/fail (error why))])
-  stored)
+    [(Err why) (Err (error why))])
+  (Ok stored))
 
 (fn write
-  "Stores text under key."
+  "Stores text under key, giving a Result."
   [key value]
-  (let storage @(js/global "localStorage") [(Err why) @(task/fail (error why))])
-  (let _ @(js/method storage "setItem" [key value]) [(Err why) @(task/fail (error why))])
-  unit)
+  (let storage @(js/global "localStorage") [(Err why) (Err (error why))])
+  (let _ @(js/method storage "setItem" [key value]) [(Err why) (Err (error why))])
+  (Ok unit))

@@ -18,8 +18,8 @@ type t =
   | Keyword of string (* as a function: reads that key *)
   | Form of Reader.node (* code as data, keeping where it came from *)
   | Opaque of opaque (* a value of the host platform, such as a JavaScript object *)
-  | Task of (((t, t) result -> unit) -> unit)
-    (* work to do, run only when asked; it calls back with the result, maybe later *)
+  | Task of ((t -> unit) -> unit)
+    (* work to do, run only when asked; it calls back with its value, maybe later *)
   | Closure of closure
   | Builtin of builtin
   | Generic of (Num.t list -> t)

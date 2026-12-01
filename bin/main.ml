@@ -66,13 +66,8 @@ let show _ outcomes =
   List.iter (fun o -> print_endline (Session.outcome_to_string ?width o)) outcomes;
   0
 
-(* A program prints only through its tasks; an unhandled task error ends it. *)
-let program path source outcomes =
-  match List.find_map (function Session.Failed (e, s) -> Some (e, s) | _ -> None) outcomes with
-  | Some (error, span) ->
-      prerr_endline (Diagnostic.render (Diagnostic.untaken span error) source path);
-      1
-  | None -> !Builtins.exit_code
+(* A program prints only through its tasks, and ends with the status it set. *)
+let program _ _ = !Builtins.exit_code
 
 (* JavaScript is written directly. A native program is OCaml, compiled with
    ocamlfind against the installed vastra library. *)
@@ -122,7 +117,7 @@ let () =
     | "run" :: path :: args ->
         Builtins.program_args := args;
         (Builtins.ending := fun () -> exit !Builtins.exit_code);
-        run path ~program:true (program path)
+        run path ~program:true program
     | "build" :: rest -> (
         let flags = [ "--show"; "--js"; "--readable"; "--live" ] in
         let show = List.mem "--show" rest and js = List.mem "--js" rest in

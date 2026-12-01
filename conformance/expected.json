@@ -9,7 +9,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "score : Int\nhit-later! : (-> Int (Task a Unit))\nhits : [(Task a Unit)]\n0 : Int\n"
+    "stdout": "score : Int\nhit-later! : (-> Int (Task Unit))\nhits : [(Task Unit)]\n0 : Int\n"
   },
   "a-body-is-lines": {
     "exit": 0,
@@ -191,12 +191,6 @@
     "stderr": "type error: a definition cannot hold a buffer: a buffer lives only while code runs\n --> a-definition-holds-no-buffer.vas:1:6\n  |\n1 | (let screen (buffer/repeat 3 0))\n  |      ^^^^^^\n  = buffer/freeze gives it as a vector\n",
     "stdout": ""
   },
-  "a-definitions-failed-task-says-where": {
-    "exit": 1,
-    "mode": "run",
-    "stderr": "runtime error: this task failed with \"no answer\", and nothing takes the failure\n --> stop.vas:2:13\n  |\n2 | (let answer @(load))\n  |             ^^^^^^^\n  = a let's clause takes it: (let text @(file/read-text path) [(Err why) ...])\n",
-    "stdout": ""
-  },
   "a-dictionary-holds-no-buffer": {
     "exit": 1,
     "mode": "file",
@@ -323,10 +317,10 @@
     "stderr": "type error: `near?` holds `radius`, and would keep the old one\n --> a-function-value-holding-a-name.vas:3:3\n  |\n3 |   (set radius 20.0)\n  |   ^^^^^^^^^^^^^^^^^\n  = give `radius` to `near?` as a parameter instead\n",
     "stdout": ""
   },
-  "a-handler-cannot-fail": {
+  "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a handler cannot fail, and this one can fail with file/Error\n --> a-handler-cannot-fail.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take each failure in a let's clause, as [(Err why) ...]\n",
+    "stderr": "type error: this handler's last line gives (Result file/Error Unit), which nothing takes\n --> a-handler-drops-no-result.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-handler-ends-with-a-task-it-runs": {
@@ -551,6 +545,12 @@
     "stderr": "type error: `scores/total` changes in `add!`, line 3: take it as a parameter\n --> a-plain-function-does-not-read-a-modules-changing-name.vas:2:19\n  |\n2 | (fn shown [] (str scores/total))\n  |                   ^^^^^^^^^^^^\n  = `shown` is a plain function, which sees no change; ! functions and handlers read the names that change\n",
     "stdout": ""
   },
+  "a-program-drops-no-failure": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "type error: this line gives (Result String a), which nothing takes\n --> fail.vas:1:1\n  |\n1 | @(task/succeed (Err \"nobody handled this\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stdout": ""
+  },
   "a-program-ends-when-its-top-level-tasks-have-run": {
     "exit": 0,
     "mode": "run",
@@ -633,7 +633,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "score : Int\nhit! : (->! Int Unit)\nlater-hit : (Task a Unit)\n0 : Int\n"
+    "stdout": "score : Int\nhit! : (->! Int Unit)\nlater-hit : (Task Unit)\n0 : Int\n"
   },
   "a-task-holds-no-buffer": {
     "exit": 1,
@@ -645,12 +645,6 @@
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
-    "stdout": ""
-  },
-  "a-task-that-can-fail-needs-clauses-in-later": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: this task can fail, and `later` has no clause for it\n --> a-task-that-can-fail-needs-clauses-in-later.vas:2:10\n  |\n2 |   (later (task/fail \"no answer\"))\n  |          ^^^^^^^^^^^^^^^^^^^^^^^\n  = later runs it on its own, so its clauses take each end: (later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Never does not match String\n",
     "stdout": ""
   },
   "a-type-a-macro-writes-follows-the-same-rules": {
@@ -854,14 +848,14 @@
   "await-in-a-change-waits-before-it": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: at :count: expected Int, found (Task _ number)\n  | (update! model :count (fn [n] @(task/succeed 8)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = `model` keeps its type: set! and update! cannot change it\n",
+    "stderr": "type error: at :count: expected Int, found (Task number)\n  | (update! model :count (fn [n] @(task/succeed 8)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = `model` keeps its type: set! and update! cannot change it\n",
     "stdout": "vastra> model : {:count Int, :users [{:name String}]}\nreset! : (->! Unit)\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> vastra> {:count 6, :users [{:name \"Bo!\"}]} : {:count Int, :users [{:name String}]}\nvastra> vastra> \n"
   },
   "await-in-a-function-gives-a-task": {
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> read : (-> (Task a number))\nvastra> #<task> : (Task a Int)\nvastra> 2 : Int\nvastra> label : (-> (Task a String))\nvastra> \"count: 2\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> read : (-> (Task number))\nvastra> #<task> : (Task Int)\nvastra> 2 : Int\nvastra> label : (-> (Task String))\nvastra> \"count: 2\" : String\nvastra> vastra> \n"
   },
   "await-in-a-macro": {
     "exit": 1,
@@ -872,7 +866,7 @@
   "await-in-pure-code-is-a-task": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `string-append` takes a String, and this is a (Task _ String)\n --> await-in-pure-code-is-a-task.vas:2:16\n  |\n2 | (string-append (label unit) \"!\")\n  |                ^^^^^^^^^^^^\n  = in argument 1 of `string-append`\n",
+    "stderr": "type error: `string-append` takes a String, and this is a (Task String)\n --> await-in-pure-code-is-a-task.vas:2:16\n  |\n2 | (string-append (label unit) \"!\")\n  |                ^^^^^^^^^^^^\n  = in argument 1 of `string-append`\n",
     "stdout": ""
   },
   "await-needs-a-state-or-a-task": {
@@ -892,12 +886,6 @@
     "mode": "repl",
     "stderr": "",
     "stdout": "vastra> model : {:count Int, :step-text String}\nvastra> other : Int\nvastra> 2 : Int\nvastra> 12 : Int\nvastra> \"a task's result\" : String\nvastra> 21 : Int\nvastra> 2 : Int\nvastra> number\nvastra> vastra> \n"
-  },
-  "await-tasks-must-share-their-error": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: expected (Task String _), found (Task number number)\n --> await-tasks-must-share-their-error.vas:1:21\n  |\n1 | (+ @(task/fail \"x\") @(task/fail 1))\n  |                     ^^^^^^^^^^^^^^\n  = tasks awaited together with @ must fail with the same error type: task/map-err converts one\n  = String does not match number\n",
-    "stdout": ""
   },
   "big-integer-add": {
     "exit": 0,
@@ -1017,7 +1005,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module clock\n#<task> : (Task a Float)\nreading : (Task a Float)\n"
+    "stdout": "module clock\n#<task> : (Task Float)\nreading : (Task Float)\n"
   },
   "clock-now-is-not-a-function": {
     "exit": 1,
@@ -1203,7 +1191,7 @@
     "exit": 0,
     "mode": "run",
     "stderr": "",
-    "stdout": "fast ended\n(Some \"fast\")\nnone at once: None\nthe message, handled at the first real wait\n(Err \"failed first\")\n"
+    "stdout": "fast ended\n(Some \"fast\")\nnone at once: None\nthe message, handled at the first real wait\n(Some (Err \"failed first\"))\n"
   },
   "fixed-width-edges-in-javascript": {
     "exit": 0,
@@ -1689,7 +1677,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "start : (-> (Task a Running))\n#<running> : Running\n"
+    "stdout": "start : (-> (Task Running))\n#<running> : Running\n"
   },
   "later-starts-a-task-and-goes-on": {
     "exit": 0,
@@ -1697,11 +1685,17 @@
     "stderr": "",
     "stdout": "failed: no answer\nwent on\n"
   },
-  "later-without-clauses-takes-a-task-that-cannot-fail": {
+  "later-without-clauses-drops-no-value": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `later` without clauses takes a task that gives Unit\n --> later-without-clauses-drops-no-value.vas:2:17\n  |\n2 |   (let _ (later (task/succeed (Err \"no answer\"))))\n  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = its value would be dropped, so clauses take it: (later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Unit does not match (Result String _)\n",
+    "stdout": ""
+  },
+  "later-without-clauses-takes-a-task-that-gives-unit": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "start : (-> (Task a Unit))\n"
+    "stdout": "start : (-> (Task Unit))\n"
   },
   "let-in-an-expression": {
     "exit": 1,
@@ -1755,7 +1749,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module t\nsave : (-> String (Task a Unit))\ntwice : (-> (Option a) number)\n[2 0] : [Int]\n"
+    "stdout": "module t\nsave : (-> String (Task Unit))\ntwice : (-> (Option a) number)\n[2 0] : [Int]\n"
   },
   "let-without-anything": {
     "exit": 1,
@@ -2153,12 +2147,6 @@
     "stderr": "syntax error: native declarations are only allowed in the prelude\n --> native-not-allowed.vas:1:1\n  |\n1 | (native hack (-> Int Int))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
-  "never-is-in-the-prelude": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "#<fn> : (-> (Task a b) (Task a b))\ncan-fail : (Task String a)\nhandled : (Task a Int)\n"
-  },
   "nil-as-binding": {
     "exit": 1,
     "mode": "file",
@@ -2267,6 +2255,18 @@
     "stderr": "",
     "stdout": "(Some 2) : (Option Int)\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result a Int)\n(Err 1) : (Result Int a)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
   },
+  "or-stop-at-the-prompt-ends-the-submission": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "runtime error: no config\n",
+    "stdout": "vastra> vastra> 3 : Int\nvastra> \n"
+  },
+  "or-stop-gives-the-value-or-stops-the-program": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: usage: copy FROM TO\n",
+    "stdout": "first: notes.txt\n"
+  },
   "other-functions-take-vectors": {
     "exit": 1,
     "mode": "file",
@@ -2289,7 +2289,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> 5 : Int\nvastra> #<task> : (Task a Int)\nvastra> 2 : Int\nvastra> vastra> \n"
+    "stdout": "vastra> 5 : Int\nvastra> #<task> : (Task Int)\nvastra> 2 : Int\nvastra> vastra> \n"
   },
   "par-let-binding-names-are-unique": {
     "exit": 1,
@@ -2375,12 +2375,6 @@
     "stderr": "file not found\n",
     "stdout": ""
   },
-  "program-unhandled-task-failure": {
-    "exit": 1,
-    "mode": "run",
-    "stderr": "runtime error: this task failed with \"nobody handled this\", and nothing takes the failure\n --> fail.vas:1:1\n  |\n1 | @(task/fail \"nobody handled this\")\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a let's clause takes it: (let text @(file/read-text path) [(Err why) ...])\n",
-    "stdout": ""
-  },
   "program-usage-error-exit-status": {
     "exit": 1,
     "mode": "run",
@@ -2409,7 +2403,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> #<fn task/race> : (-> (Task a b) (Task a b) (Task a b))\nvastra> #<fn task/first-of> : (-> [(Task a b)] (Task a (Option b)))\nvastra> vastra> \n"
+    "stdout": "vastra> #<fn task/race> : (-> (Task a) (Task a) (Task a))\nvastra> #<fn task/first-of> : (-> [(Task a)] (Task (Option a)))\nvastra> vastra> \n"
   },
   "random-numbers-from-a-seed-are-the-same-everywhere": {
     "exit": 0,
@@ -2577,7 +2571,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> model : {:count Int}\nbump! : (->! Unit)\nvastra> double : (-> {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump! : (->! Unit)\ndouble : (-> {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (->? (Option a) (->? a (Option b)) (Option b))\noption/map : (->? (->? a b) (Option a) (Option b))\noption/or : (-> (Option a) a a)\noption/some? : (-> (Option a) Bool)\nvastra> task/map : (-> (Task a b) (->? b c) (Task a c))\ntask/map-err : (-> (Task a b) (->? a c) (Task c b))\nvastra> vastra> \n"
+    "stdout": "vastra> model : {:count Int}\nbump! : (->! Unit)\nvastra> double : (-> {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump! : (->! Unit)\ndouble : (-> {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (->? (Option a) (->? a (Option b)) (Option b))\noption/map : (->? (->? a b) (Option a) (Option b))\noption/or : (-> (Option a) a a)\noption/some? : (-> (Option a) Bool)\noption/to-result : (-> (Option a) b (Result b a))\nvastra> task/map : (-> (Task a) (->? a b) (Task b))\nvastra> vastra> \n"
   },
   "repl-doc-inside-a-module": {
     "exit": 0,
@@ -2907,7 +2901,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> read-count : (-> (Task a number))\nvastra> #<task> : (Task a Int)\nvastra> vastra> \n"
+    "stdout": "vastra> read-count : (-> (Task number))\nvastra> #<task> : (Task Int)\nvastra> vastra> \n"
   },
   "short-fn-without-parameters": {
     "exit": 0,
@@ -3033,60 +3027,30 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> seen : [String]\nnote! : (-> String (Task a Unit))\nvastra> [(Ok unit) (Err \"b\") (Ok unit)] : [(Result String Unit)]\nvastra> [\"start\" \"a\" \"c\"] : [String]\nvastra> [(Ok 1) (Ok 2) (Ok 3)] : [(Result a Int)]\nvastra> [] : [(Result a b)]\nvastra> [(Ok 1) (Err \"first\") (Err \"second\")] : [(Result String Int)]\nvastra> vastra> \n"
-  },
-  "task-concurrent-tasks-share-their-error-type": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: this element is a (Task number _), and the one before a (Task String _)\n --> task-concurrent-tasks-share-their-error-type.vas:1:38\n  |\n1 | (task/concurrent [(task/fail \"text\") (task/fail 42)])\n  |                   ------------------ ^^^^^^^^^^^^^^ a (Task number _)\n  |                   a (Task String _)\n  = String does not match number\n",
-    "stdout": ""
-  },
-  "task-error-types-must-agree": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: expected (Task String _), found (Task number _)\n --> task-error-types-must-agree.vas:1:5\n  |\n1 | (do (let a @(task/fail \"text\")) (let b @(task/fail 42)) a)\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = tasks awaited together with @ must fail with the same error type: task/map-err converts one\n  = String does not match number\n",
-    "stdout": ""
-  },
-  "task-to-result-gives-a-result-not-the-value": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `+` takes a number, and this is a (Result _ number)\n --> task-to-result-gives-a-result-not-the-value.vas:1:6\n  |\n1 | (+ 1 @(task/to-result (task/succeed 1)))\n  |    - ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a (Result _ number)\n  |    a number\n  = in argument 2 of `+`\n",
-    "stdout": ""
-  },
-  "task-to-result-in-a-program": {
-    "exit": 0,
-    "mode": "run",
-    "stderr": "",
-    "stdout": "(Ok 1) (Err \"b\")\n"
-  },
-  "task-to-result-turns-a-failure-into-a-value": {
-    "exit": 0,
-    "mode": "repl",
-    "stderr": "",
-    "stdout": "vastra> (Ok 1) : (Result a Int)\nvastra> (Err \"b\") : (Result String a)\nvastra> #<fn task/to-result> : (-> (Task a b) (Task c (Result a b)))\nvastra> vastra> \n"
+    "stdout": "vastra> seen : [String]\nnote! : (-> String (Task Unit))\nvastra> [unit unit unit] : [Unit]\nvastra> [\"start\" \"a\" \"b\" \"c\"] : [String]\nvastra> [1 2 3] : [Int]\nvastra> [] : [a]\nvastra> [(Ok 1) (Err \"first\") (Err \"second\")] : [(Result String Int)]\nvastra> vastra> \n"
   },
   "task-type-errors": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: expected (Task _ _), found number\n --> task-type-errors.vas:2:41\n  |\n2 | (task/and-then (task/succeed 1) (fn [x] (+ x 1)))\n  |                                         ^^^^^^^\n  = what this function gives back, as argument 2 of `task/and-then`\n",
+    "stderr": "type error: expected (Task _), found number\n --> task-type-errors.vas:2:41\n  |\n2 | (task/and-then (task/succeed 1) (fn [x] (+ x 1)))\n  |                                         ^^^^^^^\n  = what this function gives back, as argument 2 of `task/and-then`\n",
     "stdout": ""
   },
   "tasks-are-values-in-file-mode": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "#<task> : (Task a Int)\n#<task> : (Task a Int)\n#<fn> : (-> (Task a number) (Task a number))\n"
+    "stdout": "#<task> : (Task Int)\n#<task> : (Task Int)\n#<fn> : (-> (Task number) (Task number))\n"
   },
   "tasks-run-in-the-repl": {
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> module repl-session\nvastra> #<task> : (Task a Int)\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> task failed: \"boom\"\nvastra> \"recovered from boom\" : String\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> module repl-session\nvastra> #<task> : (Task Int)\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> (Err \"boom\") : (Result String a)\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
   },
-  "the-clauses-of-later-cannot-fail": {
+  "the-clauses-of-later-give-unit": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: expected (Task Never _), found (Task file/Error Unit)\n --> the-clauses-of-later-cannot-fail.vas:3:3\n  |\n3 |   (later (task/succeed \"text\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n...\n5 |     [(Err why) unit])\n  |     ^^^^^^^^^^^^^^^^^\n  = the clauses of later run on their own, so they cannot fail: handle each failure in them\n  = Never does not match file/Error\n",
+    "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:5\n  |\n4 |     (later (task/succeed \"text\")\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
     "stdout": ""
   },
   "the-faster-task-wins-a-race": {
@@ -3243,7 +3207,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Token\n#<fn> : (-> a a)\n#<fn> : (-> a (Task b a))\n"
+    "stdout": "type Token\n#<fn> : (-> a a)\n#<fn> : (-> a (Task a))\n"
   },
   "underscore-drops-a-value-on-purpose-as-often-as-needed": {
     "exit": 0,
@@ -3369,7 +3333,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "#<fn map> : (->? (->? a b) [a] [b])\n#<fn reduce> : (->? (->? a b a) a [b] a)\n#<fn par/map> : (-> (-> a b) [a] [b])\n#<fn sort-by> : (-> (-> a comparable) (-> comparable comparable Bool) [a] [a])\n#<fn task/map> : (-> (Task a b) (->? b c) (Task a c))\n#<fn stop!> : (->! Running Unit)\n"
+    "stdout": "#<fn map> : (->? (->? a b) [a] [b])\n#<fn reduce> : (->? (->? a b a) a [b] a)\n#<fn par/map> : (-> (-> a b) [a] [b])\n#<fn sort-by> : (-> (-> a comparable) (-> comparable comparable Bool) [a] [a])\n#<fn task/map> : (-> (Task a) (->? a b) (Task b))\n#<fn stop!> : (->! Running Unit)\n"
   },
   "why-gives-the-last-errors-long-form": {
     "exit": 0,

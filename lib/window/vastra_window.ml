@@ -136,10 +136,10 @@ let open_ = function
           match open_window title (size "width") (size "height") (size "scale") with
           | Error (`Msg m) ->
               Sdl.quit ();
-              k (Error (Ctor ("vastra.window/CannotOpen", [ Str m ])))
+              k (Builtins.err (Ctor ("vastra.window/CannotOpen", [ Str m ])))
           | Ok sc ->
               Value.loop := frames sc;
-              k (Ok (Opaque (Screen sc))))
+              k (Builtins.ok (Opaque (Screen sc))))
   | _ -> wrong ()
 
 (* Provides vastra.window's natives. *)
@@ -157,7 +157,7 @@ let install () =
                   Task
                     (fun k ->
                       sc.shown <- false;
-                      k (Ok Unit))
+                      k Unit)
               | _ -> wrong ());
           } );
     ]

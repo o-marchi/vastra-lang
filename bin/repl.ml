@@ -579,7 +579,6 @@ let part_rows ?(nth = 0) source =
           List.map (fun r -> Area.indent @ r) rows
       | None -> typed (Theme.code value) ty)
   | Outcome (Declared text) -> [ Area.indent @ Look.text (muted ()) text ]
-  | Outcome (Failed (e, _)) -> [ cross () @ Look.text (ink ()) ("task failed: " ^ e) ]
   | Problem { label = ""; message; _ } -> [ cross () @ Look.text (ink ()) message ]
   | Problem p ->
       (cross () @ Look.text (Theme.bold (Theme.error ())) (p.label ^ ": ") @ Look.text (ink ()) p.message)

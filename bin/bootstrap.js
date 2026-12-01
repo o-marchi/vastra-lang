@@ -39,8 +39,8 @@ function serve(build, files) {
 }
 
 // What was typed at serve's prompt, printed, which runs here, where it reaches
-// the program's names. What it printed, and what it showed for each expression
-// or why its task failed, go back to serve.
+// the program's names. What it printed, and what it showed for each expression,
+// go back to serve.
 function answer(id, code) {
   const printed = [];
   const log = console.log;
@@ -61,7 +61,7 @@ function answer(id, code) {
   const plain = (x) =>
     ({ label: "", message: String(x), start: 0, stop: 0, notes: "", text: String(x) });
   const fault = (x) => problem(x?.problem ?? plain(x));
-  const shown = (v) => (typeof v === "string" ? "evaluated " + ocaml(v) + ' ""' : "failed " + ocaml(v.failed));
+  const shown = (v) => "evaluated " + ocaml(v) + ' ""';
   try {
     vastra.reply(eval(code), (ok, v) => (ok ? told(v.map(shown)) : fault(v)));
   } catch (x) {

@@ -5,8 +5,8 @@
   PermissionDenied
   (Other String))
 
-(native read-text (-> String (Task Error String)))
-(native write-text (-> String String (Task Error Unit)))
+(native read-text (-> String (Task (Result Error String))))
+(native write-text (-> String String (Task (Result Error Unit))))
 
 (fn describe-error [error]
   (match error

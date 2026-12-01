@@ -452,7 +452,7 @@ console.log("vastra serve's terminal, a REPL into the page:");
 check("an expression", await heard("3 : Int", ask("(+ 1 2)")), true);
 check("a task runs in the page", await heard("42 : Int", ask("@(task/map (task/succeed 41) inc)")), true);
 check("only with @: without it, a task is a value",
-  await heard("#<task> : (Task a Int)", ask("(task/succeed 41)")), true);
+  await heard("#<task> : (Task Int)", ask("(task/succeed 41)")), true);
 const shown = await text(".count");
 check("a name gives its live value", await heard(`${shown} : Int`, ask("total")), true);
 check("*1 is that value", await heard(`${shown} : Int`, ask("*1")), true);
@@ -465,11 +465,10 @@ check("a value the program cannot take is rejected",
 check("and the page is unchanged", await state(), ["100", "2"]);
 ask("@(count-by! +)");
 check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
-check("a task that fails says why", await heard('task failed: "no"', ask('@(task/fail "no")')), true);
-check("and gives no value: *1 is the one before", await heard("unit : Unit", ask("*1")), true);
-check("a definition whose task fails gives the REPL's error",
-  await heard('runtime error: this task failed with "no", and nothing takes the failure',
-    ask('(let lost @(task/fail "no")) (+ 1 2)')), true);
+check("what goes wrong is a value", await heard('(Err "no") : (Result String a)',
+  ask('@(task/succeed (Err "no"))')), true);
+check("result/or-stop ends the submission with the error",
+  await heard("runtime error: no", ask('(let lost @(result/or-stop (Err "no") (fn [why] why))) (+ 1 2)')), true);
 check("and keeps nothing", await heard("unknown name `lost`", ask("lost")), true);
 since = terminal.length;
 fs.appendFileSync(counterVas, "\n; saved again\n");
@@ -655,7 +654,7 @@ check("a handler reading a key the handover doesn't write is a type error",
 check("a handover decoding with no clause is refused",
   await heard("syntax error: decoding a JavaScript value needs an (Err why) clause",
     ask("(js/callback inc [n::Int])")), true);
-const greeted = ask('(js/to-json @(js/call greet ["prompt"]))');
+const greeted = ask('(js/to-json @(result/or-stop @(js/call greet ["prompt"]) js/describe-error))');
 check("an import is tried at the prompt",
   await heard('JString "hello, prompt")', greeted), true);
 

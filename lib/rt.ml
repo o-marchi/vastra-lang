@@ -25,20 +25,10 @@ let constructor name = fn name (fun args -> Ctor (name, args))
    waits for it to end; otherwise its value is shown. *)
 let show_mode = ref false
 let names = ref [] (* qualified → as typed in the program's file *)
-let failed = ref None
 
-(* The program's file and its text, which its errors are shown in. *)
-let source = ref ("", "")
-
-let top ~runs value ty (start, stop) next =
+let top ~runs value ty next =
   match value with
-  | Task t when runs && not !show_mode ->
-      t (fun outcome ->
-          (match outcome with
-          | Error e when !failed = None ->
-              failed := Some (Diagnostic.untaken { start; stop } (to_string e))
-          | _ -> ());
-          next ())
+  | Task t when runs && not !show_mode -> t (fun _ -> next ())
   | v ->
       let name n = Option.value (List.assoc_opt n !names) ~default:n in
       if !show_mode then print_endline (to_string ~name v ^ " : " ^ ty);
@@ -49,23 +39,13 @@ let ends : (int -> unit) ref = ref (fun code -> exit code)
 
 (* The program ends after its last line, and what it started stops with it:
    what is waiting never goes on. *)
-let finish () =
-  match !failed with
-  | Some d ->
-      prerr_endline (Diagnostic.render d (snd !source) (fst !source));
-      !ends 1
-  | None -> !ends !Builtins.exit_code
+let finish () = !ends !Builtins.exit_code
 
 (* A definition's @ at the top level: its task runs, and the definition
-   waits for its value, as the next line does; if it fails, the program stops. *)
-let now value (start, stop) next =
+   waits for its value, as the next line does. *)
+let now value next =
   match value with
-  | Task run -> (
-      run (function
-        | Ok v -> next v
-        | Error e ->
-            failed := Some (Diagnostic.untaken { start; stop } (to_string e));
-            finish ()))
+  | Task run -> run next
   | _ -> internal "running a definition's value that is not a task"
 
 (* par/ on every core. The domains live across calls, since starting them
@@ -141,6 +121,9 @@ let main ?(exit = Stdlib.exit) body =
     Clock.run ()
   with
   | () -> ()
+  | exception Diagnostic.Error d ->
+      prerr_endline (Diagnostic.render d "" "");
+      exit 1
   | exception Internal m ->
       prerr_endline (Diagnostic.render (Diagnostic.bug Diagnostic.nowhere m) "" "");
       exit 1

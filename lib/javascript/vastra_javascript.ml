@@ -776,16 +776,15 @@ let program ~show ?(typed = []) ?entry path source =
   (match Session.eval_source ~file:path s source with
   | Error d -> raise (Refused (Diagnostic.render d source path))
   | Ok _ -> ());
-  (* For a page's prompt: what was typed there before, as its session took it,
-     each with its expressions whose task failed, which gave no value; then
-     [entry], typed now. Where each starts among the forms. *)
+  (* For a page's prompt: what was typed there before, as its session took it;
+     then [entry], typed now. Where each starts among the forms. *)
   let traced () = List.length (Option.value s.trace ~default:[]) in
   let before = traced () in
   s.elsewhere <- true;
   List.iter
-    (fun (text, failed) ->
-      let push i r = if not (List.mem i failed) then Session.push_result s r in
-      if Result.is_ok (Session.eval_source s text) then List.iteri push s.results)
+    (fun text ->
+      if Result.is_ok (Session.eval_source s text) then
+        List.iter (Session.push_result s) s.results)
     typed;
   let now = traced () in
   Option.iter
@@ -2358,14 +2357,17 @@ let program ~show ?(typed = []) ?entry path source =
         p "const %s;" (String.concat ", " (List.map (fun (_, t, v) -> p "%s = %s" t v) next))
         :: List.map (fun (q, t, _) -> p "%s = %s;" q t) next)
     @ [ "continue;" ]
-  (* Runs a task: a call to what gives one, or a task value called, yielded
-     to the runtime, which runs it. *)
+  (* Runs a task: a call to what gives one, or a task value, yielded to the
+     runtime, which runs it. A task value is a function that gives the task,
+     unless a function given as a parameter made it: then it is the task. *)
   and run env (e : expr) =
     match e.kind with
     | Task_of x -> run env x
     | Call { func = { kind = Var ("vastra.console/print" as n); _ } as f; args } -> fst (native_call env n f args)
     | Call { func = { kind = Var n; _ } as f; args } when gives_task n && not (List.mem_assoc n env) ->
         "yield " ^ fst (native_call env n f args)
+    | Call { func = { kind = Var n; _ }; _ } when List.mem_assoc n env ->
+        p "yield %s(%s)" (native "started") (fst (expr env e))
     | _ -> p "yield %s()" (paren call (expr env e))
   and function_ ~env ?(task = false) ?self js (l : lambda) =
     in_function (fun () ->
@@ -2409,45 +2411,9 @@ let program ~show ?(typed = []) ?entry path source =
         (p "%s.length === %d" it (List.length ps) :: t, ns)
   in
   let show_value = shown in
-  (* A top-level task that can fail: how its failure is told, as vastra run
-     tells it, the diagnostic made now with the error's text left out. *)
-  let untaken = ref false in
   (* The program waits at its top, or sends: its code is a task the runtime
      runs, so the file also loads as a plain script. Imports stay outside it. *)
   let top_awaits = ref false and import_lines = ref [] in
-  let failure_type (task : expr) =
-    match type_of task with
-    | Some (Types.Con ("Task", [ (Types.Con _ | Types.Record _ | Types.Fun _) as err; _ ]))
-      when err <> Types.Con ("Never", []) ->
-        Some err
-    | _ -> None
-  in
-  let failing (task : expr) span =
-    Option.map
-      (fun err ->
-        untaken := true;
-        let text = Diagnostic.render (Diagnostic.untaken span "\000") source path in
-        let before, after = match String.split_on_char '\000' text with [ b; a ] -> (b, a) | _ -> (text, "") in
-        p "%s(x, %s, (e) => %s, %s)" (native "untake") (js_string before)
-          (show_value ~quoted:true (Some err) "e") (js_string after))
-      (failure_type task)
-  in
-  (* A definition typed at the prompt whose task fails: the error the REPL
-     gives, made now with the error's text left out, for the page to throw. *)
-  let at_prompt (task : expr) span =
-    match (failure_type task, entry) with
-    | Some err, Some typed ->
-        let d = Diagnostic.untaken span "\000" in
-        Some
-          (p "%s(x, (e) => %s, { label: %s, message: %s, start: %d, stop: %d, notes: %s, \
-              text: %s })"
-             (native "untold") (show_value ~names:true ~quoted:true (Some err) "e")
-             (js_string (Diagnostic.label d.phase)) (js_string d.message)
-             span.start span.stop
-             (js_string (String.concat "\n" d.notes))
-             (js_string (Diagnostic.render ~on_screen:true d typed "repl")))
-    | _ -> None
-  in
   let constructors = ref [] in
   (* Each piece is printed once the copies of generic functions are known. *)
   let pieces = ref [] and made = Hashtbl.create 8 and again = ref Never in
@@ -2469,7 +2435,7 @@ let program ~show ?(typed = []) ?entry path source =
         | _ -> Never);
       incr at;
       (match top with
-      | Def { name; value = { kind = Run task; span; _ }; _ } -> (
+      | Def { name; value = { kind = Run task; _ }; _ } ->
           top_awaits := true;
           (* _ is given a name of its own each time it drops a value. *)
           let n =
@@ -2477,23 +2443,9 @@ let program ~show ?(typed = []) ?entry path source =
               fresh ()
             else global name.name
           in
-          let told =
-            if !again = Typed then
-              Option.map (fun t -> [ p "throw %s;" t ]) (at_prompt task span)
-            else
-              Option.map
-                (fun t -> [ t ^ ";"; p "%s();" (native "finish-now") ])
-                (failing task (if shown then span else Diagnostic.nowhere))
-          in
-          match told with
-          | None ->
-              (* A name set! changes is a let. *)
-              let kind = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
-              List.iter line (stmts ~task:true [] task (fun v -> [ declare kind n v ]))
-          | Some told ->
-              if not (String.starts_with ~prefix:"$." n) then line (p "let %s;" n);
-              line (p "try {\n%s\n} catch (x) {\n%s\n}" (block (stmts ~task:true [] task (fun v -> [ p "%s = %s;" n v ])))
-                      (block told)))
+          (* A name set! changes is a let. *)
+          let kind = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
+          List.iter line (stmts ~task:true [] task (fun v -> [ declare kind n v ]))
       | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
       | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
           let copies () =
@@ -2562,15 +2514,8 @@ let program ~show ?(typed = []) ?entry path source =
           let given t v =
             [ p "results.push(%s);" v; p "shown.push(%s);" (as_shown t "results.at(-1)") ]
           in
-          let task = match e.kind with Run task -> type_of task | _ -> None in
-          match (e.kind, task) with
-          | Run e, Some (Types.Con ("Task", [ err; result ])) ->
-              let body = stmts ~task:true [] e (given (Some result)) in
-              let why = show_value ~names:true ~quoted:true (Some err) "e" in
-              let failed =
-                p "shown.push({ failed: %s(x, (e) => %s) });" (native "failure") why
-              in
-              line (p "try {\n%s\n} catch (x) {\n%s\n}" (block body) (block [ failed ]))
+          match e.kind with
+          | Run task -> List.iter line (stmts ~task:true [] task (given (type_of e)))
           | _ -> List.iter line (stmts [] e (given (type_of e))))
       (* An expression typed before gave its value then, and defines nothing. *)
       | Expr _ when !again = Before -> ()
@@ -2588,12 +2533,9 @@ let program ~show ?(typed = []) ?entry path source =
           line (p "console.log(%s + %s);" value (js_string (" : " ^ ty)))
       | Expr e when shown -> (
           match e.kind with
-          | Run task -> (
+          | Run task ->
               top_awaits := true;
-              let body = stmts ~task:true [] task (fun v -> [ v ^ ";" ]) in
-              match failing task e.span with
-              | None -> List.iter line body
-              | Some told -> line (p "try {\n%s\n} catch (x) {\n%s\n}" (block body) (block [ told ^ ";" ])))
+              List.iter line (stmts ~task:true [] task (fun v -> [ v ^ ";" ]))
           (* Run for what it does, a send! or a set!, as vastra run runs it. *)
           | _ -> List.iter line (stmts [] e (fun v -> [ v ^ ";" ])))
       | On { handler; waits; _ } -> (
@@ -2661,7 +2603,6 @@ let program ~show ?(typed = []) ?entry path source =
      ends, and what it started stops with it. *)
   let sends = Hashtbl.mem natives (internal "send") in
   if sends then line (p "%s();" (native "handle-sent"));
-  if !untaken then line (p "%s();" (native "finish"));
   List.iter
     (fun code -> pieces := (true, Always, fun () -> code) :: !pieces)
     (List.rev !helper_code);
@@ -2699,8 +2640,8 @@ let program ~show ?(typed = []) ?entry path source =
     wraps (String.concat "\n" ((p "%s();" anew :: ctors) @ texts picked))
   in
   (* What was typed at the prompt now, as a task for the page's answer: what it
-     shows, a text or { failed }, for each expression; the values it gave
-     become *1, unless it was only to see them. *)
+     shows for each expression; the values it gave become *1, unless it was
+     only to see them. *)
   let typed_code ~kept =
     let ctors = List.rev_map (fun (_, _, _, def) -> def) !typed_ctors in
     (* The copies of the program's generic functions, which the page may lack

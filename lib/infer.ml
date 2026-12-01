@@ -100,7 +100,7 @@ let empty_env =
           ("unique", { (primitive 0) with equatable = false });
           ("Dict", primitive 2);
           ("Form", { (primitive 0) with equatable = false });
-          ("Task", { (primitive 2) with equatable = false });
+          ("Task", { (primitive 1) with equatable = false });
           ("Running", { (primitive 0) with equatable = false });
         ]);
     ctors = Env.empty;
@@ -870,14 +870,10 @@ let explain c error expected found span site =
   let f = shown c.env in
   let context =
     match site with
-    | Argument { origin = Some "@"; _ } | Returned { origin = Some "@"; _ } ->
-        "tasks awaited together with @ must fail with the same error type: task/map-err \
-         converts one"
     | Returned { origin = Some "later"; _ } ->
-        "the clauses of later run on their own, so they cannot fail: handle each failure \
-         in them"
+        "the clauses of later run as a handler does, so each gives Unit"
     | Argument { func = Some "macro/later-dropping"; _ } ->
-        "later runs it on its own, so its clauses take each end: \
+        "its value would be dropped, so clauses take it: \
          (later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
     | Argument { origin = Some m; _ } -> Printf.sprintf "in this use of `%s`" (f m)
     | Argument { index; func = Some g; _ } ->
@@ -950,7 +946,7 @@ let explain c error expected found span site =
   let d =
     match site with
     | Argument { func = Some "macro/later-dropping"; _ } ->
-        { d with message = "this task can fail, and `later` has no clause for it" }
+        { d with message = "`later` without clauses takes a task that gives Unit" }
     | _ -> d
   in
   let numbers, acting =
@@ -970,8 +966,6 @@ let explain c error expected found span site =
   (* The rule for :why. *)
   Diagnostic.why
     (match (error, site) with
-    | _, (Argument { origin = Some "@"; _ } | Returned { origin = Some "@"; _ }) ->
-        "tasks-share-errors"
     | _, Returned { origin = Some "later"; _ }
     | _, Argument { func = Some "macro/later-dropping"; _ } ->
         "later"
@@ -1669,7 +1663,7 @@ and infer_kind c (e : Ast.expr) =
   | Task_of x -> (
       let ty = infer c x in
       let result = fresh c in
-      let task = Con ("Task", [ fresh c; result ]) in
+      let task = Con ("Task", [ result ]) in
       match resolve c ty with
       | Con ("Task", _) ->
           unify_at c task ty x.span Awaited;
@@ -1685,7 +1679,7 @@ and infer_kind c (e : Ast.expr) =
                ^ show_with (namer_of c) (zonk c other))))
   | Run task ->
       let result = fresh c in
-      unify_at c (Con ("Task", [ fresh c; result ])) (infer c task) task.span Awaited;
+      unify_at c (Con ("Task", [ result ])) (infer c task) task.span Awaited;
       result
   | Let { bindings; body; how } -> let_ c ~how e bindings body
   (* A par/let's bindings use none of each other's names (Analyze). *)
@@ -2400,14 +2394,9 @@ let rec as_vectors c ty =
   | _ -> ()
 
 (* A handler, of type (-> event (Option (-> r))): it takes window events,
-   or the messages the file's page handlers and views share. It cannot fail,
-   and ends with a value, or with a task its @s made. Gives whether it takes
-   window events, and the messages. *)
+   or the messages the file's page handlers and views share. It ends with
+   Unit, or with a task its @s made that gives Unit. *)
 let handles c env (handler : Ast.expr) ~waits ty =
-  let fail span message note =
-    Diagnostic.fail (Diagnostic.make ~why:"messages" Type span
-                       message |> Diagnostic.note note)
-  in
   (* The fix puts @ before the handler's last form. *)
   let unrun () =
     let run text =
@@ -2429,21 +2418,12 @@ let handles c env (handler : Ast.expr) ~waits ty =
       (match resolve c option with
       | Con ("Option", [ run ]) -> (
           match resolve c run with
-          | Fun ([], r, _) -> (
-              match resolve c r with
-              | Con ("Task", [ e; a ]) when waits -> (
-                  (try unify c e (con "Never")
-                   with Unify _ ->
-                     fail handler.span
-                       ("a handler cannot fail, and this one can fail with "
-                       ^ show_with (namer_of c) (zonk c e))
-                       "take each failure in a let's clause, as [(Err why) ...]");
-                  match resolve c a with
-                  | Con ("Task", _) -> unrun ()
-                  | _ -> ())
-              | Con ("Task", _) -> unrun ()
-              | _ -> ());
-              let value = match resolve c r with Con ("Task", [ _; a ]) -> a | r -> r in
+          | Fun ([], r, _) ->
+              (* A handler that waits is a task; its value is what the task gives. *)
+              let value =
+                match resolve c r with Con ("Task", [ a ]) when waits -> a | r -> r
+              in
+              (match resolve c value with Con ("Task", _) -> unrun () | _ -> ());
               dropped c handler.span value "this handler's last line"
           | _ -> ())
       | _ -> ());

@@ -14,9 +14,9 @@
 (let results ["waiting"])
 
 (fn fetch! [url]
-  (let result @(task/to-result (http/get-text url)))
+  (let result @(http/get-text url))
   (update! waiting (fn [left] (remove (fn [u] (= u url)) left)))
-  @(task/from-result result))
+  result)
 
 (fn describe [result]
   (match result
@@ -28,7 +28,6 @@
 
 (let _
   (later (task/concurrent (map fetch! urls))
-    [(Ok answers) (set! results (map describe answers))]
-    [(Err _) unit]))
+    [answers (set! results (map describe answers))]))
 
 (view "#app" (html [:div (items "waiting" waiting) (items "results" results)]))

@@ -4,9 +4,6 @@
 (type (Option a) None (Some a))
 (type (Result e a) (Ok a) (Err e))
 
-;; A type with no values: a (Task Never a) cannot fail.
-(type Never)
-
 (native unit Unit)
 
 ; Numbers
@@ -193,42 +190,35 @@
 (fn dec [n] (- n 1))
 (fn sum [numbers] (reduce + 0 numbers))
 
-;; Tasks: work that may fail with a typed error, run only when the runtime runs it.
-(native task/succeed (-> a (Task e a)))
-(native task/fail (-> e (Task e a)))
-(native task/from-result (-> (Result e a) (Task e a)))
+;; Tasks: work to do, run only when the runtime runs it, which gives a value.
+;; Work that can go wrong gives a Result.
+(native task/succeed (-> a (Task a)))
 ; These call their function when the task runs, so they take an action, and
 ; making the task changes nothing.
-(native task/map (-> (Task e a) (->? a b) (Task e b)))
-(native task/map-err (-> (Task e a) (->? e f) (Task f a)))
-(native task/and-then (-> (Task e a) (->? a (Task e b)) (Task e b)))
-(native task/recover (-> (Task e a) (->? e (Task f a)) (Task f a)))
-; Runs every task, one at a time, and gives their results in order, or the
-; first error.
-(native task/all (-> [(Task e a)] (Task e [a])))
+(native task/map (-> (Task a) (->? a b) (Task b)))
+(native task/and-then (-> (Task a) (->? a (Task b)) (Task b)))
+; Runs every task, one at a time, and gives their values in order.
+(native task/all (-> [(Task a)] (Task [a])))
 ; Starts every task, so tasks waiting for requests wait together. Each runs
-; to the end, and it gives every task's outcome, in the tasks' order.
-(native task/concurrent (-> [(Task e a)] (Task x [(Result e a)])))
-; The outcome of the first task to end, success or failure; the others stop.
-; A call takes two or more, written out. Each starts when the one before
-; waits, so in a tie the first written wins.
-(native task/race (-> (Task e a) (Task e a) (Task e a)))
-; The same for a vector built while the program runs: (Some answer), or None at
+; to the end, and it gives every task's value, in the tasks' order.
+(native task/concurrent (-> [(Task a)] (Task [a])))
+; The value of the first task to end; the others stop. A call takes two or
+; more, written out. Each starts when the one before waits, so in a tie the
+; first written wins.
+(native task/race (-> (Task a) (Task a) (Task a)))
+; The same for a vector built while the program runs: (Some value), or None at
 ; once when it is empty.
-(native task/first-of (-> [(Task e a)] (Task e (Option a))))
+(native task/first-of (-> [(Task a)] (Task (Option a))))
 ; later: starts the task and gives back the running task at once; when the
-; task ends, the handler gets its outcome, and runs as a task that cannot fail.
-(native macro/later (-> (Task e a) (->? (Result e a) (Task Never b)) (Task f Running)))
-; later without clauses: a task that cannot fail, whose success is dropped.
-(native macro/later-dropping (-> (Task Never a) (Task f Running)))
+; task ends, the handler gets its value, and runs as a handler does.
+(native macro/later (-> (Task a) (->? a (Task Unit)) (Task Running)))
+; later without clauses: a task whose value is Unit.
+(native macro/later-dropping (-> (Task Unit) (Task Running)))
 ; Stops a running task where it waits: it never goes on, and its later clauses
 ; never run. Stopping one that has ended does nothing.
 (native stop! (->! Running Unit))
 ; A running task that has ended, for a name to start with.
 (native task/ended Running)
-; The inverse of task/from-result: a task that cannot fail, its failure a value.
-(fn task/to-result [task]
-  (task/recover (task/map task Ok) (fn [e] (task/succeed (Err e)))))
 ; Parallel work is pure code: these give what map and filter give, and a
 ; native build runs their parts on every core, so they take no action.
 (native par/map (-> (-> a b) [a] [b]))
@@ -242,6 +232,7 @@
 (fn option/and-then [o f] (match o [(Some x) (f x)] [None None]))
 (fn option/or [o default] (match o [(Some x) x] [None default]))
 (fn option/some? [o] (match o [(Some _) true] [None false]))
+(fn option/to-result [o error] (match o [(Some x) (Ok x)] [None (Err error)]))
 
 ; Result
 (fn result/map [r f] (match r [(Ok x) (Ok (f x))] [(Err e) (Err e)]))
@@ -251,3 +242,6 @@
 (fn result/err? [r] (match r [(Ok _) false] [(Err _) true]))
 ; Native, because building vectors one conj at a time copies them each time.
 (native result/partition (-> [(Result e a)] {:ok [a] :err [e]}))
+; (Ok v) gives v; (Err why) stops the program there, with (describe why)
+; shown as a runtime error.
+(native result/or-stop (-> (Result e a) (-> e String) (Task a)))

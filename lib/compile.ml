@@ -119,7 +119,7 @@ let needed ?(roots = []) entries =
   List.iter visit roots;
   seen
 
-let generate ~show ?(window = false) ?(names = []) ~source entries =
+let generate ~show ?(window = false) ?(names = []) entries =
   let how = globals entries in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
@@ -359,12 +359,9 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
   let statement (top, outcome, shown) =
     let text = Session.outcome_to_string outcome in
     match top with
-    | Def { name; value = { kind = Run task; span; _ }; _ } ->
+    | Def { name; value = { kind = Run task; _ }; _ } ->
         incr waits;
-        (* Spans are in the program's file; a module's has none there. *)
-        let span = if shown then span else Diagnostic.nowhere in
-        p "Rt.now %s (%d, %d) (fun v ->\n%s" (expr [] task) span.start span.stop
-          (define name.name "v")
+        p "Rt.now %s (fun v ->\n%s" (expr [] task) (define name.name "v")
         ^ say shown text
     | (Def { name; _ } | Native { name; _ }) when not (used name.name) ->
         say shown text
@@ -405,8 +402,7 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
         let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
         if shown then (
           incr waits;
-          p "Rt.top ~runs:%b %s %S (%d, %d) (fun () ->\n" runs (expr [] e) ty e.span.start
-            e.span.stop)
+          p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (expr [] e) ty)
         else ""
     (* Handlers and views go to the runtime as they come. *)
     | On { handler; window; _ } ->
@@ -461,7 +457,6 @@ let generate ~show ?(window = false) ?(names = []) ~source entries =
   "[@@@warning \"-a\"]\nopen Vastra\n\nlet () =\n"
   ^ (if window then "  Vastra_window.install ();\n" else "")
   ^ "  Rt.show_mode := " ^ string_of_bool show ^ ";\n"
-  ^ p "  Rt.source := (%S, %S);\n" (fst source) (snd source)
   ^ p "  Rt.names := [ %s ];\n"
       (String.concat "; " (List.map (fun (n, m) -> p "(%S, %S)" n m) names))
   ^ "  Rt.main (fun () ->\n" ^ String.concat "" cells
@@ -493,7 +488,7 @@ let program ~show path source =
       let window = List.mem "vastra.window" s.state.loaded in
       let entries = List.rev (Option.value s.trace ~default:[]) in
       let library = if window then "vastra.window" else "vastra" in
-      match generate ~show ~window ~names ~source:(path, source) entries with
+      match generate ~show ~window ~names entries with
       | code -> Ok (code, library)
       | exception Unsupported (what, span) ->
           Error

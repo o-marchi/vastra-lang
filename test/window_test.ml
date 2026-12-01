@@ -17,7 +17,8 @@ let program =
   {|(ns test (:require [vastra.window :as window] [vastra.console :as console]))
 (let events [])
 (let frames 0)
-(let screen @(window/open {:title "test" :width 3 :height 2 :scale 1}))
+(let screen @(result/or-stop @(window/open {:title "test" :width 3 :height 2 :scale 1})
+                             window/describe-error))
 (on (window/Frame seconds held)
   (update! frames inc)
   (update! events #(conj % (str "Frame " (pr-str held) " "
@@ -40,7 +41,8 @@ let steps = {|(ns steps)
 
 let several =
   {|(ns several (:require [vastra.window :as window] [steps]))
-(let screen @(window/open {:title "several" :width 3 :height 2 :scale 1}))
+(let screen @(result/or-stop @(window/open {:title "several" :width 3 :height 2 :scale 1})
+                             window/describe-error))
 (on (window/Frame _ _)
   (steps/step!)
   (if (= steps/n 3) @(window/close screen) unit))

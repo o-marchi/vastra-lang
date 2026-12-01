@@ -23,12 +23,12 @@
 
 ; Each is told the type of its answer by the :: on its let; with none,
 ; the answer is a Value. A Promise is waited for.
-(native global (-> String (Task Error (Told Value))))
-(native get (-> Value String (Task Error (Told Value))))
-(native call* (-> Value [Value] (Task Error (Told Value))))
-(native method* (-> Value String [Value] (Task Error (Told Value))))
-(native new* (-> Value [Value] (Task Error (Told Value))))
-(native set (-> Value String a (Task Error Unit)))
+(native global (-> String (Task (Result Error (Told Value)))))
+(native get (-> Value String (Task (Result Error (Told Value)))))
+(native call* (-> Value [Value] (Task (Result Error (Told Value)))))
+(native method* (-> Value String [Value] (Task (Result Error (Told Value)))))
+(native new* (-> Value [Value] (Task (Result Error (Told Value)))))
+(native set (-> Value String a (Task (Result Error Unit))))
 
 ; A value going to JavaScript, by the rules for JSON: maps become objects,
 ; vectors arrays, a constructor its outside word, None null.

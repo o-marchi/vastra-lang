@@ -53,10 +53,6 @@ let bug span message =
 
 (* A top-level task that failed: the same error from vastra run, the REPL's
    definitions and a built program. *)
-let untaken span error =
-  make ~why:"task-failed" Runtime span
-    (Printf.sprintf "this task failed with %s, and nothing takes the failure" error)
-  |> note "a let's clause takes it: (let text @(file/read-text path) [(Err why) ...])"
 let fail d = raise (Error d)
 
 let label = function

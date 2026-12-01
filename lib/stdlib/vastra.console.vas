@@ -1,4 +1,4 @@
 (ns vastra.console "Printing lines, as tasks that cannot fail.")
 
-(native print (-> String (Task e Unit)))
-(native print-error (-> String (Task e Unit)))
+(native print (-> String (Task Unit)))
+(native print-error (-> String (Task Unit)))

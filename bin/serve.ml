@@ -75,13 +75,13 @@ let check file p =
 (* Each page program printed with --live, by its file: a session that has
    checked what the page runs, so it takes each save and what is typed at the
    prompt as the page's own session would; what the page's vastra part gives;
-   the top-level expressions it ran; what its prompt took, each with its
-   expressions whose task failed; and what was typed there, printed. *)
+   the top-level expressions it ran; what its prompt took; and what was
+   typed there, printed. *)
 type live = {
   session : Session.t;
   kept : string list;
   expressions : (string option * string) list;
-  mutable typed : (string * int list) list;
+  mutable typed : string list;
   printed : (Digest.t, string) Hashtbl.t;
 }
 
@@ -428,15 +428,12 @@ let printed_entry l vas source arg ~peek =
               Ok code))
 
 (* The parts serve's session gave an evaluation, each expression's with the
-   value the page gave it, or why its task failed; and the place of each that
-   failed. *)
-let rec filled (parts : Session.part list) (given : Session.part list) i =
+   value the page gave it. *)
+let rec filled (parts : Session.part list) (given : Session.part list) =
   match (parts, given) with
   | Outcome (Evaluated { ty; _ }) :: rest, Outcome (Evaluated { value; _ }) :: more ->
-      (Session.Outcome (Evaluated { value; ty }), None) :: filled rest more (i + 1)
-  | Outcome (Evaluated _) :: rest, failed :: more ->
-      (failed, Some i) :: filled rest more (i + 1)
-  | part :: rest, given -> (part, None) :: filled rest given i
+      Session.Outcome (Evaluated { value; ty }) :: filled rest more
+  | part :: rest, given -> part :: filled rest given
   | [], _ -> []
 
 (* What a page that runs [vas] printed answers to an evaluation: serve's
@@ -465,7 +462,7 @@ let typed_answer page vas request arg =
               | Error why -> Error [ Session.refused why ]
               | Ok code ->
                   let at = List.length l.typed in
-                  if not peek then l.typed <- l.typed @ [ (arg, []) ];
+                  if not peek then l.typed <- l.typed @ [ arg ];
                   Ok (l, at, state, parts, asked, code))
         | _ -> Error [ Session.refused "this page's program is not known yet" ])
   in
@@ -478,22 +475,16 @@ let typed_answer page vas request arg =
       let outcome = function Session.Outcome _ -> true | _ -> false in
       let given, others = List.partition outcome (waited request (id, page) 1000) in
       if List.exists problem others then (
-        (* A definition whose task failed in the page: kept nowhere, as a failed
-           submission isn't. *)
+        (* What failed in the page is kept nowhere, as a failed submission isn't. *)
         Mutex.protect checking (fun () ->
             l.session.state <- state;
             l.session.globals := state.values;
             l.typed <- List.filteri (fun i _ -> i <> at) l.typed);
         others)
-      else
-        let filled = filled parts given 0 in
-        let failed = List.filter_map snd filled in
-        let push i r = if not (List.mem i failed) then Session.push_result l.session r in
-        let failures j (t, f) = if j = at then (t, failed) else (t, f) in
+      else (
         if not peek then
           Mutex.protect checking (fun () ->
-              List.iteri push results;
-              l.typed <- List.mapi failures l.typed);
+              List.iter (Session.push_result l.session) results);
         let kept =
           if changed = [] then []
           else
@@ -502,7 +493,7 @@ let typed_answer page vas request arg =
                  with (save the file to start it again)"
                 (quoted changed) ]
         in
-        others @ List.map fst filled @ List.map (fun n -> Session.Note n) (notes @ kept)
+        others @ filled parts given @ List.map (fun n -> Session.Note n) (notes @ kept))
 
 (* What a page that runs [vas] printed answers to the REPL: an evaluation as
    above, :dir with the page's values, the rest serve's session alone. *)

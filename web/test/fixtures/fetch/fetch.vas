@@ -10,18 +10,18 @@
 
 ; Loads a person, and describes either the person or what went wrong.
 (fn load [url]
-  (-> (http/get-text url)
-      (task/map-err http/describe-error)
-      (task/and-then (fn [text] (task/from-result (decode/run person text))))
-      (task/map (fn [p] (str (:name p) " is " (:age p))))
-      (task/recover (fn [problem] (task/succeed (str "failed: " problem))))))
+  (match @(http/get-text url)
+    [(Err why) (str "failed: " (http/describe-error why))]
+    [(Ok text)
+     (match (decode/run person text)
+       [(Err why) (str "failed: " why)]
+       [(Ok p) (str (:name p) " is " (:age p))])]))
 
 (let lines ["loading"])
 
 ; The answers come after the page has loaded: later sets the lines then.
 (let _
   (later (task/all [(load "data.json") (load "missing.json") (load "bad.json")])
-    [(Ok loaded) (set! lines loaded)]
-    [(Err _) unit]))
+    [loaded (set! lines loaded)]))
 
 (view "#app" (html/element "ul" [] (map (fn [line] (html [:li (html/text line)])) lines)))

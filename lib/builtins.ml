@@ -9,6 +9,8 @@ let wrong name =
 let fn name run = (name, Builtin { builtin_name = name; run })
 let some v = Ctor ("Some", [ v ])
 let none = Ctor ("None", [])
+let ok v = Ctor ("Ok", [ v ])
+let err e = Ctor ("Err", [ e ])
 let option = function Some v -> some v | None -> none
 let call f args = !apply f args
 let truthy name = function Bool b -> b | _ -> wrong name
@@ -116,41 +118,36 @@ let all_tasks tasks k =
   (* A task that finishes at once is followed from here, not from inside it, so
      the stack does not grow with the number of tasks (JavaScript's is small). *)
   let rec go i =
-    if i = Array.length tasks then k (Ok (Vector results))
+    if i = Array.length tasks then k (Vector results)
     else
       let running = ref true and finished = ref false in
-      run_task tasks.(i) (function
-        | Ok v ->
-            results.(i) <- v;
-            if !running then finished := true else go (i + 1)
-        | Error e -> k (Error e));
+      run_task tasks.(i) (fun v ->
+          results.(i) <- v;
+          if !running then finished := true else go (i + 1));
       running := false;
       if !finished then go (i + 1)
   in
   go 0
 
-(* A task's outcome as a value: Ok or Err. *)
-let outcome = function Ok v -> Ctor ("Ok", [ v ]) | Error e -> Ctor ("Err", [ e ])
-
 (* task/concurrent: each task starts when the one before has finished or
    waits for something outside the program, so tasks that wait, wait together.
-   Each runs to the end, and it gives every outcome, in the tasks' order. A
+   Each runs to the end, and it gives every value, in the tasks' order. A
    task that finishes at once returns here, so the stack stays flat. *)
 let concurrent_tasks tasks k =
   let n = Array.length tasks in
-  let outcomes = Array.make n Unit and left = ref n in
-  if n = 0 then k (Ok (Vector outcomes))
+  let values = Array.make n Unit and left = ref n in
+  if n = 0 then k (Vector values)
   else
     Array.iteri
       (fun i task ->
-        run_task task (fun r ->
-            outcomes.(i) <- outcome r;
+        run_task task (fun v ->
+            values.(i) <- v;
             decr left;
-            if !left = 0 then k (Ok (Vector outcomes))))
+            if !left = 0 then k (Vector values)))
       tasks
 
 (* task/race and task/first-of: the tasks start in order, each in a running
-   of its own; the first to end gives the outcome, and the others stop. One
+   of its own; the first to end gives its value, and the others stop. One
    that ends at once leaves the rest unstarted, so in a tie the first written
    wins. A vector races in one loop, so a long one doesn't deepen the stack. *)
 let race_tasks tasks k =
@@ -171,7 +168,7 @@ let race_tasks tasks k =
     tasks
 
 (* later: the task runs in a running of its own, which only stop! or the
-   program's end stops. When it ends, the handler gets its outcome and
+   program's end stops. When it ends, the handler gets its value and
    runs as the program's, as a handler does. *)
 let later task handler =
   Task
@@ -180,8 +177,8 @@ let later task handler =
       within r (fun () ->
           run_task task (fun result ->
               within program (fun () ->
-                  run_task (handler (outcome result)) ignore)));
-      k (Ok (Running r)))
+                  run_task (handler result) ignore)));
+      k (Running r))
 
 (* The error kinds, whatever the platform's wording (OCaml's, or Node's under js_of_ocaml). *)
 let file_error message =
@@ -398,30 +395,15 @@ let all =
       | [ Dict d ] ->
           of_list (List.map (fun (k, v) -> Record [ ("key", k); ("value", v) ]) d)
       | _ -> wrong "dict/entries");
-    (* Tasks: [run] performs the work and gives Ok value or Err error. *)
+    (* Tasks: [run] does the work and calls back with its value. *)
     fn "task/succeed" (function
-      | [ v ] -> Task (fun k -> k (Ok v))
+      | [ v ] -> Task (fun k -> k v)
       | _ -> wrong "task/succeed");
-    fn "task/fail" (function
-      | [ e ] -> Task (fun k -> k (Error e))
-      | _ -> wrong "task/fail");
-    fn "task/from-result" (function
-      | [ Ctor ("Ok", [ v ]) ] -> Task (fun k -> k (Ok v))
-      | [ Ctor ("Err", [ e ]) ] -> Task (fun k -> k (Error e))
-      | _ -> wrong "task/from-result");
     fn "task/map" (function
-      | [ Task t; f ] ->
-          Task (fun k -> t (fun r -> k (Result.map (fun v -> call f [ v ]) r)))
+      | [ Task t; f ] -> Task (fun k -> t (fun v -> k (call f [ v ])))
       | _ -> wrong "task/map");
-    fn "task/map-err" (function
-      | [ Task t; f ] ->
-          Task (fun k -> t (fun r -> k (Result.map_error (fun e -> call f [ e ]) r)))
-      | _ -> wrong "task/map-err");
     fn "task/and-then" (function
-      | [ Task t; f ] ->
-          Task
-            (fun k ->
-              t (function Ok v -> run_task (call f [ v ]) k | Error e -> k (Error e)))
+      | [ Task t; f ] -> Task (fun k -> t (fun v -> run_task (call f [ v ]) k))
       | _ -> wrong "task/and-then");
     fn "task/all" (function
       | [ Vector tasks ] -> Task (fun k -> all_tasks tasks k)
@@ -433,28 +415,31 @@ let all =
       | [ a; b ] -> Task (fun k -> race_tasks [| a; b |] k)
       | _ -> wrong "task/race");
     fn "task/first-of" (function
-      | [ Vector [||] ] -> Task (fun k -> k (Ok none))
-      | [ Vector tasks ] ->
-          Task (fun k -> race_tasks tasks (fun r -> k (Result.map some r)))
+      | [ Vector [||] ] -> Task (fun k -> k none)
+      | [ Vector tasks ] -> Task (fun k -> race_tasks tasks (fun v -> k (some v)))
       | _ -> wrong "task/first-of");
     fn "macro/later" (function
       | [ task; handler ] -> later task (fun o -> call handler [ o ])
       | _ -> wrong "macro/later");
     fn "macro/later-dropping" (function
-      | [ task ] -> later task (fun _ -> Task (fun k -> k (Ok Unit)))
+      | [ task ] -> later task (fun _ -> Task (fun k -> k Unit))
       | _ -> wrong "macro/later-dropping");
+    fn "result/or-stop" (function
+      | [ Ctor ("Ok", [ v ]); _ ] -> Task (fun k -> k v)
+      | [ Ctor ("Err", [ e ]); describe ] ->
+          Task
+            (fun _ ->
+              match call describe [ e ] with
+              | Str why ->
+                  Diagnostic.fail (Diagnostic.make Runtime Diagnostic.nowhere why)
+              | _ -> wrong "result/or-stop")
+      | _ -> wrong "result/or-stop");
     fn "stop!" (function
       | [ Running r ] ->
           stop r;
           Unit
       | _ -> wrong "stop!");
     ("task/ended", Running { stopped = true; waits = Hashtbl.create 0 });
-    fn "task/recover" (function
-      | [ Task t; f ] ->
-          Task
-            (fun k ->
-              t (function Ok v -> k (Ok v) | Error e -> run_task (call f [ e ]) k))
-      | _ -> wrong "task/recover");
     (* Files, the console and the command line (modules vastra.file, vastra.console, vastra.cli). *)
     fn "vastra.file/read-text" (function
       | [ Str path ] ->
@@ -462,12 +447,12 @@ let all =
             (fun k ->
               k
                 (match In_channel.with_open_bin path In_channel.input_all with
-                | s when String.is_valid_utf_8 s -> Ok (Str s)
+                | s when String.is_valid_utf_8 s -> ok (Str s)
                 | _ ->
-                    Error
+                    err
                       (Ctor
                          ("vastra.file/Other", [ Str "the file is not valid UTF-8 text" ]))
-                | exception Sys_error m -> Error (file_error m)))
+                | exception Sys_error m -> err (file_error m)))
       | _ -> wrong "read-text");
     fn "vastra.file/write-text" (function
       | [ Str path; Str text ] ->
@@ -477,49 +462,49 @@ let all =
                 (match
                    Out_channel.with_open_bin path (fun oc -> output_string oc text)
                  with
-                | () -> Ok Unit
-                | exception Sys_error m -> Error (file_error m)))
+                | () -> ok Unit
+                | exception Sys_error m -> err (file_error m)))
       | _ -> wrong "write-text");
     fn "vastra.console/print" (function
       | [ Str s ] ->
           Task
             (fun k ->
               !print s;
-              k (Ok Unit))
+              k Unit)
       | _ -> wrong "print");
     fn "vastra.console/print-error" (function
       | [ Str s ] ->
           Task
             (fun k ->
               !print_error s;
-              k (Ok Unit))
+              k Unit)
       | _ -> wrong "print-error");
-    ("vastra.clock/now", Task (fun k -> k (Ok (Float (Unix.gettimeofday ())))));
-    ("vastra.clock/elapsed", Task (fun k -> k (Ok (Float (Clock.elapsed ())))));
+    ("vastra.clock/now", Task (fun k -> k (Float (Unix.gettimeofday ()))));
+    ("vastra.clock/elapsed", Task (fun k -> k (Float (Clock.elapsed ()))));
     (* The platform's randomness, made once and drawn from for each seed. *)
     ( "vastra.random/seed",
       Task
         (fun k ->
           let bits = Random.State.bits32 (Lazy.force entropy) in
-          k (Ok (Record [ ("state", Fixed (Num.U32, bits)) ]))) );
+          k (Record [ ("state", Fixed (Num.U32, bits)) ])) );
     (* NaN is not more than zero either: it returns at once. *)
     fn "vastra.clock/sleep" (function
       | [ Float s ] ->
           Task
             (fun k ->
               if s > 0. then
-                wait (fun ended -> Clock.after s (fun () -> ended (Ok Unit))) k
-              else k (Ok Unit))
+                wait (fun ended -> Clock.after s (fun () -> ended Unit)) k
+              else k Unit)
       | _ -> wrong "sleep");
     ( "vastra.cli/args",
-      Task (fun k -> k (Ok (of_list (List.map (fun a -> Str a) !program_args)))) );
+      Task (fun k -> k (of_list (List.map (fun a -> Str a) !program_args))) );
     fn "vastra.cli/exit" (function
       | [ Int n ] ->
           Task
             (fun k ->
               exit_code := small n;
               !ending ();
-              k (Ok Unit))
+              k Unit)
       | _ -> wrong "exit");
     (* A child of html, as the elements and text it puts in its place. *)
     fn "vastra.html/child" (fun args ->

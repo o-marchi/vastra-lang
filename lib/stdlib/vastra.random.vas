@@ -7,7 +7,7 @@
 (type Seed {:state U32})
 
 ; A seed from the platform's randomness: a different one each run.
-(native seed (Task e Seed))
+(native seed (Task Seed))
 
 ; A seed from a number, for numbers that are the same every run.
 (fn from [n] {:state (to-u32 n)})

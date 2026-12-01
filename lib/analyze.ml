@@ -458,7 +458,6 @@ and new_value (form : Reader.node) op (n : Reader.node) rest =
    it succeeds, a task behind @, a Result or an Option, and the clauses take
    the failure, as a match's do. A clause gives the body's value. *)
 and failing (form : Reader.node) b (value : Reader.node) clauses =
-  let node f = { value with form = f } in
   let success = ref "Ok" in
   let clause span (p : pattern) lines =
     (match p.pat with
@@ -469,13 +468,6 @@ and failing (form : Reader.node) b (value : Reader.node) clauses =
           "a clause of let takes a failure: (Err pattern) or None"
           "the name gets what succeeds; the clauses say what happens otherwise");
     expression_body span "clause" (List.map fst (pattern_vars p)) lines
-  in
-  (* A task's failure is a value, matched like a Result's. *)
-  let value =
-    match value.form with
-    | List [ ({ form = Symbol "await"; _ } as at); task ] ->
-        node (List [ at; node (List [ node (Symbol "task/to-result"); task ]) ])
-    | _ -> value
   in
   let scrutinee, clauses = match_parts "let" form.span (value :: clauses) clause in
   let pat = if b.name = "_" then PWild else PVar b.name in
