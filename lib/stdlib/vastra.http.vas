@@ -1,6 +1,5 @@
 (ns vastra.http
-  "Requests over HTTP, as tasks."
-  (:target :js))
+  "Requests over HTTP, as tasks.")
 
 ; Header names are lowercase, and a repeated header's values are joined with ", ".
 (type Answer

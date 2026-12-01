@@ -82,6 +82,15 @@ def write_files(directory, source):
     return parts[0]
 
 
+def given_input(args, directory):
+    """A run line's input: `< file` names a file of the case's; otherwise none, so
+    a program that reads the terminal never waits on the one running the suite."""
+    if "<" in args:
+        i = args.index("<")
+        return args[:i], open(os.path.join(directory, args[i + 1]), "rb")
+    return args, subprocess.DEVNULL
+
+
 def outcome(result):
     return {"exit": result.returncode, "stdout": result.stdout.decode("utf-8", "replace"),
             "stderr": result.stderr.decode("utf-8", "replace")}
@@ -92,8 +101,9 @@ def run_compiled(binary, mode, name, source, workdir, js=False, readable=False, 
     directory = os.path.join(workdir, name.replace("/", "_"))
     os.makedirs(directory, exist_ok=True)
     source = write_files(directory, source)
+    stdin = subprocess.DEVNULL
     if mode == "run":
-        args = source.split("\n", 1)[0].split()
+        args, stdin = given_input(source.split("\n", 1)[0].split(), directory)
     else:
         args = [name.replace("/", "_") + ".vas"]
         with open(os.path.join(directory, args[0]), "w", encoding="utf-8") as f:
@@ -108,7 +118,7 @@ def run_compiled(binary, mode, name, source, workdir, js=False, readable=False, 
             return outcome(built)
         return outcome(built)
     command = (["node", program] if js else [program]) + args[1:]
-    return outcome(subprocess.run(command, cwd=directory, capture_output=True, timeout=60))
+    return outcome(subprocess.run(command, cwd=directory, stdin=stdin, capture_output=True, timeout=60))
 
 
 def run(binary, mode, name, source, workdir):
@@ -117,8 +127,9 @@ def run(binary, mode, name, source, workdir):
         workdir = os.path.join(workdir, name)
         os.makedirs(workdir, exist_ok=True)
         source = write_files(workdir, source)
-        args = source.split("\n", 1)[0].split()
-        result = subprocess.run([binary, "run"] + args, cwd=workdir, capture_output=True, timeout=60)
+        args, stdin = given_input(source.split("\n", 1)[0].split(), workdir)
+        result = subprocess.run([binary, "run"] + args, cwd=workdir, stdin=stdin, capture_output=True,
+                                timeout=60)
         return {"exit": result.returncode, "stdout": result.stdout.decode("utf-8", "replace"),
                 "stderr": result.stderr.decode("utf-8", "replace")}
     filename = name.replace("/", "_") + ".vas"
@@ -128,7 +139,8 @@ def run(binary, mode, name, source, workdir):
     with open(os.path.join(workdir, filename), "w", encoding="utf-8") as f:
         f.write(source)
     if mode == "file":
-        result = subprocess.run([binary, filename], cwd=workdir, capture_output=True, timeout=60)
+        result = subprocess.run([binary, filename], cwd=workdir, stdin=subprocess.DEVNULL, capture_output=True,
+                                timeout=60)
     else:
         with open(os.path.join(workdir, filename), "rb") as stdin:
             result = subprocess.run([binary], cwd=workdir, stdin=stdin, capture_output=True, timeout=60)

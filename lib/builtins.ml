@@ -41,7 +41,8 @@ let int_div name op =
   fn name (function
     | [ _; b ] when Z.equal (whole name b) Z.zero -> none
     | [ Int a; Int b ] -> some (Int (op a b))
-    | [ Fixed (f, a); b ] -> some (Fixed (f, Num.of_z f (op (Num.to_z f a) (whole name b))))
+    | [ Fixed (f, a); b ] ->
+        some (Fixed (f, Num.of_z f (op (Num.to_z f a) (whole name b))))
     | _ -> wrong name)
 
 (* to-u8 to to-i32 wrap a whole number, as C's casts do, and clamp a
@@ -109,7 +110,6 @@ let run_task task k = match task with Task t -> t k | _ -> wrong "a task"
 (* par/: [| f 0; ...; f (n - 1) |]. A native build computes it on every
    core (Rt.parallel); [f] is pure, so the result is the same. *)
 let parallel : (int -> (int -> Value.t) -> Value.t array) ref = ref Array.init
-
 let cores = Domain.recommended_domain_count () (* 1 in JavaScript *)
 
 (* task/all, one task after another, everywhere: tasks change names. *)
@@ -176,8 +176,7 @@ let later task handler =
       let r = running () in
       within r (fun () ->
           run_task task (fun result ->
-              within program (fun () ->
-                  run_task (handler result) ignore)));
+              within program (fun () -> run_task (handler result) ignore)));
       k (Running r))
 
 (* The error kinds, whatever the platform's wording (OCaml's, or Node's under js_of_ocaml). *)
@@ -197,6 +196,138 @@ let pad name side =
     | _ -> wrong name)
 
 let entropy = lazy (Random.State.make_self_init ())
+
+(* Waits on something outside the program that [finished] tells has ended,
+   looking every hundredth of a second, so the program's other tasks and
+   timers go on meanwhile. Gives what calls it off. *)
+let poll finished ended =
+  let timer = ref ignore in
+  let rec look () =
+    match finished () with Some v -> ended v | None -> timer := Clock.after 0.01 look
+  in
+  look ();
+  fun () -> !timer ()
+
+(* A GET, natively: the curl program fetches it into files. Its outcome is the
+   answer {status, headers, body}, header names lowercase and a repeated one's
+   values joined with ", ", or why there is none. Stopping the task stops curl. *)
+let request url ended =
+  let file suffix = Filename.temp_file "vastra" suffix in
+  let body = file ".body"
+  and head = file ".head"
+  and code = file ".code"
+  and why = file ".why" in
+  let read f =
+    try In_channel.with_open_bin f In_channel.input_all with Sys_error _ -> ""
+  in
+  let clean () =
+    List.iter
+      (fun f -> try Sys.remove f with Sys_error _ -> ())
+      [ body; head; code; why ]
+  in
+  let network message =
+    Error (Ctor ("vastra.http/NetworkError", [ Str ("cannot reach " ^ url ^ message) ]))
+  in
+  let out = Unix.openfile code [ O_WRONLY; O_TRUNC ] 0o600
+  and errs = Unix.openfile why [ O_WRONLY; O_TRUNC ] 0o600 in
+  let curl =
+    [| "curl"; "-sS"; "-L"; "-o"; body; "-D"; head; "-w"; "%{http_code}"; "--"; url |]
+  in
+  let pid =
+    try Some (Unix.create_process "curl" curl Unix.stdin out errs)
+    with Unix.Unix_error _ -> None
+  in
+  Unix.close out;
+  Unix.close errs;
+  let answer () =
+    (* After redirects, the last block of headers is the answer's. *)
+    let blocks = Str.split (Str.regexp "\r?\n\r?\n") (read head) in
+    let lines =
+      match List.rev blocks with
+      | last :: _ -> List.tl (String.split_on_char '\n' last)
+      | [] -> []
+    in
+    let header d line =
+      match String.index_opt line ':' with
+      | Some i ->
+          let k = Str (String.lowercase_ascii (String.trim (String.sub line 0 i))) in
+          let v = String.trim (String.sub line (i + 1) (String.length line - i - 1)) in
+          let v =
+            match List.assoc_opt k d with Some (Str old) -> old ^ ", " ^ v | _ -> v
+          in
+          dict_insert k (Str v) d
+      | None -> d
+    in
+    let status = Option.value (int_of_string_opt (read code)) ~default:0 in
+    let answer =
+      Record
+        [
+          ("status", Int (Z.of_int status));
+          ("headers", Dict (List.fold_left header [] lines));
+          ("body", Str (read body));
+        ]
+    in
+    if status >= 200 && status < 300 then Ok answer
+    else Error (Ctor ("vastra.http/BadStatus", [ Int (Z.of_int status); answer ]))
+  in
+  match pid with
+  | None ->
+      clean ();
+      ended (network ": there is no curl program to make requests with");
+      ignore
+  | Some pid ->
+      let ended_ outcome =
+        clean ();
+        ended outcome
+      in
+      let finished () =
+        match Unix.waitpid [ WNOHANG ] pid with
+        | 0, _ -> None
+        | _, WEXITED 0 -> Some (answer ())
+        | _ -> Some (network (": " ^ String.trim (read why)))
+      in
+      let stop = poll finished ended_ in
+      fun () ->
+        stop ();
+        (try
+           Unix.kill pid Sys.sigterm;
+           ignore (Unix.waitpid [] pid)
+         with Unix.Unix_error _ -> ());
+        clean ()
+
+(* What is typed into the terminal and not yet read, up to the end of input. *)
+let typed = Buffer.create 256
+let input_ended = ref false
+
+(* The next line typed, without its end, or None at the end of input. *)
+let read_line ended =
+  let line () =
+    let s = Buffer.contents typed in
+    match String.index_opt s '\n' with
+    | Some i ->
+        Buffer.clear typed;
+        Buffer.add_string typed (String.sub s (i + 1) (String.length s - i - 1));
+        let l = String.sub s 0 i in
+        let l = if String.ends_with ~suffix:"\r" l then String.sub l 0 (i - 1) else l in
+        Some (some (Str l))
+    | None when !input_ended ->
+        Buffer.clear typed;
+        Some (if s = "" then none else some (Str s))
+    | None -> None
+  in
+  let chunk = Bytes.create 4096 in
+  let finished () =
+    match line () with
+    | Some v -> Some v
+    | None -> (
+        match Unix.select [ Unix.stdin ] [] [] 0. with
+        | [], _, _ -> None
+        | _ ->
+            let n = Unix.read Unix.stdin chunk 0 (Bytes.length chunk) in
+            if n = 0 then input_ended := true else Buffer.add_subbytes typed chunk 0 n;
+            line ())
+  in
+  poll finished ended
 
 let all =
   [
@@ -226,7 +357,9 @@ let all =
       | [ a; b ] -> if Value.compare a b <= 0 then a else b
       | _ -> wrong "min");
     fn "not" (function [ Bool b ] -> Bool (not b) | _ -> wrong "not");
-    fn "to-float" (function [ v ] -> Float (Z.to_float (whole "to-float" v)) | _ -> wrong "to-float");
+    fn "to-float" (function
+      | [ v ] -> Float (Z.to_float (whole "to-float" v))
+      | _ -> wrong "to-float");
     fn "to-int" (function
       | [ Float x ] -> Int (truncated x)
       | [ v ] -> Int (whole "to-int" v)
@@ -309,7 +442,8 @@ let all =
     fn "par/filter" (function
       | [ f; Vector v ] ->
           let keep = !parallel (Array.length v) (fun i -> call f [ v.(i) ]) in
-          of_list (List.filteri (fun i _ -> truthy "par/filter" keep.(i)) (Array.to_list v))
+          of_list
+            (List.filteri (fun i _ -> truthy "par/filter" keep.(i)) (Array.to_list v))
       | _ -> wrong "par/filter");
     fn "remove" (function
       | [ f; Vector v ] ->
@@ -473,6 +607,44 @@ let all =
               !print s;
               k Unit)
       | _ -> wrong "print");
+    ("vastra.console/read-line", Task (fun k -> wait read_line k));
+    fn "vastra.http/get-text" (function
+      | [ Str url ] ->
+          Task
+            (fun k ->
+              wait (request url) (function
+                | Ok answer ->
+                    k (ok (field "body" (match answer with Record fs -> fs | _ -> [])))
+                | Error e -> k (err e)))
+      | _ -> wrong "get-text");
+    (* Told a written type, the body is decoded to it: a body that isn't JSON,
+       and JSON of the wrong shape, are both BadBody. *)
+    fn "vastra.http/get" (fun args ->
+        let shape, url =
+          match args with
+          | [ Opaque (Json.Shape s); Str url ] -> (Some s, url)
+          | [ Str url ] -> (None, url)
+          | _ -> wrong "get"
+        in
+        let bad why = err (Ctor ("vastra.http/BadBody", [ Str why ])) in
+        Task
+          (fun k ->
+            wait (request url) (function
+              | Error e -> k (err e)
+              | Ok answer -> (
+                  match (shape, answer) with
+                  | None, _ -> k (ok answer)
+                  | Some s, Record fs -> (
+                      match
+                        Json.parse (match field "body" fs with Str b -> b | _ -> "")
+                      with
+                      | Ctor ("Ok", [ j ]) -> (
+                          match Json.decode s j with
+                          | Ctor ("Err", [ Str why ]) -> k (bad why)
+                          | decoded -> k decoded)
+                      | Ctor ("Err", [ Str why ]) -> k (bad ("not JSON: " ^ why))
+                      | _ -> k (bad "not JSON"))
+                  | Some _, _ -> wrong "get"))));
     fn "vastra.console/print-error" (function
       | [ Str s ] ->
           Task
@@ -493,8 +665,7 @@ let all =
       | [ Float s ] ->
           Task
             (fun k ->
-              if s > 0. then
-                wait (fun ended -> Clock.after s (fun () -> ended Unit)) k
+              if s > 0. then wait (fun ended -> Clock.after s (fun () -> ended Unit)) k
               else k Unit)
       | _ -> wrong "sleep");
     ( "vastra.cli/args",

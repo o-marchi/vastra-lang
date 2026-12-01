@@ -2887,6 +2887,26 @@ model
 (do (let a @(task/succeed 1)) (let b @(task/succeed 2)) (+ a b))
 (do @(console/print "first") @(console/print "second") "done")
 
+;;; run: a-program-reads-the-lines-typed-until-the-input-ends
+lines.vas < typed.txt
+;;;; file: typed.txt
+first
+second
+last, without an end
+;;;; file: lines.vas
+(ns lines (:require [vastra.console :as console]))
+(fn echo [n]
+  (match @console/read-line
+    [(Some line) @(console/print (str n ": " line)) @(echo (inc n))]
+    [None @(console/print (str "the input ended after " n " lines"))]))
+@(echo 0)
+
+;;; run: reading-a-line-with-no-input-gives-none
+lines.vas
+;;;; file: lines.vas
+(ns lines (:require [vastra.console :as console]))
+@(console/print (str @console/read-line))
+
 ;;; run: program-prints-and-exits
 hello.vas Ana
 ;;;; file: hello.vas

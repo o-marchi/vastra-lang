@@ -2,3 +2,6 @@
 
 (native print (-> String (Task Unit)))
 (native print-error (-> String (Task Unit)))
+; The next line typed into the terminal, without its end, or None at the end of
+; input. A page has no terminal: None.
+(native read-line (Task (Option String)))
