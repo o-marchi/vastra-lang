@@ -4238,3 +4238,7 @@ steps.vas
 (row 5000)
 (row -5000)
 (column -5)
+
+;;; file: a-clamped-int-is-small-wherever-it-came-from
+(fn shades [ks::[Int]] (reduce #(+ %1 (* (max 0 (min 256 %2)) 4)) 0 ks))
+(shades [5 300 -7 200 100000000000000000000])

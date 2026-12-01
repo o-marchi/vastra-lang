@@ -113,6 +113,12 @@
     "stderr": "type error: expected Int, found Float\n --> a-changing-number-is-an-int.vas:2:9\n  |\n2 | (set! n 1.5)\n  |         ^^^\n  = `n` keeps its type: set! and update! cannot change it\n  = an Int and a Float don't mix: convert with to-float\n",
     "stdout": ""
   },
+  "a-clamped-int-is-small-wherever-it-came-from": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "shades : (-> [Int] Int)\n2868 : Int\n"
+  },
   "a-clause-is-a-body": {
     "exit": 0,
     "mode": "file",

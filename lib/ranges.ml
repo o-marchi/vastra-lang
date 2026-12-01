@@ -307,7 +307,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
     | Int n | Hex n -> exact (Z.to_float n)
     | Float f -> exact f
     | Var n when List.mem_assoc n env -> (
-        let r = List.assoc n env in
+        (* A name bound with nothing known, as a parameter or a pattern's, is
+           still what its type allows: an Int is never NaN. *)
+        let r = meet (List.assoc n env) (by_type e) in
         match List.find_opt (fun (i, _, _, _) -> i = n) !along with
         | Some (_, x, _, a) when List.mem_assoc x env ->
             meet r (plus (List.assoc x env) !a)
