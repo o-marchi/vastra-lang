@@ -1745,6 +1745,12 @@
     "stderr": "",
     "stdout": "-9223372036854775807 : Int\n-9223372036854775807 : Int\n9223372030926249001 : Int\n"
   },
+  "ints-past-a-machine-word-stay-exact": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grow : (-> Int number Int)\nshrink : (-> Int number Int)\nat : (-> [Int] Int Int)\nas-float : (-> Int Float)\n1076846981537778883155373 : Int\n-13835058055282163709 : Int\n0 : Int\n30 : Int\n-1 : Int\n4.4314690598262507e+21 : Float\ntrue : Bool\ntrue : Bool\n1152921502459363329 : Int\n-1152921504606846976 : Int\n"
+  },
   "json-and-decoders": {
     "exit": 0,
     "mode": "file",

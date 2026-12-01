@@ -4242,3 +4242,19 @@ steps.vas
 ;;; file: a-clamped-int-is-small-wherever-it-came-from
 (fn shades [ks::[Int]] (reduce #(+ %1 (* (max 0 (min 256 %2)) 4)) 0 ks))
 (shades [5 300 -7 200 100000000000000000000])
+
+;;; file: ints-past-a-machine-word-stay-exact
+(fn grow [n::Int k] (if (= k 0) n (grow (+ (* n 3) 1) (dec k))))
+(fn shrink [n::Int k] (if (= k 0) n (shrink (- n 4611686018427387903) (dec k))))
+(fn at [xs::[Int] i::Int] (option/or (get xs i) -1))
+(fn as-float [n::Int] (to-float n))
+(grow 1 50)
+(shrink 0 3)
+(shrink 4611686018427387903 1)
+(at [10 20 30] 2)
+(at [10 20 30] (grow 1 60))
+(as-float (grow 1 45))
+(< (grow 1 40) (grow 1 41))
+(= (grow 1 40) (grow 1 40))
+(* 1073741823 1073741823)
+(* -1073741824 1073741824)

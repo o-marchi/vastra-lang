@@ -52,6 +52,37 @@ let z n =
   if Z.numbits n < 31 then p "(Z.of_int (%d))" (Z.to_int n)
   else p "(Z.of_string %S)" (Z.to_string n)
 
+(* Zarith keeps an Int that fits an OCaml int as one: the printed program
+   takes that case itself, with no call, and leaves the rest to Zarith. *)
+let small_ints =
+  {|let[@inline] z_small (a : Z.t) = Obj.is_int (Obj.repr a)
+let[@inline] z_int (a : Z.t) : int = Obj.magic a
+let[@inline] z_of (a : int) : Z.t = Obj.magic a
+let[@inline] z_lt a b = if z_small a && z_small b then z_int a < z_int b else Z.lt a b
+let[@inline] z_gt a b = if z_small a && z_small b then z_int a > z_int b else Z.gt a b
+let[@inline] z_leq a b = if z_small a && z_small b then z_int a <= z_int b else Z.leq a b
+let[@inline] z_geq a b = if z_small a && z_small b then z_int a >= z_int b else Z.geq a b
+let[@inline] z_equal a b =
+  if z_small a && z_small b then z_int a = z_int b else Z.equal a b
+let[@inline] z_add a b =
+  if z_small a && z_small b then
+    let s = z_int a + z_int b in
+    if (s lxor z_int a) land (s lxor z_int b) >= 0 then z_of s else Z.add a b
+  else Z.add a b
+let[@inline] z_sub a b =
+  if z_small a && z_small b then
+    let s = z_int a - z_int b in
+    if (z_int a lxor z_int b) land (s lxor z_int a) >= 0 then z_of s else Z.sub a b
+  else Z.sub a b
+let[@inline] z_half a = z_small a && z_int a > -0x40000000 && z_int a < 0x40000000
+let[@inline] z_mul a b =
+  if z_half a && z_half b then z_of (z_int a * z_int b) else Z.mul a b
+let[@inline] z_index i n =
+  if z_small i then (let i = z_int i in if i >= 0 && i < n then i else -1) else -1
+let[@inline] z_to_float a = if z_small a then float_of_int (z_int a) else Z.to_float a
+
+|}
+
 (* A whole number of a known type is a constant; of a type a generic function
    is told, it is made from that type. *)
 let literal t n =
@@ -973,7 +1004,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let compare op a b r =
       match r with
       | RInt ->
-          p "(Z.%s %s %s)"
+          p "(z_%s %s %s)"
             (match op with "<" -> "lt" | ">" -> "gt" | "<=" -> "leq" | _ -> "geq")
             a b
       | RStr -> p "(String.compare %s %s %s 0)" a b op
@@ -1068,7 +1099,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
              xs)
     | ("+" | "-" | "*"), [ RInt; RInt ] ->
         both (fun a b ->
-            ( p "(Z.%s %s %s)"
+            ( p "(z_%s %s %s)"
                 (match n with "+" -> "add" | "-" -> "sub" | _ -> "mul")
                 a b,
               RInt ))
@@ -1089,7 +1120,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         both (fun a b -> (compare n a b r, RBool))
     | "=", [ r; r' ] when r = r' -> (
         match r with
-        | RInt -> both (fun a b -> (p "(Z.equal %s %s)" a b, RBool))
+        | RInt -> both (fun a b -> (p "(z_equal %s %s)" a b, RBool))
         | RStr -> both (fun a b -> (p "(String.equal %s %s)" a b, RBool))
         | (RFloat | RFixed _ | RBool | RVariant _) when plain r ->
             both (fun a b -> (p "((%s : %s) = %s)" a (ocaml_type r) b, RBool))
@@ -1106,7 +1137,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                         a b)),
               r ))
     | "not", [ RBool ] -> Some (p "(not %s)" (fst (List.hd xs)), RBool)
-    | "to-float", [ RInt ] -> Some (p "(Z.to_float %s)" (fst (List.hd xs)), RFloat)
+    | "to-float", [ RInt ] -> Some (p "(z_to_float %s)" (fst (List.hd xs)), RFloat)
     | "to-float", [ RFixed _ ] -> Some (p "(float_of_int %s)" (fst (List.hd xs)), RFloat)
     | "to-int", [ RFloat ] ->
         let x = name "x" in
@@ -1774,7 +1805,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           (outside (fun length -> p "%s = %s" n length))
     | c, h ->
         p
-          "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> (%s) | %s -> \
+          "(let %s = %s in match z_index %s (Array.length %s) with -1 -> (%s) | %s -> \
            (%s))"
           n (coerce h RInt c) n a
           (outside (fun length -> p "Z.equal %s (Z.of_int (%s))" n length))
@@ -2251,7 +2282,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         :: acc)
       orders []
   in
-  "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ declarations ^ String.concat "" order_lines
+  "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints ^ declarations
+  ^ String.concat "" order_lines
   ^ "\nlet () =\n"
   ^ (if window then "  Vastra_window.install ();\n" else "")
   ^ (if desktop then "  Vastra_desktop.install ();\n" else "")
