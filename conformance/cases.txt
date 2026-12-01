@@ -4170,3 +4170,17 @@ steps.vas
 (channel {:rgb 0xd0582c} 16)
 (channel {:rgb -1} 4)
 (channel {:rgb 0x123456789abcdef0123} 8)
+
+;;; file: remainders-quotients-and-bits-keep-negative-numbers
+(let day 7200)
+(fn hour [t] (option/or (mod t day) 0))
+(fn half [t] (option/or (quot t 2) 0))
+(fn mix [a b] (bit/or (bit/and a 0xff00) (bit/xor b -256)))
+(fn spread [x k] (bit/shift-right (bit/shift-left x k) 3))
+(hour -5)
+(hour 7300)
+(half -7)
+(mix -5 3)
+(mix 0x12345678 -1)
+(spread -3 10)
+(spread 5 70)

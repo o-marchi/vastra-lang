@@ -1701,6 +1701,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             let outside _ = want env r none in
             Some (p "(let %s = %s in %s)" a arr (slot env a i ~inside ~outside), r)
+        | None, PVar n when divided env scrutinee <> None ->
+            let code, h = Option.get (divided env scrutinee) and r = rep_e m in
+            let some = want ((n, (local n, h)) :: env) r some in
+            Some (p "(let %s = %s in %s)" (local n) code some, r)
         | _ -> None)
     | _ -> None
   (* [index] into [a]: [inside] given it as an int, when it is one of a's; else
@@ -1720,6 +1724,46 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           n (coerce h RInt c) n a
           (outside (fun length -> p "Z.equal %s (Z.of_int (%s))" n length))
           i (inside i)
+  and nonzero = function Some k -> not (Z.equal k Z.zero) | None -> false
+  (* (mod a b) or (quot a b) by a number that isn't 0, which is always Some:
+     what it holds, without the Option. *)
+  and divided env (o : expr) =
+    match o.kind with
+    | Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; b ] }
+      when nonzero (divisor env b) -> (
+        let k = Option.get (divisor env b) in
+        match (gen env a, gen env b) with
+        | (a, RInt), _ ->
+            Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "div") a (z k), RInt)
+        | (a, RSmall), _ when Z.fits_int k ->
+            let x = name "x" and k = Z.to_string k in
+            let value =
+              if op = "mod" then
+                p "(let %s = %s mod (%s) in if %s < 0 then %s + abs (%s) else %s)"
+                  x a k x x k x
+              else p "(%s / (%s))" a k
+            in
+            Some (value, RSmall)
+        | (a, RFixed f), (b, RFixed _) ->
+            let x = name "x" in
+            let value =
+              if op = "mod" then
+                p "(let %s = %s mod %s in if %s < 0 then %s + abs %s else %s)" x a b x x b
+                  x
+              else p "(%s / %s)" a b
+            in
+            Some (wrap f value, RFixed f)
+        | _ -> None)
+    | _ -> None
+  (* A whole number written, or a name defined once as one. *)
+  and divisor env (b : expr) =
+    match b.kind with
+    | Int k | Hex k -> Some k
+    | Var n when not (List.mem_assoc n env) -> (
+        match Hashtbl.find_opt literals n with
+        | Some { kind = Int k | Hex k; _ } -> Some k
+        | _ -> None)
+    | _ -> None
   (* (option/or o d) where o is a vector's element, or a remainder by a number
      that isn't 0: the element or d, without the Option between. *)
   and or_default env (o : expr) d =
@@ -1739,26 +1783,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | None -> None)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] } -> (
         match gen env xs with c, RArray (r, _) -> element c i Fun.id r | _ -> None)
-    | Call
-        {
-          func = { kind = Var (("mod" | "quot") as op); _ };
-          args = [ a; ({ kind = Int k | Hex k; _ } as b) ];
-        }
-      when not (Z.equal k Z.zero) -> (
-        match (gen env a, gen env b) with
-        | (a, RInt), (b, RInt) ->
-            Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "div") a b, RInt)
-        | (a, RFixed f), (b, RFixed _) ->
-            let x = name "x" in
-            let value =
-              if op = "mod" then
-                p "(let %s = %s mod %s in if %s < 0 then %s + abs %s else %s)" x a b x x b
-                  x
-              else p "(%s / %s)" a b
-            in
-            Some (wrap f value, RFixed f)
-        | _ -> None)
-    | _ -> None
+    | _ -> divided env o
   (* A set or update along a path through typed records and vectors: what makes
      the new value, from the target's code; [leaf] makes what goes at the end.
      As Value.change: a buffer changes in place, a vector is copied, an index

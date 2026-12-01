@@ -2657,6 +2657,12 @@
     "stderr": "name error: `add-base` cannot be used here: it depends on `base`, which was just redefined with a new type\n  | (let base \"text\") (add-base 1)\n  |                    ^^^^^^^^\n  = redefine `add-base` in this submission too, or use it in the next one\n",
     "stdout": "vastra> base : Int\nvastra> add-base : (-> Int Int)\nvastra> vastra> 10 : Int\nvastra> vastra> \n"
   },
+  "remainders-quotients-and-bits-keep-negative-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "day : Int\nhour : (-> Int Int)\nhalf : (-> integer integer)\nmix : (-> integer integer integer)\nspread : (-> integer Int integer)\n7195 : Int\n100 : Int\n-3 : Int\n-253 : Int\n22271 : Int\n-384 : Int\n737869762948382064640 : Int\n"
+  },
   "repl-atomic-submission": {
     "exit": 0,
     "mode": "repl",

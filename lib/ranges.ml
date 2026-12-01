@@ -119,6 +119,19 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
      again until they settle; one that keeps growing grows to infinity. *)
   let ranges = Nodes.create 1024 in
   let range_of e = Option.value (Nodes.find_opt ranges e) ~default:any in
+  (* What (mod a b) or (quot a b) holds in its Some, where b is never 0. *)
+  let quotient (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; b ] }
+      when (range_of b).lo > 0. || (range_of b).hi < 0. ->
+        let k = range_of b in
+        if op = "mod" then
+          Some (within 0. (Float.max (Float.abs k.lo) (Float.abs k.hi) -. 1.))
+        else
+          let q = divide (range_of a) k in
+          Some { q with lo = Float.trunc q.lo; hi = Float.trunc q.hi }
+    | _ -> None
+  in
   let fns = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
@@ -258,7 +271,14 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
         range env { e with kind = Let { bindings; body; how = Names } }
     | Match { scrutinee; clauses } -> (
         ignore (r scrutinee);
-        let arm (pat, b) = range (List.map (fun n -> (n, any)) (names pat) @ env) b in
+        let arm ((pat : pattern), b) =
+          let bound =
+            match (pat.pat, quotient scrutinee) with
+            | PCtor ("Some", [ { pat = PVar x; _ } ]), Some q -> [ (x, q) ]
+            | _ -> List.map (fun n -> (n, any)) (names pat)
+          in
+          range (bound @ env) b
+        in
         match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
     | Fn l ->
         ignore
@@ -308,18 +328,8 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
         else t
     | "to-int", [ a ], _ -> a
     | "count", _, _ -> within 0. 4294967295.
-    | ( "option/or",
-        [ _; d ],
-        [
-          {
-            kind =
-              Call { func = { kind = Var "mod"; _ }; args = [ _; { kind = Int k; _ } ] };
-            _;
-          };
-          _;
-        ] )
-      when not (Z.equal k Z.zero) ->
-        union (within 0. (Z.to_float (Z.pred (Z.abs k)))) d
+    | "option/or", [ _; d ], [ o; _ ] when quotient o <> None ->
+        union (Option.get (quotient o)) d
     | "option/or", [ _; d ], _ -> union (by_type e) d
     | _ -> by_type e
   (* What [env] knows where [c] is [truth]. *)
