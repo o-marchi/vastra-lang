@@ -739,9 +739,11 @@ messages.vas
 ;;; file: a-send-in-later-is-a-retry
 (type Msg Again Done)
 (on Again
-  (later (task/succeed 1)
-    [(Ok _) (send! Again)]
-    [(Err _) unit]))
+  (let _
+    (later (task/succeed 1)
+      [(Ok _) (send! Again)]
+      [(Err _) unit]))
+  unit)
 (on Done unit)
 
 ;;; file: window-events-need-no-on-each
@@ -791,7 +793,7 @@ messages.vas
 (let shown 0)
 (fn count! [n] (set! shown (+ shown n)))
 (view "#app"
-  (map! count! [1 2])
+  (let _ (map! count! [1 2]))
   (html [:p (html/text (str shown))]))
 
 ;;; file: a-view-cannot-wait
@@ -2213,9 +2215,10 @@ later.vas
 ;;;; file: later.vas
 (ns later (:require [vastra.console :as console]))
 (fn start []
-  (later (task/fail "no answer")
-    [(Ok text) @(console/print text)]
-    [(Err why) @(console/print (str "failed: " why))])
+  (let _
+    (later (task/fail "no answer")
+      [(Ok text) @(console/print text)]
+      [(Err why) @(console/print (str "failed: " why))]))
   @(console/print "went on")
   unit)
 @(start)
@@ -2235,7 +2238,7 @@ later.vas
 
 ;;; file: later-without-clauses-takes-a-task-that-cannot-fail
 (fn start []
-  (later (task/succeed 1))
+  (let _ (later (task/succeed 1)))
   unit)
 
 ;;; file: a-task-that-can-fail-needs-clauses-in-later
@@ -2974,6 +2977,12 @@ stop.vas
 quiet.vas
 ;;;; file: quiet.vas
 (let x 1)
+(let y (+ x 1))
+
+;;; run: a-program-line-gives-a-value-nothing-takes
+quiet.vas
+;;;; file: quiet.vas
+(let x 1)
 (+ x 1)
 
 ;;; run: program-missing-file
@@ -3025,7 +3034,7 @@ sleeps.vas
 (fn after [seconds text]
   @(clock/sleep seconds)
   @(console/print text))
-@(task/concurrent [(after 0.2 "slow") (after 0.1 "fast") (after 0.0 "at once")])
+(let _ @(task/concurrent [(after 0.2 "slow") (after 0.1 "fast") (after 0.0 "at once")]))
 
 ;;; run: a-sleep-of-zero-or-less-returns-at-once
 sleeps.vas
@@ -3050,10 +3059,10 @@ order.vas
   @(console/print text)
   text)
 (fn start [seconds text]
-  (later (after seconds text) [(Ok _) unit] [(Err _) unit])
+  (let _ (later (after seconds text) [(Ok _) unit] [(Err _) unit]))
   unit)
 @(start 0.01 "a task started with later goes on while the first waits")
-@(after 0.05 "first, after its sleep")
+(let _ @(after 0.05 "first, after its sleep"))
 @(console/print "second")
 (let third @(after 0.02 "a definition waits for its task"))
 @(console/print (str "third: " third))
@@ -3066,7 +3075,7 @@ exit.vas
   @(clock/sleep 3600.0)
   @(console/print "never printed"))
 (fn start []
-  (later (wait-long))
+  (let _ (later (wait-long)))
   unit)
 @(start)
 @(console/print "the program ends at cli/exit, and the task it started stops")
@@ -3081,7 +3090,7 @@ ends.vas
   @(clock/sleep 3600.0)
   @(console/print "never printed"))
 (fn start []
-  (later (wait-long) [(Ok _) unit] [(Err _) unit])
+  (let _ (later (wait-long) [(Ok _) unit] [(Err _) unit]))
   unit)
 @(start)
 @(console/print "the last line: the program ends, and the task it started stops")
@@ -3299,7 +3308,7 @@ counter.vas
 (fn bump! [_]
   @(task/succeed unit)
   (set! counter (+ counter 1)))
-@(task/all (map bump! (range 0 100000)))
+(let _ @(task/all (map bump! (range 0 100000))))
 @(console/print (str "counter: " counter))
 
 ;;; run: task-all-changes-names-in-order
@@ -3310,7 +3319,7 @@ log.vas
 (fn note! [i]
   @(task/succeed unit)
   (update! log #(conj % i)))
-@(task/all (map note! (range 1 1000)))
+(let _ @(task/all (map note! (range 1 1000))))
 @(console/print (str "in order: " (= log (range 0 1000))))
 
 ;;; repl: task-to-result-turns-a-failure-into-a-value
@@ -3343,7 +3352,7 @@ counter.vas
 (fn bump! [_]
   @(task/succeed unit)
   (update! counter inc))
-@(task/concurrent (map bump! (range 0 100000)))
+(let _ @(task/concurrent (map bump! (range 0 100000))))
 @(console/print (str "counter: " counter))
 
 ;;; file: task-concurrent-tasks-share-their-error-type
@@ -3468,9 +3477,10 @@ group.vas
   @(clock/sleep seconds)
   @(console/print text))
 (fn with-a-later [text]
-  (later (after 0.05 (str text ": a task started inside with later goes on"))
-    [(Ok _) unit]
-    [(Err _) unit])
+  (let _
+    (later (after 0.05 (str text ": a task started inside with later goes on"))
+      [(Ok _) unit]
+      [(Err _) unit]))
   @(after 0.05 (str text ": stopped")))
 (let together
   (later (task/concurrent [(after 0.05 "concurrent: stopped") (with-a-later "concurrent")])
@@ -3573,8 +3583,8 @@ order.vas
 (ns order (:require [vastra.console :as console]))
 (fn say [text] (task/map (console/print text) (fn [_] text)))
 @(console/print (str @(say "first") " then " @(say "second")))
-(if (> 2 1) @(say "chosen") @(say "not chosen"))
-(match (Some 1) [(Some n) @(say "matched")] [None @(say "not matched")])
+(let _ (if (> 2 1) @(say "chosen") @(say "not chosen")))
+(let _ (match (Some 1) [(Some n) @(say "matched")] [None @(say "not matched")]))
 
 ;;; repl: await-in-a-change-waits-before-it
 (let model {:count 0 :users [{:name "Ana"}]}) (fn reset! [] (set! model {:count 0 :users []}))
@@ -3935,3 +3945,30 @@ order.vas
 ; it runs past the 100 000 nested calls that other recursion is limited to.
 (fn down [n] (if (= n 0) (Some 0) (option/and-then (Some n) (fn [x] (down (dec x))))))
 (down 1000000)
+
+;;; file: a-line-that-runs-gives-a-value-nothing-takes
+(ns lines (:require [vastra.console :as console]))
+(fn shout! [text]
+  @(console/print text)
+  text)
+(fn twice! []
+  @(shout! "a")
+  @(shout! "b"))
+
+;;; file: a-handler-ends-with-a-value-nothing-takes
+(type Msg Go)
+(on Go (+ 1 2))
+
+;;; run: underscore-drops-a-value-on-purpose-as-often-as-needed
+drop.vas
+;;;; file: drop.vas
+(ns drop (:require [vastra.console :as console]))
+(fn shout! [text]
+  @(console/print text)
+  text)
+(fn twice! []
+  (let _ @(shout! "a"))
+  @(shout! "b"))
+(let _ @(twice!))
+(let _ @(task/succeed 2))
+@(console/print "both dropped")

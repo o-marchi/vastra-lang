@@ -2471,7 +2471,12 @@ let program ~show ?(typed = []) ?entry path source =
       (match top with
       | Def { name; value = { kind = Run task; span; _ }; _ } -> (
           top_awaits := true;
-          let n = global name.name in
+          (* _ is given a name of its own each time it drops a value. *)
+          let n =
+            if unversioned name.name = "_" || String.ends_with ~suffix:"/_" name.name then
+              fresh ()
+            else global name.name
+          in
           let told =
             if !again = Typed then
               Option.map (fun t -> [ p "throw %s;" t ]) (at_prompt task span)

@@ -342,6 +342,8 @@ let owned s st what name span notes =
 (* A name has one definition in a file, or in one submission at the prompt. *)
 let once s st (name : Ast.binding) =
   (match List.assoc_opt name.name s.defined with
+  (* _ names what isn't wanted, as often as it comes. *)
+  | Some _ when short st name.name = "_" -> ()
   | Some line ->
       Diagnostic.fail
         (Diagnostic.make ~why:"defined-once" Name name.name_span
@@ -604,6 +606,20 @@ let path s module_ =
 (* Reads it, or fails with Sys_error. vastra serve notes what a check read. *)
 let read = ref (fun path -> In_channel.with_open_bin path In_channel.input_all)
 
+(* In a page or a program nothing shows a top-level expression's value: one
+   other than Unit would be dropped, and may hold a failure. *)
+let dropped s st (scheme : Types.scheme) (span : Reader.span) =
+  match scheme.ty with
+  | Con ("Unit", []) | Var _ | Gen _ -> ()
+  | _ when s.file = None || not s.run_tasks -> ()
+  | _ ->
+      Diagnostic.fail
+        (Diagnostic.make ~why:"body-lines" Type span
+           (Printf.sprintf "this line gives %s, which nothing takes" (show st scheme))
+        |> Diagnostic.note
+             "a line's value is used: name it with let, or drop it on purpose with \
+              (let _ ...)")
+
 let rec run_form s st source (node : Reader.node) =
   let { Reader.start; stop } = node.span in
   run_node s st (String.sub source start (stop - start)) node
@@ -829,6 +845,7 @@ and run_top s st text node top =
   | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
   | Expr _ when s.check_only || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
+      dropped s st scheme node.span;
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
       ( st,
@@ -839,6 +856,7 @@ and run_top s st text node top =
           } )
   | Expr e ->
       let scheme, st = checked s st top text node.span in
+      dropped s st scheme node.span;
       let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
       let v = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
       match Value.frozen v with

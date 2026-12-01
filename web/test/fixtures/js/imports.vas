@@ -14,7 +14,8 @@
   (set! greeting hello)
   (set! area a))
 
-(later (start!))
+(let _
+  (later (start!)))
 
 (view "#app"
   (html [:main

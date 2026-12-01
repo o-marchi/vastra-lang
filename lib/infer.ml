@@ -1737,6 +1737,24 @@ and infer_kind c (e : Ast.expr) =
       template q;
       con "Form"
 
+(* A line's value is used, or it is Unit: a value dropped may hold a failure. *)
+and dropped c (span : Reader.span) ty what =
+  (* What is still unknown, as a task that always fails gives, holds nothing;
+     a number, say, holds a value. *)
+  try
+    let unknown v =
+      match snd (state c v) with None | Some (Bufferless _) -> true | _ -> false
+    in
+    match resolve c ty with Var v when unknown v -> () | ty -> unify c ty (con "Unit")
+  with Unify _ ->
+    Diagnostic.fail
+      (Diagnostic.make ~why:"body-lines" Type span
+         (Printf.sprintf "%s gives %s, which nothing takes" what
+            (show_with (namer_of c) (zonk c ty)))
+      |> Diagnostic.note
+           "a line's value is used: name it with let, or drop it on purpose with \
+            (let _ ...)")
+
 and let_ c ~how (e : Ast.expr) bindings body =
   let saved = c.locals in
   List.iter
@@ -1759,6 +1777,7 @@ and let_ c ~how (e : Ast.expr) bindings body =
             ty
         | Names -> infer c value
       in
+      if b.name = Analyze.ran then dropped c value.span ty "this line";
       written c b.name b.written ty value.span;
       holds_action c b value ty;
       let made = c.making in
@@ -2423,7 +2442,9 @@ let handles c env (handler : Ast.expr) ~waits ty =
                   | Con ("Task", _) -> unrun ()
                   | _ -> ())
               | Con ("Task", _) -> unrun ()
-              | _ -> ())
+              | _ -> ());
+              let value = match resolve c r with Con ("Task", [ _; a ]) -> a | r -> r in
+              dropped c handler.span value "this handler's last line"
           | _ -> ())
       | _ -> ());
       if resolve c event <> Con (type_key env "vastra.window/Event", []) then

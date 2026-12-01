@@ -335,6 +335,12 @@
     "stderr": "type error: this handler ends with a task it doesn't run\n --> a-handler-ends-with-a-task-it-runs.vas:3:1\n  |\n3 | (on Hello (console/print \"hello\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a task runs where @ is written before it\n  try: (on Hello @(console/print \"hello\"))\n",
     "stdout": ""
   },
+  "a-handler-ends-with-a-value-nothing-takes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this handler's last line gives number, which nothing takes\n --> a-handler-ends-with-a-value-nothing-takes.vas:2:1\n  |\n2 | (on Go (+ 1 2))\n  | ^^^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stdout": ""
+  },
   "a-handler-that-waits-first-is-a-retry": {
     "exit": 0,
     "mode": "file",
@@ -381,6 +387,12 @@
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-line-that-does-nothing.vas:1:9\n  |\n1 | (fn [x] 1 2)\n  |         ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
+    "stdout": ""
+  },
+  "a-line-that-runs-gives-a-value-nothing-takes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this line gives String, which nothing takes\n --> a-line-that-runs-gives-a-value-nothing-takes.vas:6:3\n  |\n6 |   @(shout! \"a\")\n  |   ^^^^^^^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-line-whose-branches-only-act": {
@@ -545,6 +557,12 @@
     "stderr": "",
     "stdout": "the last line: the program ends, and the task it started stops\n"
   },
+  "a-program-line-gives-a-value-nothing-takes": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "type error: this line gives Int, which nothing takes\n --> quiet.vas:2:1\n  |\n2 | (+ x 1)\n  | ^^^^^^^\n  = a line's value is used: name it with let, or drop it on purpose with (let _ ...)\n",
+    "stdout": ""
+  },
   "a-qualified-name-is-suggested-by-its-own-name": {
     "exit": 1,
     "mode": "file",
@@ -704,7 +722,7 @@
   "a-view-makes-no-call-that-acts": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a view only reads: it cannot change the file's names\n --> a-view-makes-no-call-that-acts.vas:5:3\n  |\n5 |   (map! count! [1 2])\n  |   ^^^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
+    "stderr": "type error: a view only reads: it cannot change the file's names\n --> a-view-makes-no-call-that-acts.vas:5:10\n  |\n5 |   (let _ (map! count! [1 2]))\n  |          ^^^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
     "stdout": ""
   },
   "a-view-names-its-place": {
@@ -3226,6 +3244,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Token\n#<fn> : (-> a a)\n#<fn> : (-> a (Task b a))\n"
+  },
+  "underscore-drops-a-value-on-purpose-as-often-as-needed": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "a\nb\nboth dropped\n"
   },
   "unicode-spans-in-errors": {
     "exit": 1,

@@ -506,7 +506,7 @@ and later (node : Reader.node) rest =
           [
             s "fn";
             made (Vector [ outcome ]);
-            l [ s "await"; l [ s "task/succeed"; made (Bool true) ] ];
+            l [ s "await"; l [ s "task/succeed"; s "unit" ] ];
             l (s "match" :: outcome :: clauses);
           ]
       in
