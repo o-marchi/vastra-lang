@@ -1256,16 +1256,18 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         let c, h = gen env target in
         match (keys_only h path, indexed h path) with
         | Some (code, r), _ -> (code c, r)
-        | None, Some (arr, i, r)
+        | None, Some (arr, i, read, r)
           when match optional (rep_e e) with Some (_, r') -> r = r' | None -> false ->
             let v, _ = Option.get (optional (rep_e e)) and a = name "a" in
-            let some j = construct v "Some" [ p "(Array.unsafe_get %s %s)" a j ] in
+            let some j = construct v "Some" [ read (p "(Array.unsafe_get %s %s)" a j) ] in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slot env a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
               RVariant v )
-        | None, Some (arr, i, r) ->
+        | None, Some (arr, i, read, r) ->
             let a = name "a" in
-            let some j = p "Rt.some %s" (box r (p "(Array.unsafe_get %s %s)" a j)) in
+            let some j =
+              p "Rt.some %s" (box r (read (p "(Array.unsafe_get %s %s)" a j)))
+            in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slot env a i ~inside:some ~outside:(fun _ -> "Rt.none")),
               RValue )
@@ -1391,9 +1393,9 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
       when (not (List.mem_assoc "nth" env))
            &&
            match (element env e, optional (rep_e e)) with
-           | Some (_, _, r), Some (_, r') -> r = r'
+           | Some (_, _, _, r), Some (_, r') -> r = r'
            | _ -> false ->
-        let c, i, _ = Option.get (element env e)
+        let c, i, _, _ = Option.get (element env e)
         and v, _ = Option.get (optional (rep_e e)) in
         let a = name "a" in
         let some j = construct v "Some" [ p "(Array.unsafe_get %s %s)" a j ] in
@@ -1570,25 +1572,32 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
           (fun (code, r) -> ((fun c -> code (p "(%s).%s" c (field i k))), r))
           (keys_only (field_rep i k) rest)
     | _ -> None
-  (* A path of keys, then an index into a typed vector: the vector's code from
-     the target's, the index's code, and the element's rep. *)
+  (* A path of keys, an index into a typed vector, then keys into its element:
+     the vector's code from the target's, the index's code, the value's code
+     from the element's, and the value's rep. *)
   and indexed h path =
-    match List.rev path with
-    | At i :: keys -> (
-        match keys_only h (List.rev keys) with
-        | Some (code, RArray (r, _)) -> Some (code, i, r)
+    let rec split keys = function
+      | At i :: after -> Some (List.rev keys, i, after)
+      | key :: after -> split (key :: keys) after
+      | [] -> None
+    in
+    match split [] path with
+    | Some (keys, i, after) -> (
+        match keys_only h keys with
+        | Some (code, RArray (r, _)) ->
+            Option.map (fun (read, r) -> (code, i, read, r)) (keys_only r after)
         | _ -> None)
-    | _ -> None
+    | None -> None
   (* The element of a vector an expression reads by index, a path or nth: the
-     vector's code, the index, and the element's rep. *)
+     vector's code, the index, the value's code from the element's, and its rep. *)
   and element env (o : expr) =
     match o.kind with
     | Read { target; path } ->
         let c, h = gen env target in
-        Option.map (fun (arr, i, r) -> (arr c, i, r)) (indexed h path)
+        Option.map (fun (arr, i, read, r) -> (arr c, i, read, r)) (indexed h path)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] }
       when not (List.mem_assoc "nth" env) -> (
-        match gen env xs with c, RArray (r, _) -> Some (c, i, r) | _ -> None)
+        match gen env xs with c, RArray (r, _) -> Some (c, i, Fun.id, r) | _ -> None)
     | _ -> None
   and element_clauses env (m : expr) scrutinee clauses =
     let clause c =
@@ -1600,12 +1609,13 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     match (clause "Some", clause "None", clauses) with
     | Some ([ x ], some), Some ([], none), [ _; _ ] -> (
         match (element env scrutinee, x.pat) with
-        | Some (arr, i, er), ((PVar _ | PWild) as named) ->
+        | Some (arr, i, read, er), ((PVar _ | PWild) as named) ->
             let a = name "a" and r = rep_e m in
             let inside j =
               match named with
               | PVar n ->
-                  p "let %s = (Array.unsafe_get %s %s) in %s" (local n) a j
+                  p "let %s = %s in %s" (local n)
+                    (read (p "(Array.unsafe_get %s %s)" a j))
                     (want ((n, (local n, er)) :: env) r some)
               | _ -> want env r some
             in
@@ -1633,9 +1643,9 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   (* (option/or o d) where o is a vector's element, or a remainder by a number
      that isn't 0: the element or d, without the Option between. *)
   and or_default env (o : expr) d =
-    let element arr i r =
+    let element arr i read r =
       let a = name "a" in
-      let inside j = p "(Array.unsafe_get %s %s)" a j in
+      let inside j = read (p "(Array.unsafe_get %s %s)" a j) in
       Some
         ( p "(let %s = %s in %s)" a arr
             (slot env a i ~inside ~outside:(fun _ -> want env r d)),
@@ -1644,9 +1654,11 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     match o.kind with
     | Read { target; path } -> (
         let c, h = gen env target in
-        match indexed h path with Some (arr, i, r) -> element (arr c) i r | None -> None)
+        match indexed h path with
+        | Some (arr, i, read, r) -> element (arr c) i read r
+        | None -> None)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] } -> (
-        match gen env xs with c, RArray (r, _) -> element c i r | _ -> None)
+        match gen env xs with c, RArray (r, _) -> element c i Fun.id r | _ -> None)
     | Call
         {
           func = { kind = Var (("mod" | "quot") as op); _ };
