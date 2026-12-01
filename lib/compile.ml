@@ -349,7 +349,35 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
-  let is_cell n = Hashtbl.find_opt how n = Some Cell in
+  (* A function used above its definition, defined once and never changed, is
+     reached through a typed reference, filled where it is defined. *)
+  let forward = Hashtbl.create 8 in
+  let changed =
+    List.concat_map
+      (fun (top, _, _) ->
+        match top with
+        | Def { value = e; _ } | Expr e | On { handler = e; _ } -> changes e
+        | _ -> [])
+      entries
+  in
+  let defined n =
+    List.length
+      (List.filter
+         (fun (top, _, _) -> match top with Def d -> d.name.name = n | _ -> false)
+         entries)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn _; typed; _ }; _ }
+        when Hashtbl.find_opt how n = Some Cell
+             && (match typed with Generic _ -> false | _ -> true)
+             && (not (List.mem n changed))
+             && defined n = 1 ->
+          Hashtbl.replace forward n ()
+      | _ -> ())
+    entries;
+  let is_cell n = Hashtbl.find_opt how n = Some Cell && not (Hashtbl.mem forward n) in
   let fresh = ref 0 in
   let name base =
     incr fresh;
@@ -1887,7 +1915,11 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         writing := name.name;
         let code = typed_function ~f ~g name.name l sig_ in
         writing := "";
-        code ^ say shown text
+        let fill =
+          if Hashtbl.mem forward name.name then p "c_%s := %s;\n" (mangle name.name) f
+          else ""
+        in
+        code ^ fill ^ say shown text
     | Def { name; value; _ } ->
         let code, r =
           match value.kind with
@@ -1949,6 +1981,24 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         ^ say shown text
     | Macro _ -> say shown text
   in
+  let references =
+    List.filter_map
+      (fun (top, _, _) ->
+        match top with
+        | Def { name; value = { kind = Fn l; _ } as value; _ }
+          when Hashtbl.mem forward name.name && used name.name ->
+            let ps, r = signature ~name:name.name value l in
+            let n = mangle name.name in
+            Hashtbl.replace reps name.name (p "!c_%s" n, RFn (ps, r));
+            let unset = if ps = [] then [ "()" ] else List.map (fun _ -> "_") ps in
+            Some
+              (p "let c_%s : %s ref = ref (fun %s -> Rt.internal %S) in\n" n
+                 (ocaml_type (RFn (ps, r)))
+                 (String.concat " " unset)
+                 (name.name ^ " is used before its definition"))
+        | _ -> None)
+      entries
+  in
   let statements = List.map statement entries in
   (* A copy can ask for copies of other functions, defined before it. *)
   let made = Hashtbl.create 16 in
@@ -1970,7 +2020,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   let cells =
     Hashtbl.fold
       (fun n h acc ->
-        if h = Cell && used n then
+        if h = Cell && is_cell n && used n then
           let r = cell_rep n in
           let start =
             match r with
@@ -2069,7 +2119,10 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   ^ "  Rt.show_mode := " ^ string_of_bool show ^ ";\n"
   ^ p "  Rt.names := [ %s ];\n"
       (String.concat "; " (List.map (fun (n, m) -> p "(%S, %S)" n m) names))
-  ^ "  Rt.main (fun () ->\n" ^ String.concat "" cells ^ String.concat "" statements
+  ^ "  Rt.main (fun () ->\n"
+  ^ String.concat "" cells
+  ^ String.concat "" references
+  ^ String.concat "" statements
   (* What it sent is handled, and a window it opened runs its frames. *)
   ^ "Value.handle_sent ();\n!Value.loop ();\nRt.finish ()"
   ^ String.make !waits ')' ^ ")\n"
