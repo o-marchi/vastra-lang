@@ -4147,3 +4147,16 @@ steps.vas
   (wait!)
   unit)
 
+
+;;; file: constructors-are-equal-when-what-they-hold-is
+(type Ground Water Mud Grass)
+(type Reading (Depth Float) (Count Int) (Named String) (Spot {:x Float :y Float}))
+(fn ground-is [ground::[Ground] i g] (= (option/or (get ground i) Water) g))
+(ground-is [Water Grass Mud] 1 Grass)
+(ground-is [Water Grass Mud] 2 Grass)
+(fn same [a::Reading b::Reading] (= a b))
+(same (Depth 1.5) (Depth 1.5))
+(same (Depth 1.5) (Count 1))
+(same (Count 100000000000000000000) (Count 100000000000000000000))
+(same (Named "reed") (Named "reeds"))
+(same (Spot {:x 1.0 :y 2.0}) (Spot {:y 2.0 :x 1.0}))

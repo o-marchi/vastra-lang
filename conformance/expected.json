@@ -1175,6 +1175,12 @@
     "stderr": "",
     "stdout": "module people\ntype Gender\ntype Person\npeople : (-> String String)\n\"[{:name \\\"Ada\\\", :gender Female} {:name \\\"Edsger\\\", :gender Male}]\" : String\n\"in [1].gender: expected \\\"female\\\" or \\\"male\\\", found \\\"f\\\"\" : String\n\"in [0].gender: expected \\\"female\\\" or \\\"male\\\", found a number\" : String\ntrue : Bool\n"
   },
+  "constructors-are-equal-when-what-they-hold-is": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Ground\ntype Reading\nground-is : (-> [Ground] Int Ground Bool)\ntrue : Bool\nfalse : Bool\nsame : (-> Reading Reading Bool)\ntrue : Bool\nfalse : Bool\ntrue : Bool\nfalse : Bool\ntrue : Bool\n"
+  },
   "decoding-follows-the-outside-words": {
     "exit": 0,
     "mode": "repl",

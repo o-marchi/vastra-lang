@@ -580,6 +580,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | [] -> constructor i c
     | xs -> p "(%s (%s))" (constructor i c) (String.concat ", " xs)
   in
+  (* Whether OCaml's = on [r] is Vastra's: not where it could meet a record,
+     which keeps the order it was written in, or a function. *)
+  let rec plain ?(seen = []) = function
+    | RFloat | RInt | RSmall | RBool | RStr | RUnit | RFixed _ -> true
+    | RArray (r, _) -> plain ~seen r
+    | RVariant i ->
+        List.mem i seen
+        || List.for_all
+             (fun (_, fields) -> List.for_all (plain ~seen:(i :: seen)) fields)
+             (Dynarray.get variant_ctors i)
+    | _ -> false
+  in
   (* An Option's: what its Some holds. *)
   let optional = function
     | RVariant i -> (
@@ -1025,7 +1037,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         match r with
         | RInt -> both (fun a b -> (p "(Z.equal %s %s)" a b, RBool))
         | RStr -> both (fun a b -> (p "(String.equal %s %s)" a b, RBool))
-        | RFloat | RFixed _ | RBool ->
+        | (RFloat | RFixed _ | RBool | RVariant _) when plain r ->
             both (fun a b -> (p "((%s : %s) = %s)" a (ocaml_type r) b, RBool))
         | _ -> None)
     | ("max" | "min"), [ RFloat; RFloat ] ->
