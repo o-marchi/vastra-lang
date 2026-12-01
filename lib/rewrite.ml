@@ -238,7 +238,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
 
 (* The types a call of a function with [typed] and [l] gives its variables: a
    number variable the type its use [f] names, the others from the arguments. *)
-let types_of (f : expr) (typed : typed) (l : lambda) (args : expr list) =
+let types_of ?result (f : expr) (typed : typed) (l : lambda) (args : expr list) =
   let numbers =
     match (f.typed, typed) with
     | Use ns, Generic vars when List.length ns = List.length vars ->
@@ -265,6 +265,14 @@ let types_of (f : expr) (typed : typed) (l : lambda) (args : expr list) =
     in
     if List.length params <> List.length args then []
     else List.fold_left2 bind [] params args
+  in
+  (* The call's own type fixes what the arguments don't, such as a map's keys
+     it gives back. *)
+  let others =
+    let gives = match typed with Type (Fun (_, r, _)) -> Some r | _ -> given l.body in
+    match (gives, Option.bind result given) with
+    | Some r, Some t -> bind_types ~vars:true others r t
+    | _ -> others
   in
   numbers @ List.filter (fun (v, _) -> not (List.mem_assoc v numbers)) others
 
@@ -419,7 +427,7 @@ let rec inline small stack scope (e : expr) =
           let scope = List.map (fun ((b : binding), _) -> b.name) bs @ scope in
           let_ bs
             (inline small (f :: stack) scope
-               (renamed (retyped (types_of func typed l args)) env l.body))
+               (renamed (retyped (types_of ~result:e func typed l args)) env l.body))
       | _ -> { e with kind = Call { func; args } })
   | Let { bindings; body; how } ->
       let scope, bindings =

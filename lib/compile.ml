@@ -191,6 +191,78 @@ let rec closed = function
 let params xs = if xs = [] then "()" else String.concat " " xs
 let call f args = p "(%s %s)" f (params args)
 
+(* What writing small functions out leaves, made plain: a let's value that is
+   itself a let gives its names first; a match on a name a let gave just
+   before, used nowhere else, matches the value; and a map a let names and
+   only reads by its keys is its fields, each named, never built. *)
+let rec occurrences x (e : expr) =
+  (match e.kind with Var n when n = x -> 1 | _ -> 0)
+  + List.fold_left (fun k c -> k + occurrences x c) 0 (Ast.children e)
+
+let rec only_keys x (e : expr) =
+  match e.kind with
+  | Get { record = { kind = Var n; _ }; key } when n = x -> not (Util.may_miss key)
+  | Read { target = { kind = Var n; _ }; path = [ Key (k, _) ] } when n = x ->
+      not (Util.may_miss k)
+  | Var n -> n <> x
+  (* map_children leaves these alone, so x may not be in them. *)
+  | Update _ | Change _ | Send _ | Par_let _ | Task_of _ | Await _ | Run _ | Quasi _ ->
+      occurrences x e = 0
+  | _ -> List.for_all (only_keys x) (Ast.children e)
+
+let rec fields_of x names (e : expr) =
+  match e.kind with
+  | Get { record = { kind = Var n; _ }; key }
+  | Read { target = { kind = Var n; _ }; path = [ Key (key, _) ] }
+    when n = x ->
+      { e with kind = Var (List.assoc key names) }
+  | _ -> Rewrite.map_children (fields_of x names) e
+
+let rec plainer (e : expr) =
+  let e = Rewrite.map_children plainer e in
+  let let_ (b, v) body =
+    { e with kind = Let { bindings = [ (b, v) ]; body; how = Names } }
+  in
+  match e.kind with
+  | Let { bindings = first :: (_ :: _ as rest); body; how = Names } ->
+      plainer (let_ first { e with kind = Let { bindings = rest; body; how = Names } })
+  | Let
+      {
+        bindings =
+          [
+            ( b,
+              {
+                kind = Let { bindings = [ (ib, iv) ]; body = ib_body; how = Names };
+                _;
+              } );
+          ];
+        body;
+        how = Names;
+      }
+    when ib.name <> b.name && not (List.mem ib.name (Rewrite.free body)) ->
+      plainer (let_ (ib, iv) (let_ (b, ib_body) body))
+  | Let
+      {
+        bindings = [ (b, v) ];
+        body = { kind = Match { scrutinee = { kind = Var n; _ }; clauses }; _ } as m;
+        how = Names;
+      }
+    when n = b.name && occurrences n m = 1 ->
+      { m with kind = Match { scrutinee = v; clauses } }
+  | Let { bindings = [ (b, { kind = Record fields; _ }) ]; body; how = Names }
+    when only_keys b.name body
+         && (not (Rewrite.rebinds b.name body))
+         && not (List.exists (fun (k, _) -> Util.may_miss k) fields) ->
+      let names =
+        List.map (fun (k, _) -> (k, Rewrite.made_name (b.name ^ "-" ^ k))) fields
+      in
+      let body = fields_of b.name names body in
+      List.fold_right
+        (fun (k, (v : expr)) body ->
+          let_ (Rewrite.binding_of v (List.assoc k names), v) body)
+        fields body
+  | _ -> e
+
 let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) entries =
   let entries =
     let go = function
@@ -201,6 +273,27 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
   let how = globals entries in
+  (* Before small functions are written out, which could carry a generic
+     function's type variables outside it. *)
+  let original = entries in
+  (* Small functions are written out where they are called: each call's numbers
+     have ranges of their own there. *)
+  let entries =
+    let small =
+      Rewrite.small_functions entries ~eligible:(fun n ->
+          Hashtbl.find_opt how n <> Some Cell && not (String.ends_with ~suffix:"!" n))
+    in
+    let written scope e = plainer (Rewrite.inline small [] scope e) in
+    let go = function
+      | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->
+          let body = written (List.map (fun (b : binding) -> b.name) l.params) l.body in
+          Def { d with value = { v with kind = Fn { l with body } } }
+      | Def d -> Def { d with value = written [] d.value }
+      | Expr e -> Expr (written [] e)
+      | t -> t
+    in
+    List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
+  in
   (* What each number may be; a copy's nodes take their original's. *)
   let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
   let range_of =
@@ -287,7 +380,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
           each place;
           each draw
       | _ -> ())
-    entries;
+    original;
   let generalized = Hashtbl.create 64 in
   List.iter
     (fun (fn : expr) ->
@@ -1117,6 +1210,10 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         ( p "(if %s then %s else %s)" (want env RBool condition) (want env r then_branch)
             (want env r else_branch),
           r )
+    (* A match on a vector's element, by Some and None, checks the index. *)
+    | Match { scrutinee = { kind = Read { target; path }; _ }; clauses }
+      when element_clauses env e target path clauses <> None ->
+        Option.get (element_clauses env e target path clauses)
     | Match { scrutinee; clauses } ->
         let c, h = gen env scrutinee and r = rep_e e in
         let typed =
@@ -1267,6 +1364,30 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | At i :: keys -> (
         match keys_only h (List.rev keys) with
         | Some (code, RArray (r, _)) -> Some (code, i, r)
+        | _ -> None)
+    | _ -> None
+  and element_clauses env (m : expr) target path clauses =
+    let clause c =
+      List.find_map
+        (fun ((pat : pattern), b) ->
+          match pat.pat with PCtor (c', ps) when c' = c -> Some (ps, b) | _ -> None)
+        clauses
+    in
+    match (clause "Some", clause "None", clauses) with
+    | Some ([ x ], some), Some ([], none), [ _; _ ] -> (
+        let c, h = gen env target in
+        match (indexed h path, x.pat) with
+        | Some (arr, i, er), ((PVar _ | PWild) as named) ->
+            let a = name "a" and r = rep_e m in
+            let inside j =
+              match named with
+              | PVar n ->
+                  p "let %s = %s.(%s) in %s" (local n) a j
+                    (want ((n, (local n, er)) :: env) r some)
+              | _ -> want env r some
+            in
+            let outside _ = want env r none in
+            Some (p "(let %s = %s in %s)" a (arr c) (slot env a i ~inside ~outside), r)
         | _ -> None)
     | _ -> None
   (* [index] into [a]: [inside] given it as an int, when it is one of a's; else

@@ -160,12 +160,14 @@ let parallel n f =
   if parts <= 1 then Array.init n f
   else (
     Lazy.force domains |> ignore;
-    let results = Array.make n None and failures = Array.make parts None in
+    (* The first element makes the array, of the type the elements are (flat
+       for Floats). *)
+    let results = Array.make n (f 0) and failures = Array.make parts None in
     let left = ref parts in
     let part p () =
       (try
-         for i = p * n / parts to ((p + 1) * n / parts) - 1 do
-           results.(i) <- Some (f i)
+         for i = max 1 (p * n / parts) to ((p + 1) * n / parts) - 1 do
+           results.(i) <- f i
          done
        with e -> failures.(p) <- Some e);
       Mutex.lock lock;
@@ -191,7 +193,7 @@ let parallel n f =
     done;
     Mutex.unlock lock;
     Array.iter (Option.iter raise) failures;
-    Array.map Option.get results)
+    results)
 
 let par_map f a = parallel (Array.length a) (fun i -> f a.(i))
 
