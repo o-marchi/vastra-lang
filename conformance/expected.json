@@ -1265,6 +1265,12 @@
     "stderr": "",
     "stdout": "#<fn> : (-> number U8)\n255 : U8\n44 : U8\n0 : U8\n253 : U8\n254 : U8\n-128 : I8\n-128 : I8\n2147483647 : I32\n0 : I32\n0 : U16\n0 : I16\n"
   },
+  "float-single-rounds-to-a-32-bit-float": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "0.10000000149011612 : Float\n1.5 : Float\n16777216.0 : Float\n0.3333333432674408 : Float\nInfinity : Float\n-0.0 : Float\nNaN : Float\n"
+  },
   "floats-cannot-be-matched": {
     "exit": 1,
     "mode": "file",

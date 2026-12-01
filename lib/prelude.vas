@@ -41,6 +41,9 @@
 (native truncate (-> Float Float))
 ; Correctly rounded on every target; a negative gives NaN.
 (native sqrt (-> Float Float))
+; The nearest number a 32-bit float holds, as C's (float) and JavaScript's
+; Math.fround round to it: for data kept in single precision.
+(native float/single (-> Float Float))
 ; A fixed width's lowest value has no positive: it stays itself, as in C.
 (native abs (-> number number))
 

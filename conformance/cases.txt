@@ -1356,6 +1356,15 @@ two
 (abs (to-u32 4000000000))
 (fn [x] (abs x))
 
+;;; file: float-single-rounds-to-a-32-bit-float
+(float/single 0.1)
+(float/single 1.5)
+(float/single 16777217.0)
+(float/single (/ 1.0 3.0))
+(float/single 1000000000000000000000000000000000000000.0)
+(float/single -0.0)
+(float/single (/ 0.0 0.0))
+
 ;;; file: min-and-max-ignore-nan
 (min (/ 0.0 0.0) 1.0)
 (min 1.0 (/ 0.0 0.0))

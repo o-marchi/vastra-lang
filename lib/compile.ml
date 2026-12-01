@@ -682,6 +682,9 @@ let generate ~show ?(window = false) ?(names = []) entries =
             both (fun a b ->
                 (p "(Rt.shift_fixed Num.%s %s %s %s)" (Num.name (Fixed f)) dir a b, r))
         | _ -> None)
+    | "float/single", [ RFloat ] ->
+        Some
+          (p "(Int32.float_of_bits (Int32.bits_of_float %s))" (fst (List.hd xs)), RFloat)
     | ("round" | "floor" | "ceil" | "truncate" | "sqrt"), [ RFloat ] ->
         let f =
           match n with

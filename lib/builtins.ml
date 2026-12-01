@@ -245,6 +245,7 @@ let all =
     rounding "ceil" Float.ceil;
     rounding "truncate" Float.trunc;
     rounding "sqrt" Float.sqrt;
+    rounding "float/single" (fun x -> Int32.float_of_bits (Int32.bits_of_float x));
     fn "abs" (function
       | [ Int n ] -> Int (Z.abs n)
       | [ Float x ] -> Float (Float.abs x)
