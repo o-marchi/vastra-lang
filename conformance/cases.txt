@@ -3977,3 +3977,46 @@ settings.vas
 @(console/print (str (:name settings) " at " (:volume settings)))
 (let broken::Settings @(result/or-stop (json/decode json/JNull) (fn [why] (str "settings: " why))))
 @(console/print "never")
+
+;;; file: with-runs-steps-in-order-and-shares-its-clauses
+(fn parse-age [text]
+  (match (string/to-int text) [(Some n) (Ok n)] [None (Err (str "not a number: " text))]))
+(fn ages [a b]
+  (with [(Ok x) (parse-age a)
+         (Ok y) (parse-age b)]
+    (Ok (+ x y))
+    [(Err why) (Err why)]))
+(ages "3" "4")
+(ages "3" "four")
+(fn first-plus [xs text]
+  (with [(Some x) (get xs 0)
+         (Ok y)   (parse-age text)]
+    (+ x y)
+    [None 0]
+    [(Err _) -1]))
+(first-plus [10] "5")
+(first-plus [] "5")
+(first-plus [10] "x")
+(result/all [(Ok 1) (Ok 2)])
+(result/all [(Ok 1) (Err "b") (Err "c")])
+
+;;; file: with-takes-every-value-its-steps-may-give
+(fn f [r] (with [(Ok x) r] x [None 0]))
+
+;;; file: with-has-no-clause-that-no-step-reaches
+(fn g [o] (with [(Some x) o] x [(Err _) 0] [None 1]))
+
+;;; run: with-runs-a-step-only-once-those-before-matched
+steps.vas
+;;;; file: steps.vas
+(ns steps (:require [vastra.console :as console]))
+(fn say [text result]
+  @(console/print text)
+  result)
+(fn run! []
+  (with [(Ok a) @(say "first" (Ok 1))
+         (Ok b) @(say "second" (Err "stopped at the second"))
+         (Ok c) @(say "third, never" (Ok 3))]
+    @(console/print (str "all: " (+ a b c)))
+    [(Err why) @(console/print why)]))
+@(run!)

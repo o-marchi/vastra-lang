@@ -3371,6 +3371,30 @@
     "stderr": "",
     "stdout": "module app\non (window/Press window/Escape)\n"
   },
+  "with-has-no-clause-that-no-step-reaches": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: no step of this with gives a value this clause takes\n --> with-has-no-clause-that-no-step-reaches.vas:1:33\n  |\n1 | (fn g [o] (with [(Some x) o] x [(Err _) 0] [None 1]))\n  |                                 ^^^^^^^\n",
+    "stdout": ""
+  },
+  "with-runs-a-step-only-once-those-before-matched": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "first\nsecond\nstopped at the second\n"
+  },
+  "with-runs-steps-in-order-and-shares-its-clauses": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "parse-age : (-> String (Result String Int))\nages : (-> String String (Result String Int))\n(Ok 7) : (Result String Int)\n(Err \"not a number: four\") : (Result String Int)\nfirst-plus : (-> &(vector Int) String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result a [Int])\n(Err \"b\") : (Result String [Int])\n"
+  },
+  "with-takes-every-value-its-steps-may-give": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this with doesn't take every value its steps may give\n --> with-takes-every-value-its-steps-may-give.vas:1:11\n  |\n1 | (fn f [r] (with [(Ok x) r] x [None 0]))\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: (Err _) (add a clause for it)\n",
+    "stdout": ""
+  },
   "written-map-type-means-exactly-its-keys": {
     "exit": 1,
     "mode": "file",

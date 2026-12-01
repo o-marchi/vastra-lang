@@ -22,7 +22,14 @@ and pat =
 
 (* [origin]: the macro this expression was expanded from, if any. [typed]: what
    the checker tells the code that runs about it. *)
-type expr = { kind : kind; span : span; origin : string option; mutable typed : typed }
+(* [kind] changes once: the checker gives each step of a with the clauses of
+   its type. *)
+type expr = {
+  mutable kind : kind;
+  span : span;
+  origin : string option;
+  mutable typed : typed;
+}
 
 (* The number types running code needs. *)
 and typed =

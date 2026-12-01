@@ -436,6 +436,19 @@ its value.
     [(Ok text) (set! page text)]
     [(Err why) (set! problem why)])
 
+## with
+(with [pattern value ...] line ... clause ...) runs its steps in order,
+checking each value against its pattern, then its lines; the first value
+that doesn't match goes to the clauses at its end, which the steps share.
+A clause takes the values of the steps of its type, and every step's must
+be taken.
+
+  (with [(Some first) (get counts 0)
+         (Ok extra)   (parse-count text)]
+    (+ first extra)
+    [None 0]
+    [(Err why) -1])
+
 ## vastra-file
 vastra FILE shows each result, and shows tasks without running them; vastra
 run FILE runs the program. A definition that runs a task to get

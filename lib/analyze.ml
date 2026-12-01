@@ -19,6 +19,7 @@ let special_forms =
     "macro";
     "do";
     "later";
+    "with";
     "on";
     "view";
     "set!";
@@ -236,6 +237,7 @@ let rec analyze (node : Reader.node) : expr =
       let what = if node.origin = Some "cond" then "clause" else "do" in
       expression_body node.span what [] rest
   | List ({ form = Symbol "later"; _ } :: rest) -> analyze (later node rest)
+  | List ({ form = Symbol "with"; _ } :: rest) -> with_ node rest
   | List [ { form = Symbol "send!"; _ }; message ] -> make (Send (analyze message))
   | List ({ form = Symbol "send!"; _ } :: _) ->
       fail_usage node.span "send! takes one message" "for example: (send! (Tick now))"
@@ -438,8 +440,9 @@ and line own (form : Reader.node) =
            (if op = "set" then "0" else "inc"))
   | List ({ form = Symbol ("if" | "cond" | "match" | "do"); _ } :: _) -> branch_line form
   (* A line that changes the file's names: a set!, or a call of a !
-     function; or one that runs a task and goes on when it ends. *)
-  | List [ { form = Symbol "await"; _ }; _ ] ->
+     function; or one that runs a task and goes on when it ends; or a with,
+     whose steps may. *)
+  | List [ { form = Symbol "await"; _ }; _ ] | List ({ form = Symbol "with"; _ } :: _) ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
   | List ({ form = Symbol f; _ } :: _) when String.ends_with ~suffix:"!" f ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
@@ -479,6 +482,50 @@ and failing (form : Reader.node) b (value : Reader.node) clauses =
   fun body ->
     let kind = Match { scrutinee; clauses = (succeeds, body) :: clauses } in
     { kind; span = form.span; origin = Some "let"; typed = Untyped }
+
+(* (with [pattern value ...] line ... clause ...): each value is checked
+   against its pattern in turn, then the lines run; the first value that
+   doesn't match goes to the clauses, which the steps share. A match for each
+   step, carrying every clause: the checker keeps those of the step's type. *)
+and with_ (node : Reader.node) rest =
+  let usage () =
+    fail_usage ~why:"with" node.span "with takes its steps in brackets, then its body"
+      "for example: (with [(Ok text) @(file/read-text path)] (count text) [(Err why) 0])"
+  in
+  match rest with
+  | { form = Vector steps; _ } :: forms ->
+      (* Its clauses are the bracketed forms at its end. *)
+      let rec clauses_at_end acc = function
+        | ({ Reader.form = Vector _; _ } as c) :: more -> clauses_at_end (c :: acc) more
+        | rest -> (List.rev rest, acc)
+      in
+      let body, written = clauses_at_end [] (List.rev forms) in
+      if body = [] then usage ();
+      let rec pairs = function
+        | p :: v :: more -> (pattern p, v) :: pairs more
+        | [] -> []
+        | [ p ] ->
+            fail_usage ~why:"with" p.span "a step of with is a pattern and a value"
+              "for example: [(Ok text) @(file/read-text path)]"
+      in
+      let steps = pairs steps in
+      let names = List.concat_map (fun (p, _) -> List.map fst (pattern_vars p)) steps in
+      let clause ((c : Reader.node), p, lines) =
+        let p = pattern p in
+        (p, expression_body c.span "clause" (List.map fst (pattern_vars p)) lines)
+      in
+      let rec chain first = function
+        | [] -> expression_body node.span "with" names body
+        | (p, (v : Reader.node)) :: more ->
+            let clauses = List.map clause (clauses_of "with" written) in
+            let scrutinee = analyze v in
+            let kind = Match { scrutinee; clauses = (p, chain false more) :: clauses } in
+            let origin = Some (if first then "with" else "with step") in
+            { kind; span = node.span; origin; typed = Untyped }
+      in
+      if steps = [] then usage ();
+      chain true steps
+  | _ -> usage ()
 
 (* (later task clause ...): a task that, run with @, starts the task and
    gives back its handle at once. When it ends, what it gives meets the

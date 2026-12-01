@@ -239,6 +239,13 @@
 (fn result/map-err [r f] (match r [(Ok x) (Ok x)] [(Err e) (Err (f e))]))
 (fn result/and-then [r f] (match r [(Ok x) (f x)] [(Err e) (Err e)]))
 (fn result/or [r default] (match r [(Ok x) x] [(Err _) default]))
+(fn result/all [rs]
+  (reduce (fn [all r]
+            (match all
+              [(Err e) (Err e)]
+              [(Ok xs) (match r [(Ok x) (Ok (conj xs x))] [(Err e) (Err e)])]))
+          (Ok [])
+          rs))
 (fn result/ok? [r] (match r [(Ok _) true] [(Err _) false]))
 (fn result/err? [r] (match r [(Ok _) false] [(Err _) true]))
 ; Native, because building vectors one conj at a time copies them each time.

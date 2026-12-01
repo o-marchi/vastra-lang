@@ -1552,6 +1552,20 @@ let as_written c t =
       | ty -> ty)
     t
 
+(* A with's shared clauses: a clause goes to the steps whose pattern's type it
+   matches, one with a constructor of the same type, or, for _ or a name, any
+   step that can fail. Each clause some step kept, by where it is written. *)
+let with_kept : (int, unit) Hashtbl.t = Hashtbl.create 8
+
+let for_step c ((step : Ast.pattern), _) ((clause : Ast.pattern), _) =
+  let type_of (p : Ast.pattern) =
+    match p.pat with PCtor (k, _) -> Env.find_opt k c.env.ctors | _ -> None
+  in
+  match (type_of step, type_of clause) with
+  | Some s, Some k -> s = k
+  | Some _, None -> true
+  | None, _ -> false
+
 let rec infer c (e : Ast.expr) =
   let t = infer_kind c e in
   later c (fun () -> if e.typed = Untyped then e.typed <- Type (as_written c (zonk c t)));
@@ -1690,7 +1704,17 @@ and infer_kind c (e : Ast.expr) =
       let e' = infer c else_branch in
       unify_at c t e' else_branch.span (Branches e.origin);
       t
-  | Match { scrutinee; clauses } ->
+  | Match { scrutinee; clauses = all } ->
+      let clauses =
+        match (e.origin, all) with
+        | Some ("with" | "with step"), step :: shared ->
+            let kept = List.filter (for_step c step) shared in
+            let keep ((p : Ast.pattern), _) = Hashtbl.replace with_kept p.pat_span.start () in
+            List.iter keep kept;
+            e.kind <- Match { scrutinee; clauses = step :: kept };
+            step :: kept
+        | _ -> all
+      in
       let failures = e.origin = Some "let" in
       let site = if failures then Failure_clause else Clauses e.origin in
       let subject = infer c scrutinee in
@@ -1709,8 +1733,21 @@ and infer_kind c (e : Ast.expr) =
       (* A handler's match ends with _, so that an event it doesn't take is None. *)
       if e.origin <> Some "on" then
         Exhaustive.check
-          ~clauses:(if failures then `Let else `Match)
+          ~clauses:
+            (match e.origin with
+            | Some ("with" | "with step") -> `With
+            | _ when failures -> `Let
+            | _ -> `Match)
           (signature c.env) (List.map fst clauses) e.span;
+      (* Once every step is checked, each of a with's clauses is some step's. *)
+      (if e.origin = Some "with" then
+         let unkept ((p : Ast.pattern), _) = not (Hashtbl.mem with_kept p.pat_span.start) in
+         match List.find_opt unkept (List.tl all) with
+         | Some (p, _) ->
+             Diagnostic.fail
+               (Diagnostic.make ~why:"with" Type p.pat_span
+                  "no step of this with gives a value this clause takes")
+         | None -> ());
       Option.get !result
   | Call { func; args } -> infer_call c func args e.span
   | Quote _ -> con "Form"

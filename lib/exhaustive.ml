@@ -82,6 +82,7 @@ let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
   let why =
     match clauses with
     | `Let -> "let-clauses"
+    | `With -> "with"
     | `Handlers -> "messages"
     | `Match -> "patterns"
   in
@@ -105,6 +106,9 @@ let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
   match (useful signature rows [ W ], clauses) with
   | Some (w :: _), `Let ->
       fail span "this let does not handle every failure"
+        ("missing: " ^ show w ^ " (add a clause for it)")
+  | Some (w :: _), `With ->
+      fail span "this with doesn't take every value its steps may give"
         ("missing: " ^ show w ^ " (add a clause for it)")
   | Some (w :: _), `Handlers ->
       fail span "the file's handlers don't take every message"
