@@ -516,8 +516,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   (* What each number may be; a copy's nodes take their original's. *)
   let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
+  let keys = Hashtbl.create 32 in
   let range_of =
-    Ranges.analyse ~assumed
+    Ranges.analyse ~assumed ~keys
       ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
       ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
       entries
@@ -541,9 +542,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Record row
       when closed row
            && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
+        (* An Int field every store keeps small is an int. *)
+        let small k r =
+          match (r, Hashtbl.find_opt keys k) with
+          | RInt, Some range when Ranges.safe range -> RSmall
+          | _ -> r
+        in
         let fields =
           List.sort compare
-            (List.map (fun (k, t) -> (k, rep_closed t)) (Types.fields row))
+            (List.map (fun (k, t) -> (k, small k (rep_closed t))) (Types.fields row))
         in
         match Hashtbl.find_opt records fields with
         | Some i -> RRecord i

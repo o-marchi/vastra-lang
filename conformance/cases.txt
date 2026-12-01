@@ -4171,6 +4171,26 @@ steps.vas
 (channel {:rgb -1} 4)
 (channel {:rgb 0x123456789abcdef0123} 8)
 
+;;; file: a-key-holds-what-the-program-stores-under-it
+(type Shade {:dark Int :tick Int :big Int})
+(fn shade-at [tick] {:dark (option/or (mod tick 190) 0) :tick tick :big (bit/shift-left 1 70)})
+(fn dim [s::Shade c] (+ c (* (get s :dark) 3)))
+(fn next-tick [s::Shade] (update s :tick #(* % 1000000000)))
+(fn darker [s::Shade] (set s :dark 7))
+(dim (shade-at 1000) 5)
+(dim (darker (shade-at 1000)) 5)
+(get (next-tick (next-tick (next-tick (shade-at 123456789)))) :tick)
+(+ (get (shade-at 1) :big) 1)
+
+;;; file: a-function-gives-what-its-body-can
+(fn level [x] (if (> x 0.5) 200 (to-int (* x 100.0))))
+(fn grow [n] (* n n n n n n))
+(fn light [x] (+ (level x) 1))
+(light 0.25)
+(light 0.75)
+(light -100000000000000000000000.0)
+(+ (grow 100000) 1)
+
 ;;; file: remainders-quotients-and-bits-keep-negative-numbers
 (let day 7200)
 (fn hour [t] (option/or (mod t day) 0))

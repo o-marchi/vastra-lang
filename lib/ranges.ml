@@ -95,7 +95,8 @@ end)
 
 (* The range of every number of [entries]: [cell] tells a name the program
    changes, [plain] a value defined once. *)
-let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
+let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~plain
+    entries =
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in
   List.iter
@@ -142,6 +143,64 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
     entries;
   let seen = Hashtbl.create 64 and rounds = Hashtbl.create 64 in
   let constants = Hashtbl.create 64 in
+  (* What a function gives, and what a map's key holds: every number stored
+     under it. They settle round after round, as parameters do; a round reads
+     the last round's and gathers its own. *)
+  let gives = Hashtbl.create 64 and giving = Hashtbl.create 64 in
+  let stored = Hashtbl.create 32 and storing = Hashtbl.create 32 in
+  let gather table k r =
+    Hashtbl.replace table k
+      (match Hashtbl.find_opt table k with Some o -> union o r | None -> r)
+  in
+  (* Keys a value from outside may hold, as a native gives it or a decoder
+     reads it: the program's own stores are not all such a key holds. *)
+  let outside = Hashtbl.create 16 in
+  let short s =
+    match String.rindex_opt s '/' with
+    | Some i -> String.sub s (i + 1) (String.length s - i - 1)
+    | None -> s
+  in
+  let shapes = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Type { name; shape; ctors; _ } ->
+          Hashtbl.add shapes (short name.name)
+            (Option.to_list shape @ List.concat_map (fun (c : ctor) -> c.fields) ctors)
+      | _ -> ())
+    entries;
+  let looked = Hashtbl.create 16 in
+  let rec written (n : Reader.node) =
+    match n.form with
+    | Keyword k -> Hashtbl.replace outside k ()
+    | Symbol s when not (Hashtbl.mem looked (short s)) ->
+        Hashtbl.add looked (short s) ();
+        List.iter (List.iter written) (Hashtbl.find_all shapes (short s))
+    | List ns | Vector ns -> List.iter written ns
+    | Map kvs -> List.iter (fun (k, v) -> written k; written v) kvs
+    | _ -> ()
+  in
+  let rec told (s : Shape.t) =
+    match s with
+    | Record fs -> List.iter (fun (k, t) -> Hashtbl.replace outside k (); told t) fs
+    | Vector t | Option t | Named (_, t) -> told t
+    | Message cs -> List.iter (fun (_, ts) -> List.iter told ts) cs
+    | _ -> ()
+  in
+  let rec decoded (e : expr) =
+    (match e.typed with Told_type s -> told s | _ -> ());
+    List.iter decoded (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Native { ty; _ } -> written ty
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> decoded e
+      | View { place; draw; _ } ->
+          decoded place;
+          decoded draw
+      | _ -> ())
+    entries;
   let is_int e = named (type_of e) = "Int" || fixed_type (type_of e) <> None in
   let by_type e =
     match fixed_type (type_of e) with
@@ -232,6 +291,12 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
       { lo = Float.infinity; hi = Float.neg_infinity; nan = false }
       starts
   in
+  let last_key path = match List.rev path with Key (k, _) :: _ -> Some k | _ -> None in
+  let held k e =
+    match Hashtbl.find_opt stored k with
+    | Some r when not (Hashtbl.mem outside k) -> meet r (by_type e)
+    | _ -> by_type e
+  in
   let rec range env (e : expr) =
     let r = range_kind env e in
     Nodes.replace ranges e r;
@@ -248,6 +313,21 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
             meet r (plus (List.assoc x env) !a)
         | _ -> r)
     | (Get _ | Read _) when field env e <> None -> range [] (Option.get (field env e))
+    | Get { key; record } ->
+        ignore (r record);
+        held key e
+    | Read { path; _ } when last_key path <> None ->
+        List.iter (fun c -> ignore (r c)) (Ast.children e);
+        held (Option.get (last_key path)) e
+    | Record fs ->
+        List.iter (fun (k, v) -> gather storing k (r v)) fs;
+        by_type e
+    | Set { path; value; _ } | Update { path; func = value; _ } ->
+        List.iter (fun c -> ignore (r c)) (Ast.children e);
+        (* What an update stores is its function's, which is not looked into. *)
+        let put = match e.kind with Set _ -> range_of value | _ -> any in
+        Option.iter (fun k -> gather storing k put) (last_key path);
+        by_type e
     | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
     | Var n when Hashtbl.mem fns n ->
         (* A function as a value may be called with anything. *)
@@ -342,6 +422,8 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
     | "option/or", [ _; d ], [ o; _ ] when quotient o <> None ->
         union (Option.get (quotient o)) d
     | "option/or", [ _; d ], _ -> union (by_type e) d
+    | _ when Hashtbl.mem fns n && Hashtbl.mem gives n ->
+        meet (Hashtbl.find gives n) (by_type e)
     | _ -> by_type e
   (* What [env] knows where [c] is [truth]. *)
   and facts env (c : expr) truth =
@@ -438,8 +520,11 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
     }
   in
   let narrowing = ref false in
+  let given_rounds = Hashtbl.create 64 and stored_rounds = Hashtbl.create 32 in
   let pass () =
     Hashtbl.reset seen;
+    Hashtbl.reset giving;
+    Hashtbl.reset storing;
     Hashtbl.iter (fun _ ((_, _, _, a) as d) -> a := offset d) derived;
     List.iter
       (fun (top, _, _) ->
@@ -448,7 +533,7 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
             match Hashtbl.find_opt assumed name.name with
             | Some rs ->
                 along := Hashtbl.find_all derived name.name;
-                ignore
+                gather giving name.name
                   (range
                      (List.combine (List.map (fun (b : binding) -> b.name) l.params) rs)
                      l.body);
@@ -463,7 +548,28 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
             ignore (range [] draw)
         | _ -> ())
       entries;
-    Hashtbl.fold
+    let settled table round rounds =
+      Hashtbl.fold
+        (fun k r changed ->
+          let next =
+            match Hashtbl.find_opt table k with
+            | None -> r
+            | Some old when !narrowing -> meet old r
+            | Some old ->
+                let n = Option.value (Hashtbl.find_opt rounds k) ~default:0 in
+                Hashtbl.replace rounds k (n + 1);
+                if n >= 9 then widened old (union old r) else union old r
+          in
+          if Hashtbl.find_opt table k = Some next then changed
+          else (
+            Hashtbl.replace table k next;
+            true))
+        round false
+    in
+    let gave = settled gives giving given_rounds in
+    let held = settled stored storing stored_rounds in
+    let called =
+      Hashtbl.fold
       (fun n rs changed ->
         let next =
           match Hashtbl.find_opt assumed n with
@@ -485,6 +591,8 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
           Hashtbl.replace assumed n next;
           true))
       seen false
+    in
+    gave || held || called
     || Hashtbl.fold
          (fun _ ((_, _, _, a) as d) moved -> moved || offset d <> !a)
          derived false
@@ -502,5 +610,9 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
   if settle 100 then (
     narrowing := true;
     let rec narrow k = if k > 0 && pass () then narrow (k - 1) in
-    narrow 10);
+    narrow 10;
+    (* What each key holds, for [keys]: a printer may give a field its type. *)
+    Hashtbl.iter
+      (fun k r -> if not (Hashtbl.mem outside k) then Hashtbl.replace keys k r)
+      stored);
   range_of

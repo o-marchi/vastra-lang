@@ -251,6 +251,12 @@
     "stderr": "type error: `x` is a buffer, and a map used it up before this\n --> a-function-given-a-buffer-uses-it-once.vas:1:19\n  |\n1 | ((fn [x] {:a x :b x}) (buffer/repeat 2 0))\n  |              -    ^\n  |              used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
     "stdout": ""
   },
+  "a-function-gives-what-its-body-can": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "level : (-> Float Int)\ngrow : (-> number number)\nlight : (-> Float Int)\n26 : Int\n201 : Int\n-9999999999999998758486015 : Int\n1000000000000000000000000000001 : Int\n"
+  },
   "a-function-made-inside-holds-no-buffer": {
     "exit": 1,
     "mode": "file",
@@ -346,6 +352,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Msg\non Retry\non Done\n"
+  },
+  "a-key-holds-what-the-program-stores-under-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Shade\nshade-at : (-> integer {:dark integer, :tick integer, :big integer1})\ndim : (-> {:dark Int, :tick Int, :big Int} Int Int)\nnext-tick : (-> {:dark Int, :tick Int, :big Int} {:dark Int, :tick Int, :big Int})\ndarker : (-> {:dark Int, :tick Int, :big Int} {:dark number, :tick Int, :big Int})\n155 : Int\n26 : Int\n123456789000000000000000000000000000 : Int\n1180591620717411303425 : Int\n"
   },
   "a-let-at-the-top-of-a-file-takes-no-clause": {
     "exit": 1,
