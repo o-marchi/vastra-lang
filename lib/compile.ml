@@ -315,7 +315,8 @@ let unique_vars entries =
       offset := k + !high + 1)
     entries
 
-let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) entries =
+let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
+    ?(types = Infer.Env.empty) entries =
   unique_vars entries;
   let entries =
     let go = function
@@ -2116,6 +2117,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ declarations ^ String.concat "" order_lines
   ^ "\nlet () =\n"
   ^ (if window then "  Vastra_window.install ();\n" else "")
+  ^ (if desktop then "  Vastra_desktop.install ();\n" else "")
   ^ "  Rt.show_mode := " ^ string_of_bool show ^ ";\n"
   ^ p "  Rt.names := [ %s ];\n"
       (String.concat "; " (List.map (fun (n, m) -> p "(%S, %S)" n m) names))
@@ -2128,7 +2130,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   ^ String.make !waits ')' ^ ")\n"
 
 (* Checks the program in [path] like `vastra run` does, and gives its OCaml source
-   and the library it links with: a window's links SDL. *)
+   and the libraries it links with: a window's links SDL, a desktop's ctypes. *)
 let program ~show path source =
   let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
   s.check_only <- true;
@@ -2148,9 +2150,14 @@ let program ~show path source =
           (keys env.ctors @ keys env.vars)
       in
       let window = List.mem "vastra.window" s.state.loaded in
+      let desktop = List.mem "vastra.desktop" s.state.loaded in
       let entries = List.rev (Option.value s.trace ~default:[]) in
-      let library = if window then "vastra.window" else "vastra" in
-      match generate ~show ~window ~names ~types:s.state.env.types entries with
+      let library =
+        String.concat ","
+          (("vastra" :: (if window then [ "vastra.window" ] else []))
+          @ if desktop then [ "vastra.desktop" ] else [])
+      in
+      match generate ~show ~window ~desktop ~names ~types:s.state.env.types entries with
       | code -> Ok (code, library)
       | exception Unsupported (what, span) ->
           Error

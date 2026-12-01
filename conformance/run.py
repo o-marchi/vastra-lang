@@ -180,6 +180,7 @@ NATIVE_ONLY = {
     "a-window-runs-frames-until-it-closes",
     "window-events-need-no-on-each",
     "window-events-cannot-be-sent",
+    "a-desktop-window-shows-a-page",
 }
 
 

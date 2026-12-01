@@ -167,6 +167,12 @@
     "stderr": "type error: a definition cannot hold a buffer: a buffer lives only while code runs\n --> a-definition-holds-no-buffer.vas:1:6\n  |\n1 | (let screen (buffer/repeat 3 0))\n  |      ^^^^^^\n  = buffer/freeze gives it as a vector\n",
     "stdout": ""
   },
+  "a-desktop-window-shows-a-page": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\n#<fn open> : (-> {:title String, :width Int, :height Int, :page String} (Task (Result desktop/Error Unit)))\n\"cannot open a window: no display to open it on\" : String\n"
+  },
   "a-dictionary-holds-no-buffer": {
     "exit": 1,
     "mode": "file",

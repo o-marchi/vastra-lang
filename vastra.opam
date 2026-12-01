@@ -9,6 +9,8 @@ depends: [
   "tiny_httpd"
   "tsdl"
   "mtime"
+  "ctypes"
+  "ctypes-foreign"
   "odoc" {with-doc}
 ]
 build: [

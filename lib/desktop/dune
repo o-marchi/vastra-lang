@@ -1,0 +1,7 @@
+; vastra.desktop: a program's interface as a page in a window of its own,
+; through the platform's web view, which ctypes binds as it runs.
+
+(library
+ (name vastra_desktop)
+ (public_name vastra.desktop)
+ (libraries vastra ctypes ctypes.foreign))

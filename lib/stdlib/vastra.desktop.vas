@@ -1,0 +1,15 @@
+(ns vastra.desktop
+  "A program's interface as a page, in a window of its own."
+  (:target :native))
+
+(type Error (CannotOpen String))
+
+(fn describe-error [error]
+  (match error
+    [(CannotOpen why) (str "cannot open a window: " why)]))
+
+; Opens a window :width by :height showing :page, an HTML file beside the
+; program or a URL, and gives (Ok unit) once it is closed: by the person, or by
+; the page's window.close().
+(native open
+  (-> {:title String :width Int :height Int :page String} (Task (Result Error Unit))))

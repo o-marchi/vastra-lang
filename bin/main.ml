@@ -105,6 +105,7 @@ let build ~show ~js ~readable ~live path out =
 
 let () =
   Vastra_window.install ();
+  Vastra_desktop.install ();
   exit
     (match List.tl (Array.to_list Sys.argv) with
     | [] ->

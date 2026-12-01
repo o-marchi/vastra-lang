@@ -3716,6 +3716,11 @@ par/reduce
 (ns shapes "Runs in the interpreter and native builds." (:target :native))
 (fn area [w h] (* w h))
 
+;;; file: a-desktop-window-shows-a-page
+(ns d (:require [vastra.desktop :as desktop]))
+desktop/open
+(desktop/describe-error (desktop/CannotOpen "no display to open it on"))
+
 ;;; run: a-window-runs-frames-until-it-closes
 window.vas
 ;;;; file: window.vas
