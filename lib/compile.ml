@@ -154,6 +154,7 @@ let needed ?(roots = []) entries =
 type rep =
   | RValue
   | RInt (* Z.t *)
+  | RSmall (* an Int the ranges keep a safe integer: an OCaml int *)
   | RFloat
   | RBool
   | RStr
@@ -200,6 +201,15 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
   let how = globals entries in
+  (* What each number may be; a copy's nodes take their original's. *)
+  let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
+  let range_of =
+    Ranges.analyse ~assumed
+      ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
+      ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
+      entries
+  in
+  let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
   let is_cell n = Hashtbl.find_opt how n = Some Cell in
@@ -364,10 +374,16 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | _ -> None)
     | _ -> None
   in
-  let rep_e e = Option.fold (type_of e) ~none:RValue ~some:rep_of in
+  let small t node = t = Types.int && Ranges.safe (range node) in
+  let rep_e e =
+    match type_of e with
+    | Some t when small t e -> RSmall
+    | t -> Option.fold t ~none:RValue ~some:rep_of
+  in
   let rec ocaml_type = function
     | RValue -> "Value.t"
     | RInt -> "Z.t"
+    | RSmall -> "int"
     | RFloat -> "float"
     | RBool -> "bool"
     | RStr -> "string"
@@ -402,6 +418,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     match r with
     | RValue -> code
     | RInt -> p "(Value.Int %s)" code
+    | RSmall -> p "(Value.Int (Z.of_int %s))" code
     | RFloat -> p "(Value.Float %s)" code
     | RBool -> p "(Value.Bool %s)" code
     | RStr -> p "(Value.Str %s)" code
@@ -424,6 +441,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     match r with
     | RValue -> code
     | RInt -> p "(Rt.int %s)" code
+    | RSmall -> p "(Z.to_int (Rt.int %s))" code
     | RFloat -> p "(Rt.float %s)" code
     | RBool -> p "(Rt.truth %s)" code
     | RStr -> p "(Rt.str %s)" code
@@ -447,6 +465,8 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
       match (have, want) with
       | RValue, r -> unbox r code
       | r, RValue -> box r code
+      | RSmall, RInt -> p "(Z.of_int %s)" code
+      | RInt, RSmall -> p "(Z.to_int %s)" code
       | RFn (ps, r), RFn (qs, s) when List.length ps = List.length qs ->
           let f = name "f" and xs = List.map (fun _ -> name "x") qs in
           let args = List.map2 (fun (q, p') x -> coerce q p' x) (List.combine qs ps) xs in
@@ -496,10 +516,20 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | Use ns -> p "(Value.at %s [ %s ])" code (String.concat "; " (List.map num ns))
     | _ -> code
   in
-  let signature fn l =
+  let signature ?name fn (l : lambda) =
     let ps, r = signature_types fn l in
-    let rep = Option.fold ~none:RValue ~some:rep_of in
-    (List.map rep ps, rep r)
+    let calls = Option.bind name (Hashtbl.find_opt assumed) in
+    let param i t =
+      match (t, calls) with
+      | Some t, Some rs when t = Types.int && Ranges.safe (List.nth rs i) -> RSmall
+      | t, _ -> Option.fold t ~none:RValue ~some:rep_of
+    in
+    let result =
+      match r with
+      | Some t when small t l.body -> RSmall
+      | t -> Option.fold t ~none:RValue ~some:rep_of
+    in
+    (List.mapi param ps, result)
   in
   let open_ = function Some t -> Rewrite.has_var (close t) | None -> false in
   (* A function value's types, where none is left open. *)
@@ -589,7 +619,8 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
           match Hashtbl.find_opt copies key with
           | Some c -> c
           | None ->
-              let copy = Rewrite.renamed (Rewrite.retyped subst) [] fn in
+              let origin o c = Ranges.Nodes.replace origins c o in
+              let copy = Rewrite.renamed ~origin (Rewrite.retyped subst) [] fn in
               let c =
                 match copy.kind with
                 | Fn cl ->
@@ -597,7 +628,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                     if List.exists open_ (r :: ps) || r = None then None
                     else
                       let i = Hashtbl.length copies + 1 in
-                      let sig_ = signature copy cl in
+                      let sig_ = signature ~name:n copy cl in
                       Queue.add (n, i, cl, sig_) wanted;
                       Some
                         ( p "f%d_%s" i (mangle n),
@@ -618,7 +649,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   in
   (* A native called at OCaml types, as it behaves in Builtins; None leaves the
      call to the native, through Value.t. *)
-  let typed_native n (xs : (string * rep) list) =
+  let rec typed_native ?(result = RValue) n (xs : (string * rep) list) =
     let both f = match xs with [ (a, _); (b, _) ] -> Some (f a b) | _ -> None in
     let named a k =
       let x = name "v" in
@@ -633,7 +664,50 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
       | RStr -> p "(String.compare %s %s %s 0)" a b op
       | _ -> p "((%s : %s) %s %s)" a (ocaml_type r) op b
     in
+    let small = List.exists (fun (_, r) -> r = RSmall) xs in
     match (n, List.map snd xs) with
+    | ("+" | "-" | "*"), [ RSmall; RSmall ] when result = RSmall ->
+        both (fun a b -> (p "(%s %s %s)" a n b, RSmall))
+    | ("<" | ">" | "<=" | ">=" | "="), [ RSmall; RSmall ] ->
+        both (fun a b -> (p "((%s : int) %s %s)" a n b, RBool))
+    | ("max" | "min"), [ RSmall; RSmall ] ->
+        both (fun a b -> (p "(%s (%s : int) %s)" n a b, RSmall))
+    | "macro/negate", [ RSmall ] when result = RSmall ->
+        Some (p "(- %s)" (fst (List.hd xs)), RSmall)
+    | "abs", [ RSmall ] when result = RSmall ->
+        Some (p "(abs %s)" (fst (List.hd xs)), RSmall)
+    | ("bit/and" | "bit/or" | "bit/xor"), [ RSmall; RSmall ] when result = RSmall ->
+        both (fun a b ->
+            (p "(%s l%s %s)" a (String.sub n 4 (String.length n - 4)) b, RSmall))
+    | "to-float", [ RSmall ] -> Some (p "(float_of_int %s)" (fst (List.hd xs)), RFloat)
+    | "to-int", [ RFloat ] when result = RSmall ->
+        let x = name "x" in
+        Some
+          ( p "(let %s = %s in if Float.is_finite %s then int_of_float %s else 0)" x
+              (fst (List.hd xs))
+              x x,
+            RSmall )
+    | "to-int", [ RSmall ] -> Some (fst (List.hd xs), RSmall)
+    | ("to-u8" | "to-u16" | "to-u32" | "to-i8" | "to-i16" | "to-i32"), [ RSmall ] ->
+        let f =
+          match
+            Num.of_name (String.uppercase_ascii (String.sub n 3 (String.length n - 3)))
+          with
+          | Fixed f -> f
+          | _ -> assert false
+        in
+        Some (wrap f (fst (List.hd xs)), RFixed f)
+    | "to-string", [ RSmall ] -> Some (p "(string_of_int %s)" (fst (List.hd xs)), RStr)
+    | "count", [ RArray _ ] when result = RSmall ->
+        Some (p "(Array.length %s)" (fst (List.hd xs)), RSmall)
+    | "buffer/repeat", [ RSmall; r ] ->
+        both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
+    (* Anything else on a small Int takes it as a Z.t. *)
+    | _ when small ->
+        typed_native ~result n
+          (List.map
+             (fun (c, r) -> if r = RSmall then (p "(Z.of_int %s)" c, RInt) else (c, r))
+             xs)
     | ("+" | "-" | "*"), [ RInt; RInt ] ->
         both (fun a b ->
             ( p "(Z.%s %s %s)"
@@ -858,6 +932,8 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     match e.kind with
     | Int n | Hex n -> (
         match e.typed with
+        | Literal (Known Num.Int) when rep_e e = RSmall ->
+            (p "(%s)" (Z.to_string n), RSmall)
         | Literal (Known Num.Int) -> (z n, RInt)
         | Literal (Known Num.Float) -> (p "(%h)" (Z.to_float n), RFloat)
         | Literal (Known (Fixed f)) -> (p "(%d)" (fixed_int f (Num.of_z f n)), RFixed f)
@@ -921,26 +997,20 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | c, h -> (p "(Rt.get %S %s)" key (box h c), RValue))
     | Read { target; path } -> (
         let c, h = gen env target in
-        match (keys_only h path, indexed env h path) with
+        match (keys_only h path, indexed h path) with
         | Some (code, r), _ -> (code c, r)
         | None, Some (arr, i, r)
           when match optional (rep_e e) with Some (_, r') -> r = r' | None -> false ->
-            let v, _ = Option.get (optional (rep_e e))
-            and a = name "a"
-            and j = name "j" in
-            ( p
-                "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> %s | %s \
-                 -> %s)"
-                a (arr c) i a (construct v "None" []) j
-                (construct v "Some" [ p "%s.(%s)" a j ]),
+            let v, _ = Option.get (optional (rep_e e)) and a = name "a" in
+            let some j = construct v "Some" [ p "%s.(%s)" a j ] in
+            ( p "(let %s = %s in %s)" a (arr c)
+                (slot env a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
               RVariant v )
         | None, Some (arr, i, r) ->
-            let a = name "a" and j = name "j" in
-            ( p
-                "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> Rt.none \
-                 | %s -> Rt.some %s)"
-                a (arr c) i a j
-                (box r (p "%s.(%s)" a j)),
+            let a = name "a" in
+            let some j = p "Rt.some %s" (box r (p "%s.(%s)" a j)) in
+            ( p "(let %s = %s in %s)" a (arr c)
+                (slot env a i ~inside:some ~outside:(fun _ -> "Rt.none")),
               RValue )
         | None, None -> (p "(Value.get %s [ %s ])" (box h c) (steps path), RValue))
     | Set { target; path; value } -> (
@@ -1114,7 +1184,9 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
            && Hashtbl.mem natives n
            && match typed with Told_type _ -> false | _ -> true -> (
         let typed xs =
-          match typed_native (unversioned n) xs with Some x -> x | None -> raise Exit
+          match typed_native ~result:(rep_e e) (unversioned n) xs with
+          | Some x -> x
+          | None -> raise Exit
         in
         match ordered args typed with
         | code -> code
@@ -1190,35 +1262,46 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | _ -> None
   (* A path of keys, then an index into a typed vector: the vector's code from
      the target's, the index's code, and the element's rep. *)
-  and indexed env h path =
+  and indexed h path =
     match List.rev path with
     | At i :: keys -> (
         match keys_only h (List.rev keys) with
-        | Some (code, RArray (r, _)) -> Some (code, want env RInt i, r)
+        | Some (code, RArray (r, _)) -> Some (code, i, r)
         | _ -> None)
     | _ -> None
+  (* [index] into [a]: [inside] given it as an int, when it is one of a's; else
+     [outside], given what tells whether it is just past the end. *)
+  and slot env a (index : expr) ~inside ~outside =
+    let n = name "n" and i = name "i" in
+    match gen env index with
+    | c, RSmall ->
+        p "(let %s = %s in if %s >= 0 && %s < Array.length %s then (%s) else (%s))" n c n
+          n a (inside n)
+          (outside (fun length -> p "%s = %s" n length))
+    | c, h ->
+        p
+          "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> (%s) | %s -> \
+           (%s))"
+          n (coerce h RInt c) n a
+          (outside (fun length -> p "Z.equal %s (Z.of_int (%s))" n length))
+          i (inside i)
   (* (option/or o d) where o is a vector's element, or a remainder by a number
      that isn't 0: the element or d, without the Option between. *)
   and or_default env (o : expr) d =
     let element arr i r =
-      let a = name "a" and j = name "j" in
+      let a = name "a" in
+      let inside j = p "%s.(%s)" a j in
       Some
-        ( p
-            "(let %s = %s in match Rt.index %s (Array.length %s) with -1 -> %s | %s -> \
-             %s.(%s))"
-            a arr i a (want env r d) j a j,
+        ( p "(let %s = %s in %s)" a arr
+            (slot env a i ~inside ~outside:(fun _ -> want env r d)),
           r )
     in
     match o.kind with
     | Read { target; path } -> (
         let c, h = gen env target in
-        match indexed env h path with
-        | Some (arr, i, r) -> element (arr c) i r
-        | None -> None)
+        match indexed h path with Some (arr, i, r) -> element (arr c) i r | None -> None)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] } -> (
-        match gen env xs with
-        | c, RArray (r, _) -> element c (want env RInt i) r
-        | _ -> None)
+        match gen env xs with c, RArray (r, _) -> element c i r | _ -> None)
     | Call
         {
           func = { kind = Var (("mod" | "quot") as op); _ };
@@ -1250,30 +1333,36 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
     | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
         Option.map
           (fun inner c ->
-            let x = name "r" in
-            p "(let %s = %s in { %s with %s = %s })" x c x (field i k)
-              (inner (p "%s.%s" x (field i k))))
+            let x = name "r" and v = name "v" in
+            let old = p "%s.%s" x (field i k) in
+            let copy = p "{ %s with %s = %s }" x (field i k) v in
+            (* A buffer changed in place is the same array: the map stays as it is. *)
+            let kept =
+              match field_rep i k with
+              | RArray (_, true) -> p "if %s == %s then %s else " v old x
+              | _ -> ""
+            in
+            p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy)
           (changed env (field_rep i k) rest leaf ~adds)
     | RArray (r, buffer), At index :: rest ->
         Option.map
           (fun inner c ->
-            let a = name "a" and n = name "n" and i = name "i" and b = name "b" in
-            let outside =
+            let a = name "a" and b = name "b" in
+            let outside past =
               if adds && rest = [] then
-                p
-                  "if Z.equal %s (Z.of_int (Array.length %s)) then Array.append %s [| %s \
-                   |] else %s"
-                  n a a (leaf "(assert false)" r) a
+                p "if %s then Array.append %s [| %s |] else %s"
+                  (past (p "Array.length %s" a))
+                  a (leaf "(assert false)" r) a
               else a
             in
-            p
-              "(let %s = %s in let %s = %s in match Rt.index %s (Array.length %s) with \
-               -1 -> %s | %s -> let %s = %s in %s.(%s) <- %s; %s)"
-              a c n (want env RInt index) n a outside i b
-              (if buffer then a else p "(Array.copy %s)" a)
-              b i
-              (inner (p "%s.(%s)" a i))
-              b)
+            let inside i =
+              p "let %s = %s in %s.(%s) <- %s; %s" b
+                (if buffer then a else p "(Array.copy %s)" a)
+                b i
+                (inner (p "%s.(%s)" a i))
+                b
+            in
+            p "(let %s = %s in %s)" a c (slot env a index ~inside ~outside))
           (changed env r rest leaf ~adds)
     | _ -> None
   and lambda env l =
@@ -1396,7 +1485,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
       when not (is_cell name.name) ->
         told_function name.name l (List.map told vars) value ^ say shown text
     | Def { name; value = { kind = Fn l; _ } as value; _ } when not (is_cell name.name) ->
-        let sig_ = signature value l in
+        let sig_ = signature ~name:name.name value l in
         let f = direct name.name and g = "g_" ^ mangle name.name in
         Hashtbl.replace reps name.name (f, RFn (fst sig_, snd sig_));
         Hashtbl.replace values name.name g;
@@ -1489,6 +1578,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
             match r with
             | RValue -> "Value.Unit"
             | RInt -> "Z.zero"
+            | RSmall -> "0"
             | RFloat -> "0."
             | RBool -> "false"
             | RStr -> "\"\""

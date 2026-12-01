@@ -95,7 +95,7 @@ end)
 
 (* The range of every number of [entries]: [cell] tells a name the program
    changes, [plain] a value defined once. *)
-let analyse ~cell ~plain entries =
+let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in
   List.iter
@@ -127,9 +127,7 @@ let analyse ~cell ~plain entries =
           Hashtbl.replace fns name.name l
       | _ -> ())
     entries;
-  let assumed = Hashtbl.create 64
-  and seen = Hashtbl.create 64
-  and rounds = Hashtbl.create 64 in
+  let seen = Hashtbl.create 64 and rounds = Hashtbl.create 64 in
   let constants = Hashtbl.create 64 in
   let is_int e = named (type_of e) = "Int" || fixed_type (type_of e) <> None in
   let by_type e =
@@ -351,6 +349,7 @@ let analyse ~cell ~plain entries =
         facts (facts env condition false) else_branch false
     | _ -> env
   in
+  let narrowing = ref false in
   let pass () =
     Hashtbl.reset seen;
     Hashtbl.iter (fun _ ((_, _, _, a) as d) -> a := offset d) derived;
@@ -381,6 +380,7 @@ let analyse ~cell ~plain entries =
         let next =
           match Hashtbl.find_opt assumed n with
           | None -> rs
+          | Some old when !narrowing -> List.map2 meet old rs
           | Some old ->
               let k = Option.value (Hashtbl.find_opt rounds n) ~default:0 in
               Hashtbl.replace rounds n (k + 1);
@@ -400,7 +400,17 @@ let analyse ~cell ~plain entries =
          derived false
   in
   let rec settle k =
-    if k = 0 then Nodes.reset ranges else if pass () then settle (k - 1)
+    if k = 0 then (
+      Nodes.reset ranges;
+      false)
+    else if pass () then settle (k - 1)
+    else true
   in
-  settle 100;
+  (* Widening keeps a loop's counter from growing round after round, but loses
+     the bound its test gives; from ranges that hold, a few rounds without it
+     find that bound again, and every round's ranges still hold. *)
+  if settle 100 then (
+    narrowing := true;
+    let rec narrow k = if k > 0 && pass () then narrow (k - 1) in
+    narrow 10);
   range_of

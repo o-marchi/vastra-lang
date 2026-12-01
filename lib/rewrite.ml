@@ -102,7 +102,7 @@ let rec given args (t : Types.t) : Types.t =
 
 (* [e] as a new copy, with new names for what it binds and its types through
    [ty]; [env] gives each name's replacement. *)
-let rec renamed ty env (e : expr) =
+let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   let fresh env (b : binding) =
     let n = made_name b.name in
     ((b.name, fun (v : expr) -> { v with kind = Var n; typed = ty v.typed }) :: env, { b with name = n })
@@ -116,10 +116,13 @@ let rec renamed ty env (e : expr) =
     | PVector ps -> let env, ps = patterns env ps in (env, { q with pat = PVector ps })
     | _ -> (env, q)
   and patterns env ps = List.fold_left (fun (env, acc) q -> let env, q = pattern env q in (env, acc @ [ q ])) (env, []) ps in
-  let go = renamed ty in
+  let go = renamed ~origin ty in
   let binders env bs = List.fold_left (fun (env, acc) b -> let env, b = fresh env b in (env, acc @ [ b ])) (env, []) bs in
   match e.kind with
-  | Var n -> (match List.assoc_opt n env with Some f -> f e | None -> { e with kind = e.kind; typed = ty e.typed })
+  | Var n ->
+      let copy = match List.assoc_opt n env with Some f -> f e | None -> { e with kind = e.kind; typed = ty e.typed } in
+      origin e copy;
+      copy
   | _ ->
       let copy =
         match e.kind with
@@ -158,6 +161,7 @@ let rec renamed ty env (e : expr) =
         | _ -> map_children (go env) e
       in
       copy.typed <- ty e.typed;
+      origin e copy;
       copy
 
 (* The types a call of a function with [typed] and [l] gives its variables: a
