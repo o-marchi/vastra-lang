@@ -993,6 +993,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (ahead k)
                 (back (p "(- %s)" k)),
               RFixed f ))
+    (* A shift the ranges keep small is by an amount never negative; past 62
+       nothing is left that a small result could hold. *)
+    | ("bit/shift-left" | "bit/shift-right"), [ RSmall; RSmall ] when result = RSmall ->
+        both (fun a b ->
+            let x = name "x" and k = name "k" in
+            ( p "(let %s = %s in let %s = %s in %s)" x a k b
+                (if n = "bit/shift-left" then p "if %s < 63 then %s lsl %s else 0" k x k
+                 else p "%s asr (if %s < 63 then %s else 63)" x k k),
+              RSmall ))
     | ("bit/shift-left" | "bit/shift-right"), [ ((RInt | RSmall) as r); RSmall ] ->
         both (fun a b ->
             let a = if r = RSmall then p "(Z.of_int %s)" a else a in
@@ -1000,10 +1009,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             let ahead, back =
               if n = "bit/shift-left" then ("left", "right") else ("right", "left")
             in
-            ( p "(let %s = %s in let %s = %s in if %s >= 0 then Z.shift_%s %s %s else \
+            let code =
+              p "(let %s = %s in let %s = %s in if %s >= 0 then Z.shift_%s %s %s else \
                  Z.shift_%s %s (- %s))"
-                x a k b k ahead x k back x k,
-              RInt ))
+                x a k b k ahead x k back x k
+            in
+            if result = RSmall then (p "(Z.to_int %s)" code, RSmall) else (code, RInt))
     | "buffer/repeat", [ RSmall; r ] ->
         both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
     (* Anything else on a small Int takes it as a Z.t. *)
@@ -1100,8 +1111,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 RFixed f )
         | RFixed _ -> Some (wrap f a, RFixed f)
         | _ -> None)
-    | "bit/and", [ RInt; RInt ] when result = RSmall ->
-        both (fun a b -> (p "(Z.to_int (Z.logand %s %s))" a b, RSmall))
+    | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] when result = RSmall ->
+        let op = String.sub n 4 (String.length n - 4) in
+        both (fun a b -> (p "(Z.to_int (Z.log%s %s %s))" op a b, RSmall))
     | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] ->
         both (fun a b ->
             (p "(Z.log%s %s %s)" (String.sub n 4 (String.length n - 4)) a b, RInt))

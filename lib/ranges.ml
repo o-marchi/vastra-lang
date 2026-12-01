@@ -317,10 +317,21 @@ let analyse ?(assumed = Hashtbl.create 64) ~cell ~plain entries =
         if a.nan || b.nan then { (union a b) with nan = a.nan && b.nan }
         else within (pick a.lo b.lo) (pick a.hi b.hi)
     | "to-float", [ a ], _ -> a
+    | "bit/shift-right", [ a; k ], _ when k.lo >= 0. ->
+        within (Float.min a.lo 0.) (Float.max a.hi 0.)
+    | "bit/shift-left", [ a; k ], _ when k.lo >= 0. && k.hi < 64. ->
+        times a (within (Float.pow 2. k.lo) (Float.pow 2. k.hi))
     (* An and with a side that is never negative is between 0 and that side. *)
     | "bit/and", [ a; b ], _ when a.lo >= 0. || b.lo >= 0. ->
         let top r = if r.lo >= 0. then r.hi else Float.infinity in
         within 0. (Float.min (top a) (top b))
+    (* Two that fit in n bits, sign and all, give one that does; two that are
+       never negative, one that isn't. *)
+    | ("bit/and" | "bit/or" | "bit/xor"), [ a; b ], _ ->
+        let ends = List.map Float.abs [ a.lo; a.hi; b.lo; b.hi ] in
+        let m = List.fold_left Float.max 0. ends in
+        let top = Float.pow 2. (Float.ceil (Float.log2 (m +. 1.))) in
+        within (if a.lo >= 0. && b.lo >= 0. then 0. else -.top) (top -. 1.)
     | "to-int", [ a ], [ x ] when named (type_of x) = "Float" ->
         let t = { lo = Float.trunc a.lo; hi = Float.trunc a.hi; nan = false } in
         if a.nan || Float.abs a.lo = Float.infinity || Float.abs a.hi = Float.infinity
