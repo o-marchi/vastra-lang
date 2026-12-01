@@ -569,6 +569,17 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
           p "(Array.map (fun %s -> %s) %s)" x (coerce a c x) code
       | _ -> unbox want (box have code)
   in
+  (* Values defined once as a literal: a use prints the literal. *)
+  let literals = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def
+          { name; value = { kind = Int _ | Hex _ | Float _ | Bool _ | Str _; _ } as v; _ }
+        when Hashtbl.find_opt how name.name = Some Plain ->
+          Hashtbl.replace literals name.name v
+      | _ -> ())
+    entries;
   let natives = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
@@ -1048,6 +1059,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
                 let xs = List.map (fun _ -> name "x") ps in
                 (p "(fun %s -> %s)" (params xs) (construct i n xs), r)
             | _ -> global n)
+        | _ when Hashtbl.mem literals n -> gen env (Hashtbl.find literals n)
         | _ when Hashtbl.mem natives n -> (
             match native_value n e with
             | Some v -> v
@@ -1095,13 +1107,13 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | None, Some (arr, i, r)
           when match optional (rep_e e) with Some (_, r') -> r = r' | None -> false ->
             let v, _ = Option.get (optional (rep_e e)) and a = name "a" in
-            let some j = construct v "Some" [ p "%s.(%s)" a j ] in
+            let some j = construct v "Some" [ p "(Array.unsafe_get %s %s)" a j ] in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slot env a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
               RVariant v )
         | None, Some (arr, i, r) ->
             let a = name "a" in
-            let some j = p "Rt.some %s" (box r (p "%s.(%s)" a j)) in
+            let some j = p "Rt.some %s" (box r (p "(Array.unsafe_get %s %s)" a j)) in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slot env a i ~inside:some ~outside:(fun _ -> "Rt.none")),
               RValue )
@@ -1382,7 +1394,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
             let inside j =
               match named with
               | PVar n ->
-                  p "let %s = %s.(%s) in %s" (local n) a j
+                  p "let %s = (Array.unsafe_get %s %s) in %s" (local n) a j
                     (want ((n, (local n, er)) :: env) r some)
               | _ -> want env r some
             in
@@ -1391,7 +1403,8 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
         | _ -> None)
     | _ -> None
   (* [index] into [a]: [inside] given it as an int, when it is one of a's; else
-     [outside], given what tells whether it is just past the end. *)
+     [outside], given what tells whether it is just past the end. Inside, the
+     index is checked already, so it reads and writes without OCaml's check. *)
   and slot env a (index : expr) ~inside ~outside =
     let n = name "n" and i = name "i" in
     match gen env index with
@@ -1411,7 +1424,7 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
   and or_default env (o : expr) d =
     let element arr i r =
       let a = name "a" in
-      let inside j = p "%s.(%s)" a j in
+      let inside j = p "(Array.unsafe_get %s %s)" a j in
       Some
         ( p "(let %s = %s in %s)" a arr
             (slot env a i ~inside ~outside:(fun _ -> want env r d)),
@@ -1477,10 +1490,10 @@ let generate ~show ?(window = false) ?(names = []) ?(types = Infer.Env.empty) en
               else a
             in
             let inside i =
-              p "let %s = %s in %s.(%s) <- %s; %s" b
+              p "let %s = %s in Array.unsafe_set %s %s %s; %s" b
                 (if buffer then a else p "(Array.copy %s)" a)
                 b i
-                (inner (p "%s.(%s)" a i))
+                (inner (p "(Array.unsafe_get %s %s)" a i))
                 b
             in
             p "(let %s = %s in %s)" a c (slot env a index ~inside ~outside))
