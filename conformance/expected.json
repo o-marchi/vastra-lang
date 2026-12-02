@@ -731,6 +731,12 @@
     "stderr": "",
     "stdout": "a sleep of zero returns at once\nso does a negative one\nthe message, handled at the first real wait\nafter a real sleep\n"
   },
+  "a-small-function-written-out-at-each-call-keeps-each-calls-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "blend : (-> integer integer integer)\nsoft : (-> integer integer)\nhard : (-> integer integer)\n0 : Int\n253642731013506334720 : Int\n0 : Int\n"
+  },
   "a-stopwatch-ticks-until-paused": {
     "exit": 0,
     "mode": "run",

@@ -4357,3 +4357,11 @@ cell.vas
 (weights [1.0 2.0 3.0] [0.5 0.25])
 (shifted [1 2 (bit/shift-left 1 70)])
 (total [3 4 5])
+
+;;; file: a-small-function-written-out-at-each-call-keeps-each-calls-numbers
+(fn blend [a k] (bit/shift-right (* (- 255 a) k) 8))
+(fn soft [a] (blend a 3))
+(fn hard [a] (blend a (bit/shift-left 1 70)))
+(soft 200)
+(hard 200)
+(blend 0 0)

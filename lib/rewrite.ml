@@ -463,21 +463,25 @@ let rec inline small stack scope (e : expr) =
   | _ -> map_children (go scope) e
 
 (* The functions small enough to write out where they are called: those that
-   run no loop, of at most 30 nodes and calling none that does, and one called
-   from one place that gives back a map, of at most 90. [eligible] tells the
-   names a printer may write out. *)
+   run no loop, of at most 30 nodes and calling none that does; those that call
+   no function of the program, only natives, of at most 60, as each call's
+   numbers then get ranges of their own; and one called from one place that
+   gives back a map, of at most 90. [eligible] tells the names a printer may
+   write out. *)
 let small_functions entries ~eligible =
   let calls, _ = uses entries
   and small = Hashtbl.create 16
-  and loops = Hashtbl.create 16 in
+  and loops = Hashtbl.create 16
+  and functions = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
       match top with
-      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
-        when mentions n l.body ->
-          Hashtbl.replace loops n ()
+      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ } ->
+          Hashtbl.replace functions n ();
+          if mentions n l.body then Hashtbl.replace loops n ()
       | _ -> ())
     entries;
+  let leaf body = not (List.exists (Hashtbl.mem functions) (free body)) in
   List.iter
     (fun (top, _, _) ->
       match top with
@@ -486,6 +490,7 @@ let small_functions entries ~eligible =
           let size = size l.body in
           if
             (size <= 30 && not (List.exists (Hashtbl.mem loops) (free l.body)))
+            || (size <= 60 && leaf l.body)
             || size <= 90
                && Hashtbl.find_opt calls n = Some 1
                && record_keys (exits "" l.body) <> None
