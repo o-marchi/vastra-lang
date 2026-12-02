@@ -5399,3 +5399,23 @@ b
 (map at [0.0 -0.0 4.5 4.999999999999999 5.0 nan])
 (map upto [-0.9999999999999999 -1.0 4.999999999999999 5.0 nan])
 (map under [4.999999999999999 5.0 -0.0 -0.5 3.5])
+
+;;; file: a-vector-every-map-of-its-type-holds-at-one-length-is-read-and-set-unchecked
+(type Screen {:px (Buffer Float) :n Int})
+(fn paint [s::Screen i v] (if (and (>= i 0) (< i 4)) (set s :px i v) s))
+(fn at [s::Screen i] (if (and (>= i 0) (< i 4)) (option/or (get s :px i) -1.0) -2.0))
+(fn painted [i]
+  (let s (paint {:px (buffer/repeat 4 0.5) :n 4} i 2.0))
+  (str (at s i) " " (buffer/freeze (get s :px))))
+(map painted [3 4 -1])
+(type Row {:xs [Int]})
+(fn third [r::Row] (option/or (get r :xs 2) -1))
+[(third {:xs [1 2]}) (third {:xs [1 2 3]})]
+(type Col {:ys [Int]})
+(fn third-y [c::Col k] (if (> k 0) (third-y c (dec k)) (option/or (get c :ys 2) -1)))
+(fn put-at [m i k] (if (> k 0) (put-at m i (dec k)) (set m :ys i 9)))
+(map #(third-y (put-at {:ys [1 2]} % 1) 1) [1 2])
+(get (put-at {:ys [5] :z 0} 1 1) :ys)
+(type Split {:ok [Int] :err [String]})
+(fn second-ok [s::Split k] (if (> k 0) (second-ok s (dec k)) (option/or (get s :ok 1) -1)))
+(map #(second-ok % 1) [{:ok [4] :err []} (result/partition [(Ok 1) (Err "a") (Ok 2)])])

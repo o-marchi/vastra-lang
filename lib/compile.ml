@@ -1034,17 +1034,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let analyse entries =
     let assumed = Hashtbl.create 64 and keys = Hashtbl.create 32 in
     let lambdas = Ranges.Nodes.create 64 and fn_params = Hashtbl.create 8 in
-    ( Ranges.analyse ~assumed ~keys ~lambdas ~fn_params
+    let outside = Hashtbl.create 16 in
+    ( Ranges.analyse ~assumed ~keys ~lambdas ~fn_params ~outside
         ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
         ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
         entries,
       assumed,
       keys,
       lambdas,
-      fn_params )
+      fn_params,
+      outside )
   in
-  let ((range_of, _, _, _, _) as first) = analyse entries in
-  let entries, (range_of, assumed, keys, lambdas, fn_params) =
+  let ((range_of, _, _, _, _, _) as first) = analyse entries in
+  let entries, (range_of, assumed, keys, lambdas, fn_params, outside) =
     let direct n =
       match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false
     in
@@ -1060,6 +1062,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let origins = Ranges.Nodes.create 256 in
   let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
+  let field_length =
+    Ranges.lengths ~range ~outside ~close
+      ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
+      (List.filter (function Def { name; _ }, _, _ -> used name.name | _ -> true) entries)
+  in
   (* The program's record types, numbered as they are met: their fields,
      sorted by key. A map with a key that may be missing stays a Value.t. *)
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
@@ -1246,8 +1253,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     a
   in
   let copied r a = p "(%s.copy %s)" (if r = RByte then "Bytes" else "Array") a in
+  (* Whether [index] is inside vector [a], of a length known when printing. *)
+  let known_inside a (index : expr) =
+    match Option.bind (Hashtbl.find_opt lengths a) int_of_string_opt with
+    | Some k ->
+        let r = range index in
+        (not r.nan) && r.lo >= 0. && r.hi <= float_of_int (k - 1)
+    | None -> false
+  in
   let field i k = p "r%d_%s" i (mangle k) in
   let field_rep i k = List.assoc k (Dynarray.get record_fields i) in
+  (* The length of field k of every record of type i, where all have one. *)
+  let long i k =
+    match Hashtbl.find_opt record_types i with
+    | Some (Types.Record row) -> Option.bind (Ranges.key_of_type k row) field_length
+    | _ -> None
+  in
   (* A record's order is a float when its fields are, so it stays flat. *)
   let all_floats i =
     List.for_all (fun (_, r) -> r = RFloat) (Dynarray.get record_fields i)
@@ -1276,10 +1297,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      stands for it: reading a field reads its variable. *)
   let scalars = Hashtbl.create 8 in
   let read i k c =
-    match Hashtbl.find_opt scalars c with
-    | Some vars -> List.assoc k vars
-    | None when apart i k -> p "(%s).r%d'f.%s" c i (field i k)
-    | None -> p "(%s).%s" c (field i k)
+    let code =
+      match Hashtbl.find_opt scalars c with
+      | Some vars -> List.assoc k vars
+      | None when apart i k -> p "(%s).r%d'f.%s" c i (field i k)
+      | None -> p "(%s).%s" c (field i k)
+    in
+    Option.iter (fun n -> Hashtbl.replace lengths code (string_of_int n)) (long i k);
+    code
   in
   let fields_of i fields =
     let set (k, c) = p "%s = %s" (field i k) c in
@@ -3362,15 +3387,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      index is checked already, so it reads and writes without OCaml's check. *)
   and slot env ?(r = RValue) a (index : expr) ~inside ~outside =
     let n = name "n" and i = name "i" in
-    let within =
-      match Option.bind (Hashtbl.find_opt lengths a) int_of_string_opt with
-      | Some k ->
-          let r = range index in
-          (not r.nan) && r.lo >= 0. && r.hi <= float_of_int (k - 1)
-      | None -> false
-    in
     match gen env index with
-    | c, RSmall when Ranges.Nodes.mem unchecked index || within ->
+    | c, RSmall when Ranges.Nodes.mem unchecked index || known_inside a index ->
         p "(let %s = %s in %s)" n c (inside n)
     | c, RSmall ->
         p "(let %s = %s in if %s >= 0 && %s < %s then (%s) else (%s))" n c n n
@@ -3544,6 +3562,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | None -> (put, added, a)
     in
     match gen env index with
+    | ic, RSmall when known_inside a index ->
+        p "(let %s = %s in let %s = %s in let %s = %s in %s)" a c n ic v value (put n)
     | ic, RSmall ->
         p
           "(let %s = %s in let %s = %s in if %s >= 0 && %s <= %s then (let %s = %s in \
@@ -4353,7 +4373,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let fs = Dynarray.get record_fields i in
         let typed fs =
           let mut = if Hashtbl.mem refilled i then "mutable " else "" in
-          List.map (fun (k, r) -> p "%s%s : %s" mut (field i k) (ocaml_type r)) fs
+          List.map
+            (fun (k, r) ->
+              let n = Option.fold (long i k) ~none:"" ~some:(p " (* length %d *)") in
+              p "%s%s : %s%s" mut (field i k) (ocaml_type r) n)
+            fs
         in
         let near, far = List.partition (fun (k, _) -> not (apart i k)) fs in
         let floats = if far = [] then [] else [ p "r%d'f : r%df" i i ] in

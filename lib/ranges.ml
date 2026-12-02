@@ -127,7 +127,8 @@ end)
 (* The range of every number of [entries]: [cell] tells a name the program
    changes, [plain] a value defined once. *)
 let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
-    ?(lambdas = Nodes.create 1) ?(fn_params = Hashtbl.create 1) ~cell ~plain entries =
+    ?(lambdas = Nodes.create 1) ?(fn_params = Hashtbl.create 1)
+    ?(outside = Hashtbl.create 16) ~cell ~plain entries =
   let each f =
     List.iter (fun (top, _, _) ->
         match top with
@@ -252,7 +253,6 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   in
   (* Keys a value from outside may hold, as a native gives it or a decoder
      reads it: the program's own stores are not all such a key holds. *)
-  let outside = Hashtbl.create 16 in
   (* The program's constructors and how much each holds, by type and by name;
      an Option's and a Result's are not among them, as natives make them too. *)
   let shapes = Hashtbl.create 16 and holds = Hashtbl.create 16 in
@@ -1241,3 +1241,168 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         | _ -> ())
       stored);
   range_of
+
+(* The length of every vector a key of a closed map type holds, where all have
+   one: each map made gives it one of that length, and each change keeps it,
+   as a set does at an index the ranges keep from the end, where it would add.
+   True of the first map, and kept by every change after, it is true of all,
+   so a read or set the ranges keep inside needs no test. [close] gives a type
+   its keys, as the printer does; [outside] tells keys values from outside
+   fill, and [plain] a name defined once. *)
+type length = Not_yet | Is of int | Varies
+
+let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
+  let join a b =
+    match (a, b) with
+    | Not_yet, x | x, Not_yet -> x
+    | Is m, Is n when m = n -> a
+    | _ -> Varies
+  in
+  (* What each key holds, as "k of keys", and each plain name, as "= name":
+     a round reads the last round's and gathers its own. *)
+  let stored = Hashtbl.create 16 and storing = Hashtbl.create 16 in
+  let gather k l =
+    Hashtbl.replace storing k
+      (join l (Option.value (Hashtbl.find_opt storing k) ~default:Not_yet))
+  in
+  let last k = Option.value (Hashtbl.find_opt stored k) ~default:Not_yet in
+  (* A key of a map whose type is open, "k of ?", may be any type's k: what is
+     stored there, and the indexes a set there may add at, as the last round
+     found them. *)
+  let open_sets = ref [] and opened = ref [] in
+  let held tk =
+    let k = String.sub tk 0 (String.index tk ' ') in
+    let adds n (k', r) = k' = k && r.lo <= float n && float n <= r.hi in
+    match join (last tk) (last (k ^ " of ?")) with
+    | _ when Hashtbl.mem outside k -> Varies
+    | Is n when List.exists (adds n) !opened -> Varies
+    | l -> l
+  in
+  let fields t =
+    match Option.map close t with Some (Types.Record row) -> Some row | _ -> None
+  in
+  let key t k =
+    match Option.bind (fields t) (key_of_type k) with Some tk -> tk | None -> k ^ " of ?"
+  in
+  (* The type of what a step reads from a value of type t. *)
+  let step t = function
+    | Key (k, _) -> Option.bind (fields t) (fun r -> List.assoc_opt k (Types.fields r))
+    | At _ -> (
+        match Option.map close t with Some (Con ("Vector", a :: _)) -> Some a | _ -> None)
+  in
+  let exact (e : expr) =
+    let r = range e in
+    if r.lo = r.hi && Float.is_integer r.lo && Float.abs r.lo < 1e15 then
+      Is (max 0 (int_of_float r.lo))
+    else Varies
+  in
+  (* A set at [index] keeps length l, unless the index may be just past its end. *)
+  let kept l (index : expr) =
+    let r = range index in
+    match l with Is n when r.lo <= float n && float n <= r.hi -> Varies | l -> l
+  in
+  let rec len env (e : expr) =
+    let walk () = List.iter (fun c -> ignore (len env c)) (Ast.children e) in
+    match e.kind with
+    | Var n -> (
+        match List.assoc_opt n env with
+        | Some l -> l
+        | None -> if plain n then last ("= " ^ n) else Varies)
+    | Vector es ->
+        walk ();
+        Is (List.length es)
+    | Record fs ->
+        List.iter (fun (k, v) -> gather (key (type_of e) k) (len env v)) fs;
+        Varies
+    | Call { func = { kind = Var f; _ }; args } when not (List.mem_assoc f env) -> (
+        match (f, args, List.map (len env) args) with
+        | "buffer/repeat", [ n; _ ], _ -> exact n
+        | ("map" | "map-indexed"), _, [ _; l ] -> l
+        | ("buffer/from" | "buffer/freeze" | "buffer/to-vector"), _, [ l ] -> l
+        | "range", [ b ], _ -> exact b
+        | "range", [ a; b ], _ -> (
+            match (exact a, exact b) with Is a, Is b -> Is (max 0 (b - a)) | _ -> Varies)
+        | _ -> Varies)
+    | Get { key = k; record } ->
+        ignore (len env record);
+        held (key (type_of record) k)
+    | Read { target; path } -> (
+        walk ();
+        match List.rev path with
+        | Key (k, _) :: before ->
+            held (key (List.fold_left step (type_of target) (List.rev before)) k)
+        | _ -> Varies)
+    | Set { target; path; value } | Update { target; path; func = value } -> (
+        List.iter (function At i -> ignore (len env i) | Key _ -> ()) path;
+        let l = len env target and v = len env value in
+        let set = match e.kind with Set _ -> true | _ -> false in
+        (* Each key on the path: given a value, set at an index, or kept. *)
+        let rec changes t = function
+          | (Key (k, _) as s) :: rest ->
+              let tk = key t k in
+              (match rest with
+              | [] -> gather tk (if set then v else Varies)
+              | [ At i ] when set ->
+                  if String.ends_with ~suffix:" of ?" tk then
+                    open_sets := (k, range i) :: !open_sets
+                  else gather tk (kept (held tk) i)
+              | _ -> ());
+              changes (step t s) rest
+          | (At _ as s) :: rest -> changes (step t s) rest
+          | [] -> ()
+        in
+        changes (type_of target) path;
+        match path with [ At i ] when set -> kept l i | At _ :: _ -> l | _ -> Varies)
+    | Let { bindings; body; how = Recursive } ->
+        let env = List.map (fun ((b : binding), _) -> (b.name, Varies)) bindings @ env in
+        List.iter (fun (_, v) -> ignore (len env v)) bindings;
+        len env body
+    | Let { bindings; body; _ } ->
+        len
+          (List.fold_left (fun env ((b : binding), v) -> (b.name, len env v) :: env) env
+             bindings)
+          body
+    | Par_let { bindings; body } ->
+        len (List.map (fun ((b : binding), v) -> (b.name, len env v)) bindings @ env) body
+    | Fn l ->
+        let params = List.map (fun (b : binding) -> (b.name, Varies)) l.params in
+        ignore (len (params @ env) l.body);
+        Varies
+    | If { condition; then_branch; else_branch } ->
+        ignore (len env condition);
+        join (len env then_branch) (len env else_branch)
+    | Match { scrutinee; clauses } ->
+        ignore (len env scrutinee);
+        List.fold_left
+          (fun l (q, b) ->
+            join l (len (List.map (fun n -> (n, Varies)) (Rewrite.names q) @ env) b))
+          Not_yet clauses
+    | _ ->
+        walk ();
+        Varies
+  in
+  let round () =
+    Hashtbl.reset storing;
+    open_sets := [];
+    List.iter
+      (fun (top, _, _) ->
+        match top with
+        | Def { name; value = e; _ } -> gather ("= " ^ name.name) (len [] e)
+        | Expr e | On { handler = e; _ } -> ignore (len [] e)
+        | View { place; draw; _ } ->
+            ignore (len [] place);
+            ignore (len [] draw)
+        | _ -> ())
+      entries;
+    let same =
+      Hashtbl.length storing = Hashtbl.length stored
+      && Hashtbl.fold (fun k l same -> same && last k = l) storing true
+    in
+    Hashtbl.reset stored;
+    Hashtbl.iter (Hashtbl.replace stored) storing;
+    opened := !open_sets;
+    same
+  in
+  let rec settled k = k > 0 && (round () || settled (k - 1)) in
+  let settled = settled 50 in
+  fun tk -> match held tk with Is n when settled -> Some n | _ -> None

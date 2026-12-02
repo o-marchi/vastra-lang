@@ -1097,6 +1097,12 @@
     "stderr": "",
     "stdout": "weigh : (-> [Float] Float Float)\nwalk : (-> [Float] Int Float [Float] {:acc Float, :keep [Float]})\n{:acc 9.0, :keep [1.0 2.0]} : {:acc Float, :keep [Float]}\n{:acc 1.0, :keep []} : {:acc Float, :keep [Float]}\n"
   },
+  "a-vector-every-map-of-its-type-holds-at-one-length-is-read-and-set-unchecked": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Screen\npaint : (-> {:px (Buffer Float), :n Int} Int Float {:px (Buffer Float), :n Int})\nat : (-> &{:px (Buffer Float), :n Int} Int Float)\npainted : (-> Int String)\n[\"2.0 [0.5 0.5 0.5 2.0]\" \"-2.0 [0.5 0.5 0.5 0.5]\" \"-2.0 [0.5 0.5 0.5 0.5]\"] : [String]\ntype Row\nthird : (-> {:xs [Int]} Int)\n[-1 3] : [Int]\ntype Col\nthird-y : (-> {:ys [Int]} number Int)\nput-at : (-> {:ys (vector number) | r} Int number1 {:ys (vector number) | r})\n[-1 9] : [Int]\n[5 9] : [Int]\ntype Split\nsecond-ok : (-> {:ok [Int], :err [String]} number Int)\n[-1 2] : [Int]\n"
+  },
   "a-vector-holds-no-buffer": {
     "exit": 1,
     "mode": "file",
