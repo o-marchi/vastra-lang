@@ -4392,3 +4392,11 @@ cell.vas
 [(off a) (off b) (count-to a 3) (count-to b (bit/shift-left 1 70))]
 [(set a :xs (get a :xs)) (set a :name "a") (weigh a -0.0) (weigh b 0.0)]
 (= (off a) a)
+
+;;; file: quot-and-mod-by-a-written-number-keep-every-int-exact
+(fn cells [xs::[Int] k] (map (fn [x] [(option/or (quot x 8) 0) (option/or (mod x 8) 0)
+                                      (option/or (quot x -3) 0) (option/or (mod x -3) 0)
+                                      (option/or (quot x -1) 0) (option/or (mod x 1) 0)])
+                         xs))
+(cells [17 -17 0 -1 (bit/shift-left 1 70) (- 0 (bit/shift-left 1 70))
+        (- 0 (bit/shift-left 1 62)) (dec (bit/shift-left 1 62))] 0)

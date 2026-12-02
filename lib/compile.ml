@@ -80,6 +80,10 @@ let[@inline] z_mul a b =
 let[@inline] z_index i n =
   if z_small i then (let i = z_int i in if i >= 0 && i < n then i else -1) else -1
 let[@inline] z_to_float a = if z_small a then float_of_int (z_int a) else Z.to_float a
+let[@inline] z_div a k = if z_small a then z_of (z_int a / k) else Z.div a (Z.of_int k)
+let[@inline] z_erem a k =
+  if z_small a then (let x = z_int a mod k in z_of (if x < 0 then x + abs k else x))
+  else Z.erem a (Z.of_int k)
 let bytes_of a =
   Bytes.init (Array.length a) (fun i -> Char.unsafe_chr (Array.unsafe_get a i))
 let ints_of b = Array.init (Bytes.length b) (fun i -> Char.code (Bytes.unsafe_get b i))
@@ -1987,6 +1991,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       when nonzero (divisor env b) -> (
         let k = Option.get (divisor env b) in
         match (gen env a, gen env b) with
+        (* By -1, the smallest int's quotient is past the largest. *)
+        | (a, RInt), _ when Z.fits_int k && not (Z.equal k Z.minus_one) ->
+            let f = if op = "mod" then "erem" else "div" in
+            Some (p "(z_%s %s (%s))" f a (Z.to_string k), RInt)
         | (a, RInt), _ ->
             Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "div") a (z k), RInt)
         | (a, RSmall), _ when Z.fits_int k ->
