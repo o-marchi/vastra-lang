@@ -3725,6 +3725,12 @@
     "stderr": "",
     "stdout": "#<fn> : (-> number Int)\n2 : Int\n-2 : Int\n0 : Int\n-3 : Int\n123456789012 : Int\npower : (-> Float Int Float)\n1267650600228229401496703205376 : Int\ntrue : Bool\n0 : Int\n0 : Int\n0 : Int\n200 : Int\n"
   },
+  "to-int-of-a-float-kept-finite-tests-only-for-nan": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "kept : (-> Float Float)\nstep : (-> Float Int)\ninf : Float\nxs : [Float]\n[0 25 100 0 100] : [Int]\n0 : Int\n"
+  },
   "to-int-of-floor-of-a-small-float-truncates": {
     "exit": 0,
     "mode": "file",

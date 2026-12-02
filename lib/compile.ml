@@ -1939,6 +1939,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         match ranges with
         | [ (k : Ranges.range) ] when (not k.nan) && Float.is_finite (k.hi -. k.lo) ->
             Some (p "(int_of_float %s)" (fst (List.hd xs)), RSmall)
+        (* Kept finite but maybe NaN: only NaN, unequal to itself, needs the test. *)
+        | [ (k : Ranges.range) ] when Float.is_finite (k.hi -. k.lo) ->
+            let x = name "x" in
+            Some
+              ( p "(let %s = %s in if (%s : float) = %s then int_of_float %s else 0)" x
+                  (fst (List.hd xs))
+                  x x x,
+                RSmall )
         | _ ->
             let x = name "x" in
             Some

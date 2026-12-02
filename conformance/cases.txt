@@ -5276,3 +5276,11 @@ b
 [squares wrapped unsure (square-of 1023 1023) (square-of 0 9)]
 (fn half [n] (option/or (quot n 2) 100))
 [(half 9) (half -9) (half 0)]
+
+;;; file: to-int-of-a-float-kept-finite-tests-only-for-nan
+(fn kept [v] (cond [(< v 0.0) 0.0] [(> v 1.0) 1.0] [_ v]))
+(fn step [v] (to-int (+ (* (kept v) 100.0) 0.5)))
+(let inf (/ 1.0 0.0))
+(let xs [(- inf inf) 0.25 2.0 (- 0.0 inf) inf])
+(map step xs)
+(step (- inf inf))
