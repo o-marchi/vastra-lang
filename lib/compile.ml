@@ -2742,8 +2742,32 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let value (k, v) =
           p "let %s = %s in " (List.assoc k vars) (want env (field_rep ri k) v)
         in
+        (* What such a loop works out from the map alone before its first turn
+           is worked out here, once, not at each of its starts. *)
+        let loops = ref [] in
+        let taken g j = read_only g j && (loops := (g, j) :: !loops; true) in
+        ignore (only_keys ~into:taken b.name body);
+        let lifted (g, j) =
+          let l = Hashtbl.find once g in
+          let x = (List.nth l.params j).name in
+          let each (env, parts) (v, bound) =
+            let c, r = gen env v and y = name "fixed" in
+            let env = match bound with Some n -> (n, (y, r)) :: env | None -> env in
+            (env, parts @ [ (v, y, r, c) ])
+          in
+          let env = (x, (code, RRecord ri)) :: env in
+          snd (List.fold_left each (env, []) (fixed_parts [ x ] l.body))
+        in
+        let parts = List.concat_map lifted !loops in
+        List.iter (fun (v, y, r, _) -> Ranges.Nodes.replace before_loop v (y, r)) parts;
         let bc, br = gen ((b.name, (code, RRecord ri)) :: env) body in
-        (p "(%s%s)" (String.concat "" (List.map value fs)) bc, br)
+        List.iter (fun (v, _, _, _) -> Ranges.Nodes.remove before_loop v) parts;
+        let part (_, y, _, c) = p "let %s = %s in " y c in
+        ( p "(%s%s%s)"
+            (String.concat "" (List.map value fs))
+            (String.concat "" (List.map part parts))
+            bc,
+          br )
     | Let { bindings; body; _ } ->
         let rec chain env = function
           | [] -> gen env body

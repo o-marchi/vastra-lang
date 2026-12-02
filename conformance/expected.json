@@ -4025,6 +4025,12 @@
     "stderr": "",
     "stdout": "#<fn map> : (->? (->? a b) [a] [b])\n#<fn reduce> : (->? (->? a b a) a [b] a)\n#<fn par/map> : (-> (-> a b) [a] [b])\n#<fn sort-by> : (-> (-> a comparable) (-> comparable comparable Bool) [a] [a])\n#<fn task/map> : (-> (Task a) (->? a b) (Task b))\n#<fn stop!> : (->! Running Unit)\n"
   },
+  "what-a-loop-works-out-from-a-map-made-for-it-is-worked-out-where-the-map-is-made": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Box\ncount-in : (-> {:lo Float, :hi Float} Float Int Int)\ngrid : (-> Float Float Int)\n8 : Int\n6 : Int\n0 : Int\n"
+  },
   "what-a-some-holds-is-what-it-was-made-with": {
     "exit": 0,
     "mode": "file",

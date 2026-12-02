@@ -5377,3 +5377,15 @@ b
 (rows 0.0 8.0 3 1)
 (rows 1.5 2.5 2 (bit/shift-left 1 70))
 (rows 0.0 1.0 0 5)
+
+;;; file: what-a-loop-works-out-from-a-map-made-for-it-is-worked-out-where-the-map-is-made
+(type Box {:lo Float :hi Float})
+(fn count-in [b::Box x k::Int]
+  (let step (/ (- (:hi b) (:lo b)) 3.0))
+  (if (>= x (:hi b)) k (count-in b (+ x step) (inc k))))
+(fn grid [lo hi]
+  (let b {:lo lo :hi hi})
+  (reduce (fn [acc y] (+ acc (count-in b (+ (:lo b) (to-float y)) 0))) 0 (range 0 3)))
+(grid 0.0 6.0)
+(grid -1.0 1.0)
+(grid 2.0 2.0)
