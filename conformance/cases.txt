@@ -5389,3 +5389,13 @@ b
 (grid 0.0 6.0)
 (grid -1.0 1.0)
 (grid 2.0 2.0)
+
+;;; file: a-float-strictly-below-a-bound-is-the-float-before-it
+(let table [10 20 30 40 50])
+(fn at [x] (if (and (>= x 0.0) (< x 5.0)) (option/or (get table (to-int x)) -1) -2))
+(fn upto [x] (if (and (> x -1.0) (<= x 5.0)) (option/or (get table (to-int x)) -1) -2))
+(fn under [x] (if (>= x 5.0) -3 (if (< x 0.0) -2 (option/or (get table (to-int x)) -1))))
+(let nan (/ 0.0 0.0))
+(map at [0.0 -0.0 4.5 4.999999999999999 5.0 nan])
+(map upto [-0.9999999999999999 -1.0 4.999999999999999 5.0 nan])
+(map under [4.999999999999999 5.0 -0.0 -0.5 3.5])

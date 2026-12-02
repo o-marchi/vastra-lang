@@ -53,16 +53,18 @@ let divide a b =
 
 (* a and b where a < b holds (a <= b, unless strict). Found from a comparison
    that was false, NaN may be why: then nan stays, and a NaN side says nothing
-   of the other. *)
+   of the other. Strictly below a Float is the Float before it, so that
+   (to-int x) of an x below 5.0 is at most 4. *)
 let order ~strict ~int ~sure a b =
-  let step = if strict && int then 1. else 0. in
+  let below x = if not strict then x else if int then x -. 1. else Float.pred x in
+  let above x = if not strict then x else if int then x +. 1. else Float.succ x in
   let a' =
     if b.nan && not sure then a
-    else { a with hi = Float.min a.hi (b.hi -. step); nan = a.nan && not sure }
+    else { a with hi = Float.min a.hi (below b.hi); nan = a.nan && not sure }
   in
   let b' =
     if a.nan && not sure then b
-    else { b with lo = Float.max b.lo (a.lo +. step); nan = b.nan && not sure }
+    else { b with lo = Float.max b.lo (above a.lo); nan = b.nan && not sure }
   in
   (a', b')
 

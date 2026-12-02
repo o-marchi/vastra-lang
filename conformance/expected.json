@@ -293,6 +293,12 @@
     "stderr": "",
     "stdout": "grow : (-> Float number Float)\nglow : (-> Float Int)\n[0 0 5 154] : [Int]\n154 : Int\n0 : Int\n0 : Int\n"
   },
+  "a-float-strictly-below-a-bound-is-the-float-before-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "table : [Int]\nat : (-> Float Int)\nupto : (-> Float Int)\nunder : (-> Float Int)\nnan : Float\n[10 10 50 50 -2 -2] : [Int]\n[10 -2 50 -1 -2] : [Int]\n[50 -3 10 -2 40] : [Int]\n"
+  },
   "a-function-a-call-made-hands-back-its-last-call": {
     "exit": 0,
     "mode": "run",
