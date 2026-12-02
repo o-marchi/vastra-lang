@@ -1087,7 +1087,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   (* A native called at OCaml types, as it behaves in Builtins; None leaves the
      call to the native, through Value.t. *)
-  let rec typed_native ?(result = RValue) n (xs : (string * rep) list) =
+  let rec typed_native ?(result = RValue) ?(ranges = []) n (xs : (string * rep) list) =
     (* A byte vector is an int array to every native but these. *)
     let xs =
       let takes =
@@ -1160,20 +1160,28 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | "count", [ RArray (r, _) ] when result = RSmall ->
         Some (p "(%s)" (length_of r (fst (List.hd xs))), RSmall)
     (* A shift by an amount the ranges keep small, as OCaml's; past 32 every
-       bit is gone either way. *)
-    | ("bit/shift-left" | "bit/shift-right"), [ RFixed f; RSmall ] ->
-        both (fun a b ->
-            let x = name "x" and k = name "k" in
-            let upto k = p "(if %s < 32 then %s else 32)" k k in
-            let left k = wrap f (p "(%s lsl %s)" x (upto k))
-            and right k = wrap f (p "(%s asr %s)" x (upto k)) in
-            let ahead, back =
-              if n = "bit/shift-left" then (left, right) else (right, left)
-            in
-            ( p "(let %s = %s in let %s = %s in if %s >= 0 then %s else %s)" x a k b k
-                (ahead k)
-                (back (p "(- %s)" k)),
-              RFixed f ))
+       bit is gone either way. One from 0 to 31 needs no test, and to the right
+       keeps the value in its type's bits. *)
+    | ("bit/shift-left" | "bit/shift-right"), [ RFixed f; RSmall ] -> (
+        match ranges with
+        | [ _; (k : Ranges.range) ] when k.lo >= 0. && k.hi < 32. ->
+            both (fun a b ->
+                ( (if n = "bit/shift-left" then wrap f (p "(%s lsl %s)" a b)
+                   else p "(%s asr %s)" a b),
+                  RFixed f ))
+        | _ ->
+            both (fun a b ->
+                let x = name "x" and k = name "k" in
+                let upto k = p "(if %s < 32 then %s else 32)" k k in
+                let left k = wrap f (p "(%s lsl %s)" x (upto k))
+                and right k = wrap f (p "(%s asr %s)" x (upto k)) in
+                let ahead, back =
+                  if n = "bit/shift-left" then (left, right) else (right, left)
+                in
+                ( p "(let %s = %s in let %s = %s in if %s >= 0 then %s else %s)" x a k
+                    b k (ahead k)
+                    (back (p "(- %s)" k)),
+                  RFixed f )))
     (* A shift the ranges keep small is by an amount never negative; past 62
        nothing is left that a small result could hold. *)
     | ("bit/shift-left" | "bit/shift-right"), [ RSmall; RSmall ] when result = RSmall ->
@@ -1803,7 +1811,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            && Hashtbl.mem natives n
            && match typed with Told_type _ -> false | _ -> true -> (
         let typed xs =
-          match typed_native ~result:(rep_e e) (unversioned n) xs with
+          let ranges = List.map range args in
+          match typed_native ~result:(rep_e e) ~ranges (unversioned n) xs with
           | Some x -> x
           | None -> raise Exit
         in

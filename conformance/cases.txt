@@ -1603,6 +1603,14 @@ cond
 (bit/shift-right 5 -2)
 (bit/shift-right -12345 1000000000000)
 
+;;; file: shifts-by-amounts-the-ranges-know
+;; A shift by an amount the ranges keep from 0 to 31 needs no test in a build,
+;; and still keeps to its type's bits.
+(map (fn [k] (bit/shift-left (to-u8 3) k)) (range 0 9))
+(map (fn [k] (bit/shift-right (to-i16 -32768) k)) (range 0 17))
+(map (fn [k] (bit/shift-left (to-i32 -3) k)) [0 1 29 30 31])
+(map (fn [k] (bit/shift-right (to-u32 0xfedcba98) k)) [0 4 31])
+
 ;;; file: hex-literals
 0xff
 -0x10

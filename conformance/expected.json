@@ -3095,6 +3095,12 @@
     "stderr": "",
     "stdout": "+ : (-> number number number)\n7 : Int\n"
   },
+  "shifts-by-amounts-the-ranges-know": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[3 6 12 24 48 96 192 128 0] : [U8]\n[-32768 -16384 -8192 -4096 -2048 -1024 -512 -256 -128 -64 -32 -16 -8 -4 -2 -1 -1] : [I16]\n[-3 -6 -1610612736 1073741824 -2147483648] : [I32]\n[4275878552 267242409 1] : [U32]\n"
+  },
   "shifts-by-any-amount": {
     "exit": 0,
     "mode": "file",
