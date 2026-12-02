@@ -125,6 +125,15 @@ let unset () = Obj.magic 0
 
 |}
 
+(* Where no par/ part can run, the main domain's cell alone: a loop that rounds
+   tests no domain, and makes no call that sends its values to the stack. *)
+let one_cell =
+  {|let[@inline] float_single (x : float) =
+  Bigarray.Array1.unsafe_set single_cell 0 x;
+  Bigarray.Array1.unsafe_get single_cell 0
+
+|}
+
 (* A whole number of a known type is a constant; of a type a generic function
    is told, it is made from that type. *)
 let literal t n =
@@ -827,6 +836,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let needed = needed entries in
   let used n = Hashtbl.mem needed n in
+  (* Whether a par/ part can run: a par/ function is used, or there is a par/let. *)
+  let parts =
+    let rec par_let (e : expr) =
+      (match e.kind with Par_let _ -> true | _ -> false)
+      || List.exists par_let (Ast.children e)
+    in
+    Hashtbl.fold
+      (fun n () found -> found || String.starts_with ~prefix:"par/" n)
+      needed false
+    || List.exists
+         (fun (top, _, _) ->
+           match top with
+           | Def { value = e; _ } | Expr e | On { handler = e; _ } -> par_let e
+           | View { place; draw; _ } -> par_let place || par_let draw
+           | _ -> false)
+         entries
+  in
   (* A function used above its definition, defined once and never changed, is
      reached through a typed reference, filled where it is defined. *)
   let forward = Hashtbl.create 8 in
@@ -4158,6 +4184,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       orders []
   in
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
+  ^ (if parts then "" else one_cell)
   ^ p "let () = Rt.places %d\n" !places
   ^ declarations
   ^ String.concat "" order_lines

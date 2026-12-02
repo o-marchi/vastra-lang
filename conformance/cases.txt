@@ -5256,3 +5256,13 @@ b
     (walk s (+ x (- (:b s) a)) (dec n) (+ acc (* x (+ a 1.0))))))
 (walk {:a 0.5 :b 2.0} 1.0 4 0.0)
 (walk {:a 0.5 :b 2.0} 1.0 0 0.0)
+
+;;; file: float-single-where-no-par-part-runs-rounds-in-one-cell
+(fn faded [xs::[Float] i acc]
+  (if (= i (count xs))
+    acc
+    (faded xs (inc i) (float/single (+ (* 0.998 acc) (option/or (get xs i) 0.0))))))
+(let big (* 10000000000000000000.0 10000000000000000000.0))
+(faded [0.1 0.2 big -0.3] 0 0.0)
+(faded [0.1 big big big big big] 0 0.0)
+(faded [16777217.0 0.1] 0 0.0)

@@ -1739,6 +1739,12 @@
     "stderr": "",
     "stdout": "0.10000000149011612 : Float\n1.5 : Float\n16777216.0 : Float\n0.3333333432674408 : Float\nInfinity : Float\n-0.0 : Float\nNaN : Float\n"
   },
+  "float-single-where-no-par-part-runs-rounds-in-one-cell": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "faded : (-> [Float] Int Float Float)\nbig : Float\n9.979999196175532e+37 : Float\nInfinity : Float\n16743662.0 : Float\n"
+  },
   "floats-cannot-be-matched": {
     "exit": 1,
     "mode": "file",
