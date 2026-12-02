@@ -641,6 +641,12 @@
     "stderr": "type error: `screen` is a buffer, and `:color` used it up before this\n --> a-map-holding-a-buffer-is-used-once.vas:3:42\n  |\n3 |   {:color (:color screen) :depth (:depth screen)})\n  |                   ------                 ^^^^^^\n  |                   used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
     "stdout": ""
   },
+  "a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "span : (-> Float Float Float)\n1.4545454545454546 : Float\n0.0 : Float\n0.0 : Float\n"
+  },
   "a-modules-own-plus-is-called-as-written": {
     "exit": 0,
     "mode": "file",

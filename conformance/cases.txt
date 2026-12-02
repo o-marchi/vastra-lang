@@ -5031,3 +5031,12 @@ b
 (place 12.5 3)
 (place -3000000000000000.0 1)
 (place (* 1000000000000.0 1000000000000.0) 2)
+
+;;; file: a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read
+(fn span [a::Float b::Float]
+  (let size (- b a))
+  (let box {:lo (floor a) :hi (ceil b) :per (/ 1 size)})
+  (cond [(<= size 0) 0.0] [(> (:lo box) (:hi box)) -1.0] [_ (* (:per box) (- (:hi box) (:lo box)))]))
+(span 1.5 4.25)
+(span 3.0 3.0)
+(span 5.0 2.0)

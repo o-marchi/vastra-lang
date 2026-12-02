@@ -336,11 +336,12 @@ let total_natives =
     "to-u32"; "to-i8"; "to-i16"; "to-i32" ]
 
 (* What gives its value whenever it is made, changing nothing: names, literals,
-   keys and those natives, called by a program that doesn't define them. *)
+   keys, maps and vectors of them, and those natives, called by a program that
+   doesn't define them. *)
 let rec total ~own (e : expr) =
   (match e.kind with
   | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Var _ | Get _ | Read _
-  | If _ ->
+  | If _ | Record _ | Vector _ ->
       true
   | Call { func = { kind = Var f; _ }; _ } -> List.mem f total_natives && not (own f)
   | _ -> false)
