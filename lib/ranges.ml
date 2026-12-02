@@ -565,6 +565,12 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | Some l when List.length l.params = List.length xs -> called n xs
     | _ -> ());
     match (n, xs, args) with
+    (* Shifted right by k or more, a number is at most 2^k times smaller, but
+       never past -1 if it is negative; nothing of a fixed type wraps. *)
+    | "bit/shift-right", [ a; k ], _ when k.lo >= 0. ->
+        let by = Float.pow 2. k.lo in
+        let lo = if a.lo < 0. then Float.min (-1.) (Float.floor (a.lo /. by)) else 0. in
+        meet (by_type e) (within lo (Float.floor (Float.max a.hi 0. /. by)))
     | _ when fixed_type (type_of e) <> None -> by_type e
     | "+", [ a; b ], _ -> plus a b
     | "-", [ a; b ], _ -> minus a b
@@ -601,8 +607,6 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let r = if b.nan then union r a else r in
         { r with nan = a.nan && b.nan }
     | "to-float", [ a ], _ -> a
-    | "bit/shift-right", [ a; k ], _ when k.lo >= 0. ->
-        within (Float.min a.lo 0.) (Float.max a.hi 0.)
     | "bit/shift-left", [ a; k ], _ when k.lo >= 0. && k.hi < 64. ->
         times a (within (Float.pow 2. k.lo) (Float.pow 2. k.hi))
     (* An and with a side that is never negative is between 0 and that side. *)

@@ -4651,3 +4651,10 @@ ticks
 (checked! -1.0)
 (checked! -9.0)
 seen
+
+;;; file: a-shift-right-makes-a-number-smaller-by-at-most-its-amount
+(fn quarter [n k] (+ (* (bit/shift-right n k) 4) 1))
+[(quarter (bit/shift-left 1 53) 1) (quarter (bit/shift-left 1 53) 3) (quarter -9 1)]
+[(quarter -9 1000000000000) (quarter (bit/shift-left 1 80) 2) (quarter 0 0)]
+(fn cube [x::U32] (let t (to-int (bit/shift-right x 8))) (* t t t))
+[(cube (to-u32 0xffffffff)) (cube (to-u32 255)) (cube (to-u32 256))]

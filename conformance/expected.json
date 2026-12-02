@@ -779,6 +779,12 @@
     "stderr": "",
     "stdout": "tidy : (-> {:drops [Float], :raining Int} Float)\n15.0 : Float\ncount-up : (-> {:n Int, :xs [Int]} Int)\n42 : Int\n"
   },
+  "a-shift-right-makes-a-number-smaller-by-at-most-its-amount": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "quarter : (-> integer Int integer)\n[18014398509481985 4503599627370497 -19] : [Int]\n[-3 1208925819614629174706177 1] : [Int]\ncube : (-> U32 Int)\n[4722365638444765413375 0 1] : [Int]\n"
+  },
   "a-sleep-of-zero-or-less-returns-at-once": {
     "exit": 0,
     "mode": "run",
