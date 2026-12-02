@@ -1127,6 +1127,12 @@
     "stderr": "",
     "stdout": "5 5\n[1 6 2 8]\n{:first 10, :then 18}\n(Pair 1 19)\n"
   },
+  "arithmetic-on-a-call-not-yet-looked-at-finds-its-numbers-later": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "huge : (-> integer)\nscaled : (-> integer integer)\nsmall-one : (-> number)\ntimes-small : (-> number number)\n3541774862152233910272 : Int\n35 : Int\n"
+  },
   "arity-of-builtin": {
     "exit": 1,
     "mode": "file",

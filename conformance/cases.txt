@@ -4854,3 +4854,11 @@ seen
 (twice-n 3 5)
 (twice-n 3 (bit/shift-left 1 70))
 (upto 0 160)
+
+;;; file: arithmetic-on-a-call-not-yet-looked-at-finds-its-numbers-later
+(fn huge [] (bit/shift-left 1 70))
+(fn scaled [k] (* (huge) k))
+(fn small-one [] 5)
+(fn times-small [k] (* (small-one) k))
+(scaled 3)
+(times-small 7)

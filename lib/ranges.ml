@@ -794,6 +794,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let lo = if a.lo < 0. then Float.min (-1.) (Float.floor (a.lo /. by)) else 0. in
         meet (by_type e) (within lo (Float.floor (Float.max a.hi 0. /. by)))
     | _ when fixed_type (type_of e) <> None -> by_type e
+    (* Arithmetic on a number no round has found yet finds none either. *)
+    | ( ( "+" | "-" | "*" | "/" | "inc" | "dec" | "macro/negate" | "floor" | "sqrt"
+        | "abs" | "min" | "max" | "to-float" | "to-int" | "bit/shift-right"
+        | "bit/shift-left" | "bit/and" | "bit/or" | "bit/xor" ),
+        xs,
+        _ )
+      when List.exists (fun r -> r.lo > r.hi) xs ->
+        nothing
     | "+", [ a; b ], _ -> plus a b
     | "-", [ a; b ], _ -> minus a b
     | "*", [ a; _ ], [ { kind = Var x; _ }; { kind = Var y; _ } ] when x = y -> square a
