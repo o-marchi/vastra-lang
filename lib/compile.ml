@@ -3580,6 +3580,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           (each (fun x b _ part -> turn x b part))
           (tail given l.body) out
   in
+  (* The functions a loop calls: each call is a turn's. *)
+  let in_loops = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
+        when List.mem n (Ast.references l.body)
+             && last_only n (List.length l.params) l.body ->
+          List.iter (fun m -> Hashtbl.replace in_loops m ()) (Ast.references l.body)
+      | _ -> ())
+    entries;
   (* A function defined once: [f] at its OCaml types, called directly, and [g]
      its Value.t, for the runtime. *)
   let inlined = Hashtbl.create 16 in
@@ -3618,11 +3629,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       List.fold_left (fun s k -> Option.bind s (fun s -> Option.map (( + ) s) k))
         (Some own) (calls l.body)
     in
-    (* So does one called from one place only: nothing is written twice. *)
+    (* So does one called from one place only: nothing is written twice. So
+       does one a loop calls at each turn, Floats or none, that calls only those
+       written out: the loop keeps what it holds in registers across it. *)
     let once = Rewrite.called_once uses fname l in
     let inline =
-      List.mem RFloat (r :: ps)
-      && (once || Option.fold ~none:false ~some:(fun k -> k <= 3000) written)
+      (List.mem RFloat (r :: ps)
+      && (once || Option.fold ~none:false ~some:(fun k -> k <= 3000) written))
+      || (once && Hashtbl.mem in_loops fname && written <> None)
     in
     if inline then Option.iter (Hashtbl.replace inlined fname) written;
     let loops = self && last_only fname (List.length ps) l.body in

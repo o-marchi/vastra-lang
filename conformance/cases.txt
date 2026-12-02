@@ -5187,3 +5187,18 @@ b
         [(< (* i i) 50) (picked (set p :early (conj (get p :early) (* i 100))) (inc i))]
         [_ (picked (set p :late (cons (* i 1000) (get p :late))) (inc i))]))
 (picked {:early [] :late []} 0)
+
+;;; file: a-function-a-loop-calls-from-one-place-is-written-out-there
+(fn weight [xs i]
+  (let x (option/or (get xs i) 0))
+  (let left (option/or (get xs (dec i)) x))
+  (let right (option/or (get xs (inc i)) x))
+  (let low (min left (min x right)))
+  (let high (max left (max x right)))
+  (cond [(> (- high low) 3) (* (+ x low high) (+ i 1))]
+        [(= (bit/and x 1) 0) (+ (* x x) (- high low) i)]
+        [_ (- (* 2 high) (* 3 low) (bit/shift-left x 2))]))
+(fn total [xs i acc]
+  (if (= i (count xs)) acc (total xs (inc i) (+ acc (weight xs i)))))
+(total [3 4 5 9 1 2 8 8] 0 0)
+(total [] 0 7)

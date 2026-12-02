@@ -281,6 +281,12 @@
     "stderr": "",
     "stdout": "1\n2\n"
   },
+  "a-function-a-loop-calls-from-one-place-is-written-out-there": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "weight : (-> &(vector Int) Int Int)\ntotal : (-> [Int] Int Int Int)\n454 : Int\n7 : Int\n"
+  },
   "a-function-calling-a-!-function-ends-in-!": {
     "exit": 1,
     "mode": "file",
