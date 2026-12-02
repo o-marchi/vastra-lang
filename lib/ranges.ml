@@ -564,6 +564,15 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | _ -> List.for_all (only_called n arity) (Ast.children e)
   in
   let held k e = held_as k (by_type e) in
+  (* What a test found key [k] of name [n] holds, where [n] is still the name
+     it read: a map never changes, so what was true of the key still is. *)
+  let rec tested env n k =
+    match env with
+    | (m, r) :: _ when m = n ^ " " ^ k -> Some r
+    | (m, _) :: _ when m = n -> None
+    | _ :: rest -> tested rest n k
+    | [] -> None
+  in
   (* The tests lets name, with the names around each: see facts. *)
   let tests = Hashtbl.create 16 in
   let rec range env (e : expr) =
@@ -584,6 +593,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
             meet r (plus (List.assoc x env) !a)
         | _ -> r)
     | (Get _ | Read _) when field env e <> None -> range [] (Option.get (field env e))
+    | Get { key; record = { kind = Var n; _ } as record }
+    | Read { target = { kind = Var n; _ } as record; path = [ Key (key, _) ] }
+      when tested env n key <> None ->
+        ignore (r record);
+        meet (held key e) (Option.get (tested env n key))
     | Get { key; record } ->
         ignore (r record);
         held key e
@@ -878,6 +892,10 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     let rec refine env (x : expr) r =
       match x.kind with
       | Var n when List.mem_assoc n env -> (n, r) :: env
+      | Get { key; record = { kind = Var n; _ } }
+      | Read { target = { kind = Var n; _ }; path = [ Key (key, _) ] }
+        when List.mem_assoc n env ->
+          (n ^ " " ^ key, r) :: env
       (* An Int's Float is the Int itself while it is a safe integer. *)
       | Call { func = { kind = Var "to-float"; _ }; args = [ i ] } when is_int i ->
           let big = 9007199254740992. in

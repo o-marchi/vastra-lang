@@ -905,6 +905,12 @@
     "stderr": "",
     "stdout": "size : Int\npick : (-> Int Int (Option Int) Int (Option Int))\nspot : (-> Int Int)\n[18446000000 0 0] : [Int]\nmoved : (-> Int Int)\n[9801000000000000000000 25000000000000000000 0] : [Int]\n"
   },
+  "a-test-on-a-key-bounds-it-where-it-is-read": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Tally\ntally : (-> [Float] {:hits Int, :sum Float} Int {:hits Int, :sum Float})\n{:hits 3, :sum 8.0} : {:hits Int, :sum Float}\ngrow : (-> {:hits Int, :sum Float} number {:hits Int, :sum Float})\n{:hits 105, :sum 0.5} : {:hits Int, :sum Float}\n"
+  },
   "a-type-a-macro-writes-follows-the-same-rules": {
     "exit": 0,
     "mode": "repl",

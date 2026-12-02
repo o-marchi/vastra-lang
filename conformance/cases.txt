@@ -4917,3 +4917,22 @@ seen
 (rows [1.0 2.0 3.0 4.0 5.0 6.0] {:n 0 :total 0.0 :big 3} 0)
 (rows [9.0 9.0 9.0 9.0 9.0 9.0] {:n 0 :total 0.0 :big 3} 0)
 (rows [] {:n 5 :total 0.5 :big (bit/shift-left 1 70)} 0)
+
+;;; file: a-test-on-a-key-bounds-it-where-it-is-read
+(type Tally {:hits Int :sum Float})
+(fn tally [xs::[Float] t::Tally i]
+  (if (>= i (count xs))
+    t
+    (tally xs
+           (if (and (< (get t :hits) 3) (> (option/or (get xs i) 0.0) 0.0))
+             {:hits (inc (get t :hits)) :sum (+ (get t :sum) (option/or (get xs i) 0.0))}
+             t)
+           (inc i))))
+(tally [1.0 -2.0 3.0 4.0 5.0] {:hits 0 :sum 0.0} 0)
+(fn grow [t::Tally n]
+  (do
+    (let full (>= (get t :hits) 100))
+    (if (or full (= n 0))
+      t
+      (grow {:hits (+ (get t :hits) 7) :sum (get t :sum)} (dec n)))))
+(grow {:hits 0 :sum 0.5} 50)
