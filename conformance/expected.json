@@ -2345,6 +2345,12 @@
     "stderr": "",
     "stdout": "1.0 : Float\n1.0 : Float\n1.0 : Float\n1.0 : Float\nNaN : Float\nNaN : Float\n-0.0 : Float\n-0.0 : Float\n0.0 : Float\n0.0 : Float\n-Infinity : Float\n3.0 : Float\n3 : Int\n\"a\" : String\n"
   },
+  "min-and-max-of-typed-floats-keep-the-signs-of-zeros": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "both : (-> Float Float [Float])\n[0.0 -0.0 0.0 -0.0] : [Float]\n[0.0 0.0 0.0 0.0] : [Float]\n[-0.0 -0.0 -0.0 -0.0] : [Float]\n[2.0 2.0 2.0 2.0] : [Float]\n[5.0 -3.0 5.0 -3.0] : [Float]\n[1.0 1.0 1.0 1.0] : [Float]\n[NaN NaN NaN NaN] : [Float]\n"
+  },
   "minus-negates": {
     "exit": 0,
     "mode": "file",

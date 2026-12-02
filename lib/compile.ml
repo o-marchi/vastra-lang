@@ -84,6 +84,14 @@ let[@inline] z_div a k = if z_small a then z_of (z_int a / k) else Z.div a (Z.of
 let[@inline] z_erem a k =
   if z_small a then (let x = z_int a mod k in z_of (if x < 0 then x + abs k else x))
   else Z.erem a (Z.of_int k)
+(* Float.max_num and min_num call C for the signs of equal floats: here equal
+   zeros are added instead, negated for min, and only a NaN calls them. *)
+let[@inline] max_num (x : float) y =
+  if x > y then x else if y > x then y
+  else if x = y then (if x = 0. then x +. y else x) else Float.max_num x y
+let[@inline] min_num (x : float) y =
+  if x < y then x else if y < x then y
+  else if x = y then (if x = 0. then -.(-.x -. y) else x) else Float.min_num x y
 let bytes_of a =
   Bytes.init (Array.length a) (fun i -> Char.unsafe_chr (Array.unsafe_get a i))
 let ints_of b = Array.init (Bytes.length b) (fun i -> Char.code (Bytes.unsafe_get b i))
@@ -1509,7 +1517,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             both (fun a b -> (p "((%s : %s) = %s)" a (ocaml_type r) b, RBool))
         | _ -> None)
     | ("max" | "min"), [ RFloat; RFloat ] ->
-        both (fun a b -> (p "(Float.%s_num %s %s)" n a b, RFloat))
+        both (fun a b -> (p "(%s_num %s %s)" n a b, RFloat))
     | ("max" | "min"), [ r; r' ]
       when r = r' && match r with RInt | RFixed _ | RStr -> true | _ -> false ->
         both (fun a b ->

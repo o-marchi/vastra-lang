@@ -1365,6 +1365,16 @@ two
 (float/single -0.0)
 (float/single (/ 0.0 0.0))
 
+;;; file: min-and-max-of-typed-floats-keep-the-signs-of-zeros
+(fn both [a::Float b::Float] [(max a b) (min a b) (max b a) (min b a)])
+(both -0.0 0.0)
+(both 0.0 0.0)
+(both -0.0 -0.0)
+(both 2.0 2.0)
+(both -3.0 5.0)
+(both (/ 0.0 0.0) 1.0)
+(both (/ 0.0 0.0) (/ 0.0 0.0))
+
 ;;; file: min-and-max-ignore-nan
 (min (/ 0.0 0.0) 1.0)
 (min 1.0 (/ 0.0 0.0))
