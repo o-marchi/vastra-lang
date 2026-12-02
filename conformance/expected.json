@@ -1907,6 +1907,12 @@
     "stderr": "type error: unexpected key :title?\n --> forgotten-question-mark-where-read.vas:2:8\n  |\n2 | (shout {:title? \"Prof.\"})\n  |        ^^^^^^^^^^^^^^^^^\n  = in argument 1 of `shout`\n  = expected: {:title _ ...}\n  = found:    {:title? String}\n  try: (shout {:title \"Prof.\"})\n",
     "stdout": ""
   },
+  "functions-giving-maps-of-floats-are-written-out-where-called": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "origin : {:x Float, :y Float}\nv2 : (-> Float Float {:x Float, :y Float})\nseen : (-> {:x Float, :y Float | r} {:x Float, :y Float | s} {:x Float, :y Float})\nline : (-> Float {:x Float, :y Float | r} {:x Float, :y Float | s} {:x Float, :y Float | t} {:y Float | u} Float)\nblade : (-> Float {:x Float, :y Float | r} Float Float)\nfield : (-> {:x Float, :y Float} Float)\n[19239.64964275581 16356.676573673984 21420.918630687807 0.0] : [Float]\n"
+  },
   "functions-print-by-name": {
     "exit": 0,
     "mode": "file",

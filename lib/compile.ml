@@ -4461,11 +4461,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     (* So does one called from one place only: nothing is written twice. So
        does one a loop calls at each turn, Floats or none, that calls only those
-       written out: the loop keeps what it holds in registers across it. *)
+       written out: the loop keeps what it holds in registers across it. So
+       does a small one that takes or gives a map of Floats only: written out,
+       the maps it is given and gives back can be its caller's variables
+       (below). Up to 3000 nodes, rattan built 40% slower for no gain. *)
     let once = Rewrite.called_once uses fname l in
+    let within k = Option.fold ~none:false ~some:(fun n -> n <= k) written in
+    let floats = function RFloat -> true | RRecord i -> all_floats i | _ -> false in
     let inline =
-      (List.mem RFloat (r :: ps)
-      && (once || Option.fold ~none:false ~some:(fun k -> k <= 3000) written))
+      (List.mem RFloat (r :: ps) && (once || within 3000))
+      || (List.exists floats (r :: ps) && within 500)
       || (once && Hashtbl.mem in_loops fname && written <> None)
     in
     if inline then Option.iter (Hashtbl.replace inlined fname) written;

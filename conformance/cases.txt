@@ -5547,3 +5547,34 @@ b
   (let c (center p))
   [(span (around p 2.0) 3.0) (shade p 0.5) (shade p -2.0) (:x c) (:y c)])
 (map measure [-4 0 3])
+
+;;; file: functions-giving-maps-of-floats-are-written-out-where-called
+(let origin {:x 0.0 :y 0.0})
+(fn v2 [x::Float y::Float] {:x x :y y})
+(fn seen [eye p]
+  (let dx (- (:x p) (:x eye)))
+  (let dy (- (:y p) (:y eye)))
+  (let d (+ (* dx dx) (* dy dy)))
+  (if (< d 0.25)
+    origin
+    (v2 (+ 320.0 (/ (* 180.0 dx) d)) (- 180.0 (/ (* 180.0 dy) (+ d 1.0))))))
+(fn line [total a b from to]
+  (let n (min (ceil (max (abs (- (:x b) (:x a))) (abs (- (:y b) (:y a))))) 8.0))
+  (reduce (fn [total k]
+            (let t (if (> n 0.0) (/ (to-float k) n) 0.0))
+            (+ total (* (+ (:x a) (* (- (:x b) (:x a)) t)) (:x from))
+               (* (+ (:y a) (* (- (:y b) (:y a)) t)) (- (:y to) (:y from)))))
+          total (range 0 (inc (to-int n)))))
+(fn blade [total eye x::Float]
+  (let root (v2 x (* 0.5 x)))
+  (let tip (v2 (+ x 0.25) (- (* 0.5 x) 1.5)))
+  (let a (seen eye root))
+  (let b (seen eye tip))
+  (let c (v2 (* x 0.125) (- 1.0 x)))
+  (if (or (= (:x a) 0.0) (= (:x b) 0.0))
+    total
+    (line (line total a b c (v2 (:x c) (* 2.0 (:y c)))) (v2 (+ (:x a) 1.0) (:y a))
+          (v2 (+ (:x b) 1.0) (+ (:y b) -0.0)) c c)))
+(fn field [eye::{:x Float :y Float}]
+  (reduce (fn [total i] (blade total eye (- (* 0.75 (to-float i)) 3.0))) 0.0 (range 0 9)))
+[(field {:x 0.0 :y 0.0}) (field {:x 1.0 :y -2.0}) (field {:x -0.0 :y 0.5}) (:x (seen origin origin))]
