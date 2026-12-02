@@ -5040,3 +5040,15 @@ b
 (span 1.5 4.25)
 (span 3.0 3.0)
 (span 5.0 2.0)
+
+;;; file: a-vector-a-loops-turn-only-lends-is-made-in-one-array
+(fn weigh [xs::[Float] k] (if (< k 0.0) (weigh xs 0.0) (reduce + 0.0 (map #(* % k) xs))))
+(fn walk [xs::[Float] i acc keep::[Float]]
+  (if (>= i 3)
+    {:acc acc :keep keep}
+    (do
+      (let ys (map-indexed (fn [j x] (+ x (to-float (+ i j)))) xs))
+      (let zs (map (fn [x] (* x (to-float i))) xs))
+      (walk xs (inc i) (+ acc (weigh ys 0.5)) (if (= i 1) zs keep)))))
+(walk [1.0 2.0] 0 0.0 [])
+(walk [] 0 1.0 [5.0])

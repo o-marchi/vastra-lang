@@ -989,6 +989,12 @@
     "stderr": "type error: this is a Shape made before `Shape` changed\n  | (area unit)\n  |       ^^^^\n  = in argument 1 of `area`\n  = a value keeps the version of its type it was made with\ntype error: this is a Shape made before `Shape` changed\n  | (area *1)\n  |       ^^\n  = in argument 1 of `area`\n  = a value keeps the version of its type it was made with\n",
     "stdout": "vastra> type Shape\nvastra> area : (-> Shape Float)\nvastra> unit : Shape\nvastra> (Circle 2.0) : Shape\nvastra> type Shape\narea : (-> Shape Float)\nvastra> vastra> vastra> (Square 1.0) : Shape\nvastra> 1.0 : Float\nvastra> vastra> \n"
   },
+  "a-vector-a-loops-turn-only-lends-is-made-in-one-array": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "weigh : (-> [Float] Float Float)\nwalk : (-> [Float] Int Float [Float] {:acc Float, :keep [Float]})\n{:acc 9.0, :keep [1.0 2.0]} : {:acc Float, :keep [Float]}\n{:acc 1.0, :keep []} : {:acc Float, :keep [Float]}\n"
+  },
   "a-vector-holds-no-buffer": {
     "exit": 1,
     "mode": "file",

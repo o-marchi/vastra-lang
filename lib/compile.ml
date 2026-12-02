@@ -1589,6 +1589,46 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Row_extend (_, t, r) -> takes_fn t || takes_fn r
     | _ -> false
   in
+  (* In a loop's turn, a vector a loop makes for a let that only lends it to the
+     program's functions, plain, whose results can't hold it, or reads it by
+     index, is done with at the turn's end: the call keeps one array for its
+     turns to make it in. *)
+  let lendable (func : expr) (call : expr) r =
+    match func.typed with
+    | Type (Fun (ps, _, (Con ("plain", []) | Var _ | Gen _)))
+      when not (List.exists takes_fn ps) ->
+        not
+          (List.exists
+             (fun h -> h = r || match h with RValue | RFn _ -> true | _ -> false)
+             (held [] (rep_e call)))
+    | _ -> false
+  in
+  let rec lent self x r (e : expr) =
+    match e.kind with
+    | Var n -> n <> x
+    | Read { target = { kind = Var n; _ }; path } when n = x ->
+        List.for_all (function At i -> lent self x r i | Key _ -> true) path
+    | Call { func = { kind = Var f; _ } as func; args }
+      when f <> self && Hashtbl.mem bodies f ->
+        let given (a : expr) = match a.kind with Var n -> n = x | _ -> false in
+        ((not (List.exists given args)) || lendable func e r)
+        && List.for_all (fun a -> given a || lent self x r a) args
+    | Fn _ -> not (Rewrite.mentions x e)
+    | _ -> List.for_all (lent self x r) (Ast.children e)
+  in
+  let rec turns self (e : expr) =
+    match e.kind with
+    | Fn _ | Par_let _ -> []
+    | Let { bindings = [ (b, v) ]; body; how = Names } -> (
+        let rest = turns self body in
+        match (v.kind, rep_e v) with
+        | Call { func = { kind = Var ("map" | "map-indexed"); _ }; _ }, (RArray _ as r)
+          when lent self b.name r body ->
+            v :: rest
+        | _ -> turns self v @ rest)
+    | _ -> List.concat_map (turns self) (Ast.children e)
+  in
+  let lending = Ranges.Nodes.create 8 in
   let makes_vector v =
     let found = Ranges.Nodes.create 8 in
     ends found [] [] v;
@@ -2734,10 +2774,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | _ -> p "Array.make (%s) (unset ())" length
         in
         let array =
-          if not again then array
-          else
-            refilled_code made ~fill:(fun _ -> "()") array
-              ~fits:(fun b -> p "Obj.is_block %s && Obj.size %s = %s" b b length)
+          match Ranges.Nodes.find_opt lending e with
+          | Some buf ->
+              let n = name "n" and b = name "b" in
+              let fresh = p "(let %s = %s in %s := %s; %s)" b array buf b b in
+              p "(let %s = %s in if Array.length !%s = %s then !%s else %s)" n length
+                buf n buf fresh
+          | None when again ->
+              refilled_code made ~fill:(fun _ -> "()") array
+                ~fits:(fun b -> p "Obj.is_block %s && Obj.size %s = %s" b b length)
+          | None -> array
         in
         (p "(%slet %s = %s in %s; %s)" start out array loop out, made)
   (* A chain of sets of one key each on a record that keeps its type, as
@@ -3366,6 +3412,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | RUnit -> "()"
       | _ -> "(unset ())"
     in
+    let bufs =
+      List.map
+        (fun v ->
+          let buf = name "buf" in
+          Ranges.Nodes.replace lending v buf;
+          p "let %s = ref [||] in " buf)
+        (turns fname l.body)
+    in
+    p "(%s%s)" (String.concat "" bufs)
+    @@
     match inside with
     | Some _ ->
         p "(%s%slet %s = ref true in while !%s do %s%s done)" named
