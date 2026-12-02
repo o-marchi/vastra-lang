@@ -449,6 +449,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | _ -> List.for_all (only_called n arity) (Ast.children e)
   in
   let held k e = held_as k (by_type e) in
+  (* The tests lets name, with the names around each: see facts. *)
+  let tests = Hashtbl.create 16 in
   let rec range env (e : expr) =
     let r = range_kind env e in
     Nodes.replace ranges e r;
@@ -533,7 +535,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
               | Fn _ when h = Recursive ->
                   ignore (range env v);
                   bind ((b.name, any) :: env) rest
-              | _ -> bind ((b.name, range env v) :: env) rest)
+              | _ ->
+                  let bound = (b.name, range env v) in
+                  if named (type_of v) = "Bool" then
+                    Hashtbl.add tests b.name (bound, v, env);
+                  bind (bound :: env) rest)
         in
         bind env bindings
     | Par_let { bindings; body } ->
@@ -738,6 +744,23 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         if truth then refine (refine env a (meet ra rb)) b (meet ra rb)
         else refine (refine env a (other ra rb)) b (other rb ra)
     | Call { func = { kind = Var "not"; _ }; args = [ x ] } -> facts env x (not truth)
+    (* A name a let gave a test is that test, while every name the test reads
+       is still the one it read. *)
+    | Var n -> (
+        let at env x = List.find_opt (fun (m, _) -> m = x) env in
+        let same env' x =
+          match (at env x, at env' x) with
+          | Some a, Some b -> a == b
+          | a, b -> a = b
+        in
+        match at env n with
+        | Some bound -> (
+            let named = Hashtbl.find_all tests n in
+            match List.find_opt (fun (b, _, _) -> b == bound) named with
+            | Some (_, v, env') when List.for_all (same env') (Rewrite.free v) ->
+                facts env v truth
+            | _ -> env)
+        | None -> env)
     | If { condition; then_branch; else_branch = { kind = Bool false; _ } } when truth ->
         facts (facts env condition true) then_branch true
     | If { condition; then_branch = { kind = Bool true; _ }; else_branch } when not truth
@@ -808,6 +831,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     Hashtbl.reset seen;
     Nodes.reset local_seen;
     locals := [];
+    Hashtbl.reset tests;
     Hashtbl.reset giving;
     Hashtbl.reset storing;
     Nodes.reset giving_lambdas;

@@ -821,6 +821,12 @@
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
   },
+  "a-test-a-let-names-tells-what-it-tests-while-its-names-stand": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "size : Int\npick : (-> Int Int (Option Int) Int (Option Int))\nspot : (-> Int Int)\n[18446000000 0 0] : [Int]\nmoved : (-> Int Int)\n[9801000000000000000000 25000000000000000000 0] : [Int]\n"
+  },
   "a-type-a-macro-writes-follows-the-same-rules": {
     "exit": 0,
     "mode": "repl",
