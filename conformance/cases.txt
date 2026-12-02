@@ -4815,3 +4815,10 @@ seen
 (rows [1.5 2.0 -0.25] 0.5 3 0.0)
 (fn ladder [k n::Int acc] (if (= n 0) acc (ladder k (dec n) (+ acc (* k (to-float n))))))
 (ladder 0.1 4 0.0)
+
+;;; file: a-parameter-passed-on-unchanged-keeps-a-number-found-late
+(fn doubling [x k] (if (= k 0) x (doubling (* x 2) (dec k))))
+(fn carry [x k] (if (= k 0) x (carry x (dec k))))
+(doubling 1 70)
+(carry (doubling 1 70) 3)
+(carry 5 3)

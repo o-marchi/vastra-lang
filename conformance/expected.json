@@ -677,6 +677,12 @@
     "stderr": "type error: `each` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> a-parameter-given-to-par_map-takes-no-action.vas:4:8\n  |\n4 | (each! hit! [1 2])\n  |        ^^^^\n  = in argument 1 of `each`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
+  "a-parameter-passed-on-unchanged-keeps-a-number-found-late": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "doubling : (-> number number1 number)\ncarry : (-> a number a)\n1180591620717411303424 : Int\n1180591620717411303424 : Int\n5 : Int\n"
+  },
   "a-path-change-of-another-files-name": {
     "exit": 1,
     "mode": "file",

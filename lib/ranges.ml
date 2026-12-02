@@ -884,6 +884,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
             match Hashtbl.find_opt table k with
             | None -> r
             | Some old when !narrowing -> meet old r
+            | Some old when union old r = old -> old
             | Some old ->
                 let n = Option.value (Hashtbl.find_opt rounds k) ~default:0 in
                 Hashtbl.replace rounds k (n + 1);
@@ -897,18 +898,27 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     in
     let gave = settled gives giving given_rounds in
     let held = settled stored storing stored_rounds in
-    (* A function's parameters after [k] rounds, from the last round's and this
-       round's calls; [ts], the numbers its body compares with. *)
-    let next_params k ts old rs =
+    (* A function's parameters, from the last round's and this round's calls;
+       [ts], the numbers its body compares with. A parameter widens by how often
+       it has grown, which [grown i] counts, not by how often it was looked at. *)
+    let next_params grown ts old rs =
       if !narrowing then List.map2 meet old rs
       else
-        List.map2
-          (fun o r ->
+        List.mapi
+          (fun i (o, r) ->
             let j = union o r in
-            if k >= 3 && k < 9 then to_threshold ts o j
-            else if k >= 9 then widened o j
-            else j)
-          old rs
+            if j = o then o
+            else
+              let k = grown i in
+              if k >= 3 && k < 9 then to_threshold ts o j
+              else if k >= 9 then widened o j
+              else j)
+          (List.combine old rs)
+    in
+    let grown table key i =
+      let k = Option.value (Hashtbl.find_opt table (key, i)) ~default:0 in
+      Hashtbl.replace table (key, i) (k + 1);
+      k
     in
     let called =
       Hashtbl.fold
@@ -917,10 +927,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           match Hashtbl.find_opt assumed n with
           | None -> rs
           | Some old ->
-              let k = Option.value (Hashtbl.find_opt rounds n) ~default:0 in
-              if not !narrowing then Hashtbl.replace rounds n (k + 1);
               let ts = Option.value (Hashtbl.find_opt thresholds n) ~default:[] in
-              next_params k ts old rs
+              next_params (grown rounds n) ts old rs
         in
         if Hashtbl.find_opt assumed n = Some next then changed
         else (
@@ -934,9 +942,15 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           let next =
             match (Nodes.find_opt local_assumed f, f.kind) with
             | Some old, Fn l ->
-                let k = Option.value (Nodes.find_opt local_rounds f) ~default:0 in
-                if not !narrowing then Nodes.replace local_rounds f (k + 1);
-                next_params k (thresholds_of l) old rs
+                let table =
+                  match Nodes.find_opt local_rounds f with
+                  | Some t -> t
+                  | None ->
+                      let t = Hashtbl.create 4 in
+                      Nodes.replace local_rounds f t;
+                      t
+                in
+                next_params (grown table ()) (thresholds_of l) old rs
             | _ -> rs
           in
           if Nodes.find_opt local_assumed f = Some next then changed
