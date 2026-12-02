@@ -5363,3 +5363,17 @@ b
 (spread [1.0 2.0] 0 0.0 deep)
 (spread [4.0] 0 0.0 flat)
 (spread [1.0 2.0 3.0 4.0] 0 0.0 deep)
+
+;;; file: a-loop-called-from-one-place-reads-a-map-made-for-it-as-its-fields
+(type Span {:from Float :to Float :step Float :scale Int})
+(fn walk [s::Span x acc]
+  (if (> x (:to s))
+    acc
+    (walk s (+ x (:step s)) (+ acc (* x (to-float (:scale s)))))))
+(fn rows [from to n big]
+  (let s {:from from :to to :step (/ (- to from) 4.0) :scale (* n big)})
+  (reduce (fn [acc y] (walk s (+ (:from s) (to-float y)) acc))
+          0.0 (range 0 n)))
+(rows 0.0 8.0 3 1)
+(rows 1.5 2.5 2 (bit/shift-left 1 70))
+(rows 0.0 1.0 0 5)

@@ -641,6 +641,12 @@
     "stderr": "",
     "stdout": "type Sum\nrun-of : (-> [Float] {:n Int, :total Float, :big Int} Int Int Float {:n Int, :total Float, :big Int})\nrows : (-> [Float] {:n Int, :total Float, :big Int} Int {:n Int, :total Float, :big Int})\n{:n 5, :total 17.0, :big 12884901888} : {:n Int, :total Float, :big Int}\n{:n 3, :total 9.0, :big 3} : {:n Int, :total Float, :big Int}\n{:n 10, :total 0.5, :big 5070602400912917605986812821504} : {:n Int, :total Float, :big Int}\n"
   },
+  "a-loop-called-from-one-place-reads-a-map-made-for-it-as-its-fields": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Span\nwalk : (-> {:from Float, :to Float, :step Float, :scale Int} Float Float Float)\nrows : (-> Float Float Int Int Float)\n168.0 : Float\n2.9514790517935283e+22 : Float\n0.0 : Float\n"
+  },
   "a-loop-checks-once-the-vectors-it-reads-at-its-index": {
     "exit": 0,
     "mode": "file",

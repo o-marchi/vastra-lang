@@ -282,7 +282,8 @@ let rec occurrences x (e : expr) =
   (match e.kind with Var n when n = x -> 1 | _ -> 0)
   + List.fold_left (fun k c -> k + occurrences x c) 0 (Ast.children e)
 
-let rec only_keys x (e : expr) =
+(* [into] g j: whether x may also be passed to g as its parameter j. *)
+let rec only_keys ?(into = fun _ _ -> false) x (e : expr) =
   match e.kind with
   | Get { record = { kind = Var n; _ }; key } when n = x -> not (Util.may_miss key)
   | Read { target = { kind = Var n; _ }; path = [ Key (k, _) ] } when n = x ->
@@ -291,7 +292,12 @@ let rec only_keys x (e : expr) =
   (* map_children leaves these alone, so x may not be in them. *)
   | Update _ | Change _ | Send _ | Par_let _ | Task_of _ | Await _ | Run _ | Quasi _ ->
       occurrences x e = 0
-  | _ -> List.for_all (only_keys x) (Ast.children e)
+  | Call { func = { kind = Var g; _ }; args }
+    when Option.fold ~none:false ~some:(into g) (Rewrite.only_one (Rewrite.is_var x) args)
+    ->
+      List.for_all (only_keys ~into x)
+        (List.filter (fun a -> not (Rewrite.is_var x a)) args)
+  | _ -> List.for_all (only_keys ~into x) (Ast.children e)
 
 let rec fields_of x names (e : expr) =
   match e.kind with
@@ -2370,6 +2376,65 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (not (Ranges.Nodes.mem kept v)) && made_at_ends body
     | _ -> false
   in
+  (* Whether every call [e] makes to [fname] is the last thing it does, through
+     ifs and lets, with all [arity] arguments. *)
+  let rec last_only fname arity (e : expr) =
+    let free x = not (List.mem fname (Ast.references x)) in
+    match e.kind with
+    | If { condition; then_branch; else_branch } ->
+        free condition
+        && last_only fname arity then_branch
+        && last_only fname arity else_branch
+    | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> free e
+    | Let { bindings; body; _ } ->
+        List.for_all (fun (_, v) -> free v) bindings && last_only fname arity body
+    | Call { func = { kind = Var n; _ }; args } when n = fname ->
+        List.length args = arity && List.for_all free args
+    | _ -> free e
+  in
+  (* Loops called from one place. Where a caller keeps the record one gives
+     back as a variable for each field, it is printed there with those as its
+     own: no record is made for it to give. *)
+  let once = Hashtbl.create 8 and uses = Rewrite.uses entries in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
+        when Hashtbl.find_opt how n = Some (Direct (List.length l.params))
+             && (not (Hashtbl.mem generics n))
+             && Rewrite.called_once uses n l
+             && last_only n (List.length l.params) l.body ->
+          Hashtbl.replace once n l
+      | _ -> ())
+    entries;
+  let rec refills g j =
+    match Hashtbl.find_opt once g with
+    | Some (l : lambda) -> passed_back ~into:refills g j (List.nth l.params j).name l.body
+    | None -> false
+  in
+  (* Where one of them only reads its parameter j by key, and passes it back as
+     itself, a record a caller holds as a variable for each field is given to
+     it as those: it is printed there, by [looping] below, which prints with
+     [gen]. *)
+  let read_only g j =
+    match (Hashtbl.find_opt once g, Hashtbl.find_opt reps g) with
+    | Some (l : lambda), Some (_, RFn (ps, _))
+      when List.length ps = List.length l.params ->
+        let x = (List.nth l.params j).name in
+        List.mem g (Ast.references l.body)
+        && (not (Rewrite.rebinds x l.body))
+        && only_keys ~into:(fun h i -> h = g && i = j) x l.body
+    | _ -> false
+  in
+  let fielded env (a : expr) =
+    match a.kind with
+    | Var n -> (
+        match List.assoc_opt n env with
+        | Some (c, _) -> Hashtbl.mem scalars c
+        | None -> false)
+    | _ -> false
+  in
+  let written_out = ref (fun _ _ _ -> assert false) in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
@@ -2663,6 +2728,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             (String.concat "" (List.map start vars))
             (into (ri, o, vars) env v) bc,
           br )
+    (* A let whose map is written out, read only by its keys and by loops that
+       only read it: a variable for each field, worked out in order. *)
+    | Let { bindings = [ (b, ({ kind = Record fs; _ } as v)) ]; body; how = Names }
+      when (match rep_e v with RRecord _ -> true | _ -> false)
+           && (not (Ranges.Nodes.mem kept v))
+           && (not (Rewrite.rebinds b.name body))
+           && only_keys ~into:read_only b.name body ->
+        let ri = match rep_e v with RRecord ri -> ri | _ -> assert false in
+        let vars = List.map (fun (k, _) -> (k, name "f")) fs in
+        let code = built ri (order ri (List.map fst fs)) vars in
+        Hashtbl.replace scalars code vars;
+        let value (k, v) =
+          p "let %s = %s in " (List.assoc k vars) (want env (field_rep ri k) v)
+        in
+        let bc, br = gen ((b.name, (code, RRecord ri)) :: env) body in
+        (p "(%s%s)" (String.concat "" (List.map value fs)) bc, br)
     | Let { bindings; body; _ } ->
         let rec chain env = function
           | [] -> gen env body
@@ -2855,6 +2936,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Call { func = { kind = Var "option/or"; _ }; args = [ o; d ] }
       when (not (List.mem_assoc "option/or" env)) && or_default env o d <> None ->
         Option.get (or_default env o d)
+    | Call { func = { kind = Var g; _ }; args }
+      when (not (List.mem_assoc g env))
+           && Option.fold ~none:false ~some:(read_only g)
+                (Rewrite.only_one (fielded env) args) ->
+        !written_out env g args
     | Call { func = { kind = Var n; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.find_opt how n = Some (Direct (List.length args)) -> (
@@ -3564,50 +3650,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     Hashtbl.replace reps n (p "g_%s" (mangle n), RValue);
     early := p "let g_%s = %s\n" (mangle n) code :: !early
   in
-  (* Whether every call [e] makes to [fname] is the last thing it does, through
-     ifs and lets, with all [arity] arguments. *)
-  let rec last_only fname arity (e : expr) =
-    let free x = not (List.mem fname (Ast.references x)) in
-    match e.kind with
-    | If { condition; then_branch; else_branch } ->
-        free condition
-        && last_only fname arity then_branch
-        && last_only fname arity else_branch
-    | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> free e
-    | Let { bindings; body; _ } ->
-        List.for_all (fun (_, v) -> free v) bindings && last_only fname arity body
-    | Call { func = { kind = Var n; _ }; args } when n = fname ->
-        List.length args = arity && List.for_all free args
-    | _ -> free e
-  in
-  (* Loops called from one place. Where a caller keeps the record one gives
-     back as a variable for each field, it is printed there with those as its
-     own: no record is made for it to give. *)
-  let once = Hashtbl.create 8 and uses = Rewrite.uses entries in
-  List.iter
-    (fun (top, _, _) ->
-      match top with
-      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
-        when Hashtbl.find_opt how n = Some (Direct (List.length l.params))
-             && (not (Hashtbl.mem generics n))
-             && Rewrite.called_once uses n l
-             && last_only n (List.length l.params) l.body ->
-          Hashtbl.replace once n l
-      | _ -> ())
-    entries;
-  let rec into g j =
-    match Hashtbl.find_opt once g with
-    | Some (l : lambda) -> passed_back ~into g j (List.nth l.params j).name l.body
-    | None -> false
-  in
   (* A function whose calls to itself are each the last thing it does: a loop
      that changes its parameters in place, so OCaml boxes no Float it passes
      on. A call to itself sets them for the next turn; any other end gives
-     the result and stops. [inside]: printed where it is called instead, with
-     the arguments of that call, and the variables of the caller's record its
-     parameter j takes as its own, where each end leaves what it gives. *)
+     the result and stops. [call]: printed where it is called instead, with
+     the arguments of that call; [fills]: with the variables of the caller's
+     record its parameter j takes as its own, where each end leaves what it
+     gives. *)
   let one_domain = not parts in
-  let rec looping ?inside ~f fname (l : lambda) (ps, r) =
+  let rec looping ?call ?fills ~f fname (l : lambda) (ps, r) =
     let refs = List.map (fun _ -> name "p") ps in
     let again = name "again" and out = name "out" and stopped = ref false in
     (* A parameter every call to itself passes on as it is stays the one the
@@ -3628,16 +3679,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           && List.for_all (fun xs -> Rewrite.is_var b.name (List.nth xs i)) (ends l.body))
         l.params
     in
-    (* Where it is called, each argument is named first, in order. *)
+    (* Where it is called, each argument is named first, in order, but for a
+       record held as a variable for each field. *)
     let sources, named =
-      match inside with
+      match call with
       | None -> (List.map (fun (b : binding) -> local b.name) l.params, "")
-      | Some (env, args, j, _) ->
+      | Some (env, args) ->
           let each i (q, a) =
-            if i = j then ("", "")
-            else
-              let x = name "a" in
-              (x, p "let %s = %s in " x (want env q a))
+            match fills with
+            | Some (j, _) when i = j -> ("", "")
+            | _ when fielded env a -> (want env q a, "")
+            | _ ->
+                let x = name "a" in
+                (x, p "let %s = %s in " x (want env q a))
           in
           let xs = List.mapi each (List.combine ps args) in
           (List.map fst xs, String.concat "" (List.map snd xs))
@@ -3648,9 +3702,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let parts =
       List.mapi
         (fun i ((b : binding), r) ->
-          match (inside, r) with
-          | Some (_, _, j, fields), _ when i = j -> Some fields
-          | _, RRecord ri when passed_back ~into fname i b.name l.body ->
+          match (fills, r) with
+          | Some (j, fields), _ when i = j -> Some fields
+          | _, RRecord ri when passed_back ~into:refills fname i b.name l.body ->
               let var (k, _) = (k, name "p") in
               Some (ri, name "p", List.map var (Dynarray.get record_fields ri))
           | _ -> None)
@@ -3742,7 +3796,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | Some j, Some (gf, RFn (gps, gr))
             when gr = RRecord ri && List.nth gps j = gr
                  && List.length gps = List.length args ->
-              looping ~inside:(env, args, j, fields) ~f:gf g (Hashtbl.find once g)
+              looping ~call:(env, args) ~fills:(j, fields) ~f:gf g (Hashtbl.find once g)
                 (gps, gr)
           | _ -> whole fields env e)
       | _ -> whole fields env e
@@ -3753,8 +3807,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (String.concat "" (List.map set vars))
     and last env e =
       stopped := true;
-      match inside with
-      | Some (_, _, _, fields) -> p "(%s; %s := false)" (fill fields env e) again
+      match fills with
+      | Some (_, fields) -> p "(%s; %s := false)" (fill fields env e) again
       | None -> p "(%s := %s; %s := false)" out (want env r e) again
     in
     let start x source = function
@@ -3773,9 +3827,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       String.concat ""
         (List.mapi
            (fun i ((x, b), (source, (kept, part))) ->
-             match inside with
+             match fills with
              | _ when kept -> ""
-             | Some (_, _, j, _) when i = j -> ""
+             | Some (j, _) when i = j -> ""
              | _ -> f x b source part)
            (List.combine (List.combine refs l.params)
               (List.combine sources (List.combine kept parts))))
@@ -3859,9 +3913,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             if first then p "(if %s then %s else %s)" test s g
             else p "(if %s then %s else %s)" test g s
           in
-          match inside with
+          match fills with
           | _ when !stopped -> (branches (last given stop) go, None)
-          | Some (_, _, _, fields) -> (go, Some (test, first, fill fields given stop))
+          | Some (_, fields) -> (go, Some (test, first, fill fields given stop))
           | None -> (go, Some (test, first, want given r stop)))
       | _ -> (tail given l.body, None)
     in
@@ -3882,7 +3936,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     lent
     @@
-    match (inside, stop) with
+    match (fills, stop) with
     | _, Some (test, first, last) ->
         p "(%s%s%swhile (%s%s) do %s%s done; (%s%s))" named once starts turns
           (if first then p "not (%s)" test else test)
@@ -3891,9 +3945,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         p "(%s%s%slet %s = ref true in while !%s do %s%s done)" named once starts again
           again turns body
     | None, None ->
-        p "(%s%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)" once
-          starts again out unset again turns body out
+        p "(%s%s%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)"
+          named once starts again out unset again turns body out
   in
+  (written_out :=
+     fun env g args ->
+       match Hashtbl.find reps g with
+       | f, RFn (ps, r) ->
+           (looping ~call:(env, args) ~f g (Hashtbl.find once g) (ps, r), r)
+       | _ -> assert false);
   (* The functions a loop calls: each call is a turn's. *)
   let in_loops = Hashtbl.create 16 in
   List.iter
