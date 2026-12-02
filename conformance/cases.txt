@@ -4410,3 +4410,9 @@ cell.vas
 (fn twice [s] (next (next s)))
 (twice (to-u32 99))
 (twice (bit/shift-left 1 60))
+
+;;; file: whether-filter-keeps-nothing-asks-each-element-in-turn
+(fn alive? [caught::[Int] i] (empty? (filter #(= % i) caught)))
+(fn none-big? [xs::[Float]] (empty? (filter (fn [x] (> x 2.5)) xs)))
+[(alive? [] 3) (alive? [1 3 5] 3) (alive? [1 3 5] 4) (alive? [(bit/shift-left 1 70)] 4)]
+[(none-big? [1.0 2.0]) (none-big? [1.0 3.0]) (empty? (filter #(> % 1) [1 2 300]))]

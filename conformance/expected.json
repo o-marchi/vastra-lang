@@ -3587,6 +3587,12 @@
     "stderr": "",
     "stdout": "#<fn map> : (->? (->? a b) [a] [b])\n#<fn reduce> : (->? (->? a b a) a [b] a)\n#<fn par/map> : (-> (-> a b) [a] [b])\n#<fn sort-by> : (-> (-> a comparable) (-> comparable comparable Bool) [a] [a])\n#<fn task/map> : (-> (Task a) (->? a b) (Task b))\n#<fn stop!> : (->! Running Unit)\n"
   },
+  "whether-filter-keeps-nothing-asks-each-element-in-turn": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "alive? : (-> [Int] Int Bool)\nnone-big? : (-> [Float] Bool)\n[true false true true] : [Bool]\n[true false false] : [Bool]\n"
+  },
   "why-gives-the-last-errors-long-form": {
     "exit": 0,
     "mode": "repl",

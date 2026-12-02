@@ -1783,6 +1783,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               ~wants:(List.map (fun _ -> RValue) args)
               args
               (fun xs -> (p "(Value.Ctor (%S, [ %s ]))" n (boxed xs), RValue)))
+    (* Whether a function that acts on nothing holds for none of a vector: it
+       may stop at the first it holds for, and nothing is kept. *)
+    | Call
+        {
+          func = { kind = Var "empty?"; _ };
+          args =
+            [ { kind = Call { func = { kind = Var "filter"; _ }; args = [ f; v ] }; _ } ];
+        }
+      when (not (List.mem_assoc "empty?" env || List.mem_assoc "filter" env))
+           && (match f.kind with Fn l -> not (acts l.body) | _ -> false)
+           && match rep_e v with RArray (r, _) -> r <> RByte | _ -> false ->
+        let r = match rep_e v with RArray (r, _) -> r | _ -> assert false in
+        ordered ~wants:[ RFn ([ r ], RBool); rep_e v ] [ f; v ] (function
+          | [ (f, _); (v, _) ] -> (p "(not (Array.exists %s %s))" f v, RBool)
+          | _ -> assert false)
     | Call { func = { kind = Var n; typed; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
