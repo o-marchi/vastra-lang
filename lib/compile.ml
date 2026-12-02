@@ -288,7 +288,9 @@ let rec total ~own (e : expr) =
        (fun (c : expr) -> match c.kind with Var _ -> true | _ -> total ~own c)
        (Ast.children e)
 
-let mentions n e = List.mem n (Rewrite.free e)
+(* Whether [e] names [n] anywhere, even where another binding of [n] hides
+   it: as a reason not to move a let, the stricter answer is safe. *)
+let mentions = Rewrite.mentions
 
 (* A let that only one branch of the if after it reads, through other lets,
    moved into that branch: there, the ranges know what the if found. Only
@@ -310,6 +312,15 @@ let rec sunk ~own ((b : binding), v) (body : expr) =
       | false, _ ->
           let else_branch = place else_branch in
           Some { body with kind = If { condition; then_branch; else_branch } })
+  (* Read only by the next let's value, inside it: made there. *)
+  | Let { bindings = [ (c, w) ]; body = inner; how = Names }
+    when c.name <> b.name && mentions b.name w
+         && (not (mentions b.name inner))
+         && not (mentions c.name v) ->
+      Option.map
+        (fun w ->
+          { body with kind = Let { bindings = [ (c, w) ]; body = inner; how = Names } })
+        (sunk ~own (b, v) w)
   | Let { bindings = [ (c, w) ]; body = inner; how = Names }
     when c.name <> b.name && total ~own w
          && (not (mentions b.name w))
@@ -389,6 +400,33 @@ let rec plainer ~own (e : expr) =
         fields body
   | Let { bindings = [ (b, v) ]; body; how = Names } when total ~own v -> (
       match sunk ~own (b, v) body with Some e -> e | None -> e)
+  | If _ -> threaded ~own e
+  | _ -> e
+
+(* An if on (not c), (or a b) or (and a b), as ifs on each in turn, where the
+   branch it repeats is a name or a literal: a let one part reads can then be
+   made where that part is tested. *)
+and threaded ~own (e : expr) =
+  let small (x : expr) =
+    match x.kind with
+    | Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ -> true
+    | _ -> false
+  in
+  let if_ c t f =
+    threaded ~own { e with kind = If { condition = c; then_branch = t; else_branch = f } }
+  in
+  match e.kind with
+  | If { condition = c; then_branch = x; else_branch = y } -> (
+      match c.kind with
+      | Call { func = { kind = Var "not"; _ }; args = [ c ] } when not (own "not") ->
+          if_ c y x
+      | If { condition = a; then_branch = { kind = Bool true; _ }; else_branch = b }
+        when small x ->
+          if_ a x (if_ b x y)
+      | If { condition = a; then_branch = b; else_branch = { kind = Bool false; _ } }
+        when small y ->
+          if_ a (if_ b x y) y
+      | _ -> e)
   | _ -> e
 
 (* An Int made from a Float the ranges can't bound is a Z.t, though the Float is

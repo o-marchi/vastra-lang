@@ -4630,3 +4630,24 @@ ticks
 (fn mixed [v0::V v1::V w] (map-indexed (fn [j az] (+ (* w az) (attr (:az v1) j))) (:az v0)))
 (mixed {:az [1.0 2.0] :iz 1.0} {:az [3.0 4.0] :iz 2.0} 0.5)
 (mixed {:az [1.0 2.0] :iz 1.0} {:az [3.0] :iz 2.0} 0.5)
+
+;;; file: an-if-on-or-and-or-not-tests-each-part-in-turn
+(let seen 0)
+(fn look! [x] (set! seen (inc seen)) (> x 0.0))
+(fn step [a b c]
+  (let s (* a b))
+  (let i (to-int (* s 10.0)))
+  (let out (if (or (< a 0.0) (< b 0.0) (and (> c 5.0) (< c 6.0))) -1 (+ i 1)))
+  (+ out 1))
+(step 1.5 2.0 1.0)
+(step -1.0 2.0 1.0)
+(step 1.0 2.0 5.5)
+(step 1.0 2.0 7.0)
+(fn checked! [a]
+  (let s (* a 2.0))
+  (let out (if (not (or (look! a) (< a -5.0))) s 0.0))
+  out)
+(checked! 1.0)
+(checked! -1.0)
+(checked! -9.0)
+seen

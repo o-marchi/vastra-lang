@@ -1001,6 +1001,12 @@
     "stderr": "runtime error: int_of_string raised Failure(\"int_of_string\")\n",
     "stdout": "42\n"
   },
+  "an-if-on-or-and-or-not-tests-each-part-in-turn": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "seen : Int\nlook! : (->! Float Bool)\nstep : (-> Float Float Float Int)\n32 : Int\n0 : Int\n0 : Int\n22 : Int\nchecked! : (->! Float Float)\n0.0 : Float\n-2.0 : Float\n0.0 : Float\n3 : Int\n"
+  },
   "an-inlined-option-or-with-a-default-written-out-reads-the-element-itself": {
     "exit": 0,
     "mode": "file",

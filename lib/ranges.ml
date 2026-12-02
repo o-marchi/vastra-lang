@@ -692,6 +692,12 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | If { condition; then_branch = { kind = Bool true; _ }; else_branch } when not truth
       ->
         facts (facts env condition false) else_branch false
+    (* The same with the test turned round, as an if on (not c) is printed. *)
+    | If { condition; then_branch = { kind = Bool false; _ }; else_branch } when truth ->
+        facts (facts env condition false) else_branch true
+    | If { condition; then_branch; else_branch = { kind = Bool true; _ } } when not truth
+      ->
+        facts (facts env condition true) then_branch false
     | _ -> env
   in
   (* The whole numbers a function compares Ints with, constants included: a
