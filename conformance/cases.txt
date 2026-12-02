@@ -5246,3 +5246,13 @@ b
 (shade 0 1.0)
 (shade 1 1.0)
 (shade 2 1.0)
+
+;;; file: a-loop-works-out-once-what-each-turn-works-out-the-same
+(type Step {:a Float :b Float})
+(fn walk [s::Step x n acc]
+  (let a (:a s))
+  (if (= n 0)
+    acc
+    (walk s (+ x (- (:b s) a)) (dec n) (+ acc (* x (+ a 1.0))))))
+(walk {:a 0.5 :b 2.0} 1.0 4 0.0)
+(walk {:a 0.5 :b 2.0} 1.0 0 0.0)

@@ -2239,6 +2239,47 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Indexes a loop has checked against their vectors before it starts, and
      the names it gave those vectors there, by the reads. *)
   let unchecked = Ranges.Nodes.create 8 and hoisted = Ranges.Nodes.create 8 in
+  (* The parts of a loop worked out before it starts, by the name each has
+     there. *)
+  let before_loop = Ranges.Nodes.create 8 in
+  (* The parts of a loop's [body] that read only the names [fixed], through
+     keys and Float arithmetic, which never fail, in the order they are worked
+     out: each let's value that is one, its name then joining [fixed], and
+     elsewhere each largest one that does arithmetic. *)
+  let fixed_parts fixed (body : expr) =
+    let ops =
+      List.filter
+        (fun op -> Hashtbl.mem natives op && not (Rewrite.rebinds op body))
+        [ "+"; "-"; "*"; "/" ]
+    in
+    let rec only fixed (e : expr) =
+      match e.kind with
+      | Var n -> List.mem n fixed
+      | Int _ | Hex _ | Float _ -> rep_e e = RFloat
+      | Get { record = r; key = k } | Read { target = r; path = [ Key (k, _) ] } -> (
+          (not (Util.may_miss k))
+          && only fixed r
+          && match rep_e r with RRecord _ -> true | _ -> false)
+      | Call { func = { kind = Var op; _ }; args } ->
+          List.mem op ops && rep_e e = RFloat && List.for_all (only fixed) args
+      | _ -> false
+    in
+    let rec arith (e : expr) =
+      match e.kind with Call _ -> true | _ -> List.exists arith (Ast.children e)
+    in
+    let rec go fixed (e : expr) =
+      match e.kind with
+      | Let { bindings = [ (b, v) ]; body; how = Names }
+        when only fixed v
+             && (match v.kind with Var _ | Int _ | Hex _ | Float _ -> false | _ -> true)
+             && not (Rewrite.rebinds b.name body) ->
+          (v, Some b.name) :: go (b.name :: fixed) body
+      | _ when arith e && only fixed e -> [ (e, None) ]
+      | Fn _ -> []
+      | _ -> List.concat_map (go fixed) (Ast.children e)
+    in
+    go fixed body
+  in
   (* Whether [e] is a record made at each of its ends, through ifs and lets. *)
   let rec made_at_ends (e : expr) =
     match (e.kind, rep_e e) with
@@ -2276,6 +2317,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            path)
     in
     match e.kind with
+    | _ when Ranges.Nodes.length before_loop > 0 && Ranges.Nodes.mem before_loop e ->
+        Ranges.Nodes.find before_loop e
     | Int n | Hex n -> (
         match e.typed with
         | Literal (Known Num.Int) when rep_e e = RSmall ->
@@ -3660,9 +3703,30 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
              | _ -> [])
            ps (List.combine sources kept))
     in
+    (* What every turn works out the same from the parameters it passes on as
+       they are is worked out once, before the first: OCaml moves nothing out
+       of a loop. *)
+    let fixed =
+      List.filter_map
+        (fun ((b : binding), kept) -> if kept then Some b.name else None)
+        (List.combine l.params kept)
+    in
+    let lifted, _ =
+      List.fold_left
+        (fun (lifted, env) (v, bound) ->
+          let c, r = gen env v and x = name "fixed" in
+          let env = match bound with Some n -> (n, (x, r)) :: env | None -> env in
+          (lifted @ [ (v, x, r, c) ], env))
+        ([], given) (fixed_parts fixed l.body)
+    in
+    List.iter (fun (v, x, r, _) -> Ranges.Nodes.replace before_loop v (x, r)) lifted;
     let body = tail given l.body in
     List.iter (fun (source, _) -> Hashtbl.remove lengths source) once;
-    let once = String.concat "" (List.map snd once) in
+    List.iter (fun (v, _, _, _) -> Ranges.Nodes.remove before_loop v) lifted;
+    let once =
+      String.concat "" (List.map snd once)
+      ^ String.concat "" (List.map (fun (_, x, _, c) -> p "let %s = %s in " x c) lifted)
+    in
     p "(%s%s)" (String.concat "" bufs)
     @@
     match inside with

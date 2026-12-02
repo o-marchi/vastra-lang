@@ -665,6 +665,12 @@
     "stderr": "",
     "stdout": "walk : (-> [Float] Int Float Float)\nlean : (-> Float Float Float)\ntotal : (-> [Float] Float)\n6.25 : Float\n"
   },
+  "a-loop-works-out-once-what-each-turn-works-out-the-same": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Step\nwalk : (-> {:a Float, :b Float} Float number Float Float)\n19.5 : Float\n0.0 : Float\n"
+  },
   "a-loop-written-out-in-a-branch-ends": {
     "exit": 0,
     "mode": "file",
