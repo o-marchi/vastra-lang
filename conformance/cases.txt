@@ -5218,3 +5218,20 @@ b
 (= (par/map rounded xs) (map rounded xs))
 (reduce + 0.0 (par/map rounded xs))
 (float/single 0.1)
+
+;;; file: a-buffer-of-one-value-in-a-record-is-made-as-an-array-of-its-ints
+(type Slots {:big (Buffer Int) :small (Buffer Int)})
+(fn fill [s::Slots i n]
+  (let k (option/or (mod i 3) 0))
+  (if (= i n)
+    s
+    (fill (-> s
+              (set :big k (* 1000000000000 (+ i (option/or (get s :big k) 0))))
+              (set :small k (+ 300 i)))
+          (inc i) n)))
+(fn slots [n]
+  (-> (fill {:big (buffer/repeat 3 0) :small (buffer/repeat 3 0)} 0 n)
+      (update :big buffer/freeze)
+      (update :small buffer/freeze)))
+(slots 7)
+(slots 0)

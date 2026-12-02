@@ -53,6 +53,12 @@
     "stderr": "type error: `screen` is a buffer, and `set` used it up before this\n --> a-buffer-is-used-once.vas:4:4\n  |\n3 |   (let after (set screen 0 9))\n  |                   ------ used up here\n4 |   [screen after])\n  |    ^^^^^^\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
     "stdout": ""
   },
+  "a-buffer-of-one-value-in-a-record-is-made-as-an-array-of-its-ints": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Slots\nfill : (-> {:big (Buffer Int), :small (Buffer Int)} Int Int {:big (Buffer Int), :small (Buffer Int)})\nslots : (-> Int {:big [Int], :small [Int]})\n{:big [3000000000006000000000000 1000000000004000000000000 2000000000005000000000000], :small [306 304 305]} : {:big [Int], :small [Int]}\n{:big [0 0 0], :small [0 0 0]} : {:big [Int], :small [Int]}\n"
+  },
   "a-buffer-of-zeros-that-holds-more-than-bytes": {
     "exit": 0,
     "mode": "file",

@@ -2341,7 +2341,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (p "(%s%s)" (named xs) again, r))
         | RRecord i ->
             let o = order i (List.map fst fields) in
-            ordered (List.map snd fields) (fun vs ->
+            let wants = List.map (fun (k, _) -> field_rep i k) fields in
+            ordered ~wants (List.map snd fields) (fun vs ->
                 let set (k, _) (c, h) = (k, coerce h (field_rep i k) c) in
                 (built i o (List.map2 set fields vs), RRecord i))
         | _ ->
@@ -2728,11 +2729,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      own, which prints with its name. *)
   and want env r (e : expr) =
     match (r, e.kind) with
-    (* A buffer of one small value, wanted as an int array, is made as one. *)
-    | ( RArray (RSmall, true),
+    (* A buffer of one small value, wanted as an array of ints or of Z.t, is
+       made as one. *)
+    | ( RArray (((RSmall | RInt) as r), true),
         Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] } )
       when (not (List.mem_assoc "buffer/repeat" env)) && rep_e k = RSmall ->
-        p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env RSmall x)
+        p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env r x)
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
         Hashtbl.find values n
     | RValue, Var n when Analyze.is_upper n && not (List.mem_assoc n env) ->
