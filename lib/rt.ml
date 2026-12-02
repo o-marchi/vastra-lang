@@ -156,7 +156,11 @@ let now value next =
    a let's value was being made, each domain its own; a call marks where each
    place is and goes back there when it returns, so a call inside it keeps its
    own after them. *)
-type kept = { mutable made : Obj.t array array; mutable spot : int array; mutable taking : bool }
+type kept = {
+  mutable made : Obj.t array array;
+  mutable spot : int array;
+  mutable taking : bool;
+}
 
 let first = { made = [||]; spot = [||]; taking = false }
 

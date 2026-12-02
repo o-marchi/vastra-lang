@@ -2751,7 +2751,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let inline =
           List.mem RFloat (r :: ps) && not (List.exists calls (Ast.references l.body))
         in
-        (p "(let%s %s = %s in %s)" (if inline then "[@inline]" else " rec") self lam bc, br)
+        ( p "(let%s %s = %s in %s)" (if inline then "[@inline]" else " rec") self lam bc,
+          br )
     | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive } ->
         let self = local b.name and env = (b.name, (local b.name, RValue)) :: env in
         let bc, br = gen env body in
