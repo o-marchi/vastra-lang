@@ -4501,3 +4501,24 @@ cell.vas
 (grid 3 0.5)
 (fn named [ps] (map (fn [p] (str (:name p) "!")) ps))
 (named [{:name "a"} {:name "b"}])
+
+;;; file: a-function-whose-calls-to-itself-come-last-is-a-loop
+(fn spiral [x y k n::Int]
+  (if (= n 0)
+    (+ x y)
+    (do
+      (let t (+ (* x 0.5) (* y k)))
+      (spiral t (- y (* x k)) k (dec n)))))
+(spiral 1.0 0.0 0.25 10)
+(spiral 1.0 0.0 0.25 0)
+(fn shadowed [x n::Int]
+  (set x (+ x 1.5))
+  (if (> n 0) (shadowed x (dec n)) x))
+(shadowed 0.0 4)
+(fn depth [n::Int] (if (= n 0) 0 (+ 1 (depth (dec n)))))
+(depth 50)
+(fn digits [n::Int acc]
+  (if (< n 10) (conj acc n) (digits (option/or (quot n 10) 0) (conj acc (option/or (mod n 10) 0)))))
+(digits (bit/shift-left 1 70) [])
+(fn same [a::Int b c] (if (> a 3) (str a b c) (same (inc a) b c)))
+(same 0 "x" 2.5)

@@ -365,6 +365,12 @@
     "stderr": "type error: `near?` holds `radius`, and would keep the old one\n --> a-function-value-holding-a-name.vas:3:3\n  |\n3 |   (set radius 20.0)\n  |   ^^^^^^^^^^^^^^^^^\n  = give `radius` to `near?` as a parameter instead\n",
     "stdout": ""
   },
+  "a-function-whose-calls-to-itself-come-last-is-a-loop": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "spiral : (-> Float Float Float Int Float)\n-0.3191099166870117 : Float\n1.0 : Float\nshadowed : (-> Float Int Float)\n7.5 : Float\ndepth : (-> Int number)\n50 : Int\ndigits : (-> Int [Int] [Int])\n[4 2 4 3 0 3 1 1 4 7 1 7 0 2 6 1 9 5 0 8 1 1] : [Int]\nsame : (-> Int a b String)\n\"4x2.5\" : String\n"
+  },
   "a-function-written-in-place-takes-what-map-indexed-gives-it": {
     "exit": 0,
     "mode": "file",

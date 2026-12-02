@@ -2469,6 +2469,93 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     Hashtbl.replace reps n (p "g_%s" (mangle n), RValue);
     early := p "let g_%s = %s\n" (mangle n) code :: !early
   in
+  (* Whether every call [e] makes to [fname] is the last thing it does, through
+     ifs and lets, with all [arity] arguments. *)
+  let rec last_only fname arity (e : expr) =
+    let free x = not (List.mem fname (Ast.references x)) in
+    match e.kind with
+    | If { condition; then_branch; else_branch } ->
+        free condition
+        && last_only fname arity then_branch
+        && last_only fname arity else_branch
+    | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> free e
+    | Let { bindings; body; _ } ->
+        List.for_all (fun (_, v) -> free v) bindings && last_only fname arity body
+    | Call { func = { kind = Var n; _ }; args } when n = fname ->
+        List.length args = arity && List.for_all free args
+    | _ -> free e
+  in
+  (* A function whose calls to itself are each the last thing it does: a loop
+     that changes its parameters in place, so OCaml boxes no Float it passes
+     on. A call to itself sets them for the next turn; any other end gives
+     the result and stops. *)
+  let looping ~f fname (l : lambda) (ps, r) =
+    let refs = List.map (fun _ -> name "p") ps in
+    let again = name "again" and out = name "out" in
+    let given =
+      List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params ps
+    in
+    let rec tail env (e : expr) =
+      match e.kind with
+      | If { condition; then_branch; else_branch } ->
+          p "(if %s then %s else %s)" (want env RBool condition) (tail env then_branch)
+            (tail env else_branch)
+      | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> last env e
+      | Let { bindings; body; _ } ->
+          let rec chain env = function
+            | [] -> tail env body
+            | (b, v) :: rest ->
+                let c, h = gen env v in
+                p "(let %s = %s in %s)" (local b.name) c
+                  (chain ((b.name, (local b.name, h)) :: env) rest)
+          in
+          chain env bindings
+      | Call { func = { kind = Var n; _ } as func; args }
+        when n = fname && not (List.mem_assoc n env) -> (
+          let callee =
+            match copy_of func n (Some args) with
+            | Some (c, _, RFn (qs, _)) -> Some (c, qs)
+            | _ -> (
+                match Hashtbl.find_opt reps n with
+                | Some (c, RFn (qs, _)) -> Some (c, qs)
+                | _ -> None)
+          in
+          (* A parameter passed on as it is stays as it is. *)
+          let same (b : binding) (a : expr) =
+            match (a.kind, List.assoc_opt b.name env, List.assoc_opt b.name given) with
+            | Var n, Some x, Some y -> n = b.name && x == y
+            | _ -> false
+          in
+          let set ((x, b), (q, a)) =
+            if same b a then None else Some (p "%s := %s" x (want env q a))
+          in
+          match callee with
+          | Some (c, qs) when c = f && qs = ps ->
+              let sets =
+                List.filter_map set
+                  (List.combine (List.combine refs l.params) (List.combine qs args))
+              in
+              p "(%s)" (if sets = [] then "()" else String.concat "; " sets)
+          | _ -> last env e)
+      | _ -> last env e
+    and last env e = p "(%s := %s; %s := false)" out (want env r e) again in
+    let start x (b : binding) = p "let %s = ref %s in " x (local b.name) in
+    let turn x (b : binding) = p "let %s = !%s in " (local b.name) x in
+    let unset =
+      match r with
+      | RFloat -> "0."
+      | RSmall | RFixed _ | RByte -> "0"
+      | RBool -> "false"
+      | RStr -> "\"\""
+      | RUnit -> "()"
+      | _ -> "(unset ())"
+    in
+    p "(%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)"
+      (String.concat "" (List.map2 start refs l.params))
+      again out unset again
+      (String.concat "" (List.map2 turn refs l.params))
+      (tail given l.body) out
+  in
   (* A function defined once: [f] at its OCaml types, called directly, and [g]
      its Value.t, for the runtime. *)
   let typed_function ~f ~g fname (l : lambda) (ps, r) =
@@ -2488,11 +2575,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
        bench.ml's noise does by hand. *)
     let ours n = match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false in
     let inline = List.mem RFloat (r :: ps) && not (List.exists ours called) in
+    let body =
+      if self && last_only fname (List.length ps) l.body then
+        looping ~f fname l (ps, r)
+      else want env r l.body
+    in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
     p "let%s %s%s %s : %s = %s\n%s "
       (if inline then "[@inline]" else "")
       (if self then "rec " else "")
-      f (params args) (ocaml_type r) (want env r l.body)
+      f (params args) (ocaml_type r) body
       (if self then "and" else "let")
     ^ p
         "%s = Value.Builtin { builtin_name = %S; run = (function [ %s ] -> %s | _ -> \
