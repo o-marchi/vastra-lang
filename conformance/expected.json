@@ -725,6 +725,12 @@
     "stderr": "type error: a macro cannot change the file's names\n --> a-macro-cannot-change-names.vas:1:18\n  |\n1 | (macro reset [x] (set! score 0) x)\n  |                  ^^^^^^^^^^^^^^\n  = a macro runs while code is read, before the program does\n",
     "stdout": ""
   },
+  "a-map-a-call-or-a-let-makes-or-names-at-an-end-is-worked-into-variables": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "away : {:x Float, :y Float, :tag Int, :w Float}\nmark : (-> Float Float Int {:tag Int, :w Float, :y Float, :x Float})\nnearer : (-> {:x Float, :y Float, :tag Int, :w Float} {:x Float, :y Float | r} {:x Float, :y Float, :tag Int, :w Float})\nblend : (-> {:x Float, :y Float, :tag a | r} {:x Float, :y Float | s} Float {:x Float, :y Float, :tag a, :w Float})\nstep : (-> {:x Float, :y Float, :tag Int, :w Float} Int [Float])\n[[0.5 1.5 1.0 0.75 0.09375 0.46875 1.0] [1.0821917808219177 2.219178082191781 1.0 2.4015762807280914 -2.013565923854227 -1.6319723816696954 1.0] [-9.0 4.0 3.0 -36.0 -240.5 120.25 3.0] [0.11764705882352941 -0.47058823529411764 8.0 -0.05536332179930796 0.22504070832485243 0.15520048849989826 8.0] [0.5 4.0 2.0 2.0 -0.5 -3.5 2.0]] : [[Float]]\n"
+  },
   "a-map-an-if-makes-read-only-by-its-keys-is-its-fields": {
     "exit": 0,
     "mode": "file",

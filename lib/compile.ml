@@ -2728,12 +2728,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ -> None
   in
   (* Whether [e] is a record made at each of its ends, through ifs, lets and
-     calls to those functions that can be printed there. *)
+     calls to those functions that can be printed there; or, at one end of an
+     if whose other end makes it, a name for such a record, whose fields are
+     read there, as rattan's to-screen gives zero behind the camera. *)
   let rec made_at_ends ?(seen = []) (e : expr) =
     match (e.kind, rep_e e) with
     | Record _, RRecord _ -> true
-    | If { then_branch; else_branch; _ }, RRecord _ ->
-        made_at_ends ~seen then_branch && made_at_ends ~seen else_branch
+    | If { then_branch = t; else_branch = f; _ }, RRecord _ ->
+        let named (x : expr) =
+          match x.kind with Var _ -> rep_e x = rep_e e | _ -> false
+        in
+        let made = made_at_ends ~seen in
+        (made t && made f) || (made t && named f) || (named t && made f)
     | Let { bindings = [ (_, v) ]; body; how = Names | Changes }, _ ->
         (not (Ranges.Nodes.mem kept v)) && made_at_ends ~seen body
     | Call _, RRecord _ -> (
@@ -3105,9 +3111,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                   self b.name (lambda env l) self))
             bc,
           br )
-    (* A let whose map an if makes, read only by its keys: a variable for each
-       field and one for its order, which each end of the if sets. *)
-    | Let { bindings = [ (b, ({ kind = If _; _ } as v)) ]; body; how = Names | Changes }
+    (* A let whose map an if makes, or a let or a call printed here, read only
+       by its keys: a variable for each field and one for its order, which each
+       end sets. *)
+    | Let
+        { bindings = [ (b, ({ kind = If _ | Let _ | Call _; _ } as v)) ];
+          body;
+          how = Names | Changes;
+        }
       when made_at_ends v && only_keys ~into:read_only b.name body ->
         let ri = match rep_e v with RRecord ri -> ri | _ -> assert false in
         let code, fields, start = held ri in
@@ -3401,6 +3412,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         let keys = List.map fst fs in
         p "(%s := %s%s)" o (order ri keys) (String.concat "" (List.map set fs))
+    | Var _ ->
+        let r = name "r" in
+        let set (k, x) = p "; %s := %s" x (read ri k r) in
+        p "(let %s = %s in %s := %s.r%d'%s)" r (want env (RRecord ri) e) o r ri
+          (String.concat "" (List.map set vars))
     | Call { args; _ } ->
         let h, l, ps, _ = Option.get (callee e) in
         let named, env = given env h l ps args in
