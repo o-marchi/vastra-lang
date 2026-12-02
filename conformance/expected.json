@@ -269,6 +269,12 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n --> a-function-changing-a-name-is-not-generic-in-it.vas:3:19\n  |\n3 | [(add! \"a\") (add! 1)]\n  |        ---        ^ a number\n  |        a String\n  = in argument 1 of `add!`\n",
     "stdout": ""
   },
+  "a-function-generic-over-number-used-at-one-type-has-that-types-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "next : (-> integer integer)\nunit : (-> integer Float)\nwalk : (-> integer number Int Int)\n3912544032920596608797808 : Int\ntwice : (-> integer integer)\n2348810339 : U32\n77371253608257771788042240 : Int\n"
+  },
   "a-function-given-a-buffer-uses-it-once": {
     "exit": 1,
     "mode": "file",

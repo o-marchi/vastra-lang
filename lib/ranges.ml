@@ -100,6 +100,67 @@ end)
    changes, [plain] a value defined once. *)
 let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     ?(lambdas = Nodes.create 1) ~cell ~plain entries =
+  let each f =
+    List.iter (fun (top, _, _) ->
+        match top with
+        | Def { value = e; _ } | Expr e | On { handler = e; _ } -> f e
+        | View { place; draw; _ } ->
+            f place;
+            f draw
+        | _ -> ())
+  in
+  (* A function generic over number used at one set of types is printed at
+     those alone: its numbers are that type's, a U32 one of 32 bits. *)
+  let told = Hashtbl.create 16 and generic = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Fn _; typed = Generic (_ :: _ as vs); _ }; _ }
+        when not (cell name.name) ->
+          Hashtbl.replace generic name.name vs
+      | _ -> ())
+    entries;
+  let used = Hashtbl.create 16 in
+  let rec walk (e : expr) =
+    (match e.kind with
+    | Var n when Hashtbl.mem generic n ->
+        Hashtbl.add used n (match e.typed with Use ns -> Some ns | _ -> None)
+    | _ -> ());
+    List.iter walk (Ast.children e)
+  in
+  each walk entries;
+  let known = function
+    | Known t -> Some (Types.con (Num.name t))
+    | Hidden v -> Hashtbl.find_opt told v
+  in
+  let rec fix () =
+    let grew = ref false in
+    Hashtbl.iter
+      (fun n vs ->
+        let itself = Some (List.map (fun v -> Hidden v) vs) in
+        let others = List.filter (( <> ) itself) (Hashtbl.find_all used n) in
+        let found = List.map (Option.map (List.map known)) others in
+        match List.sort_uniq compare found with
+        | [ Some ts ]
+          when (not (Hashtbl.mem told (List.hd vs)))
+               && List.length ts = List.length vs
+               && List.for_all Option.is_some ts ->
+            List.iter2 (fun v t -> Hashtbl.replace told v (Option.get t)) vs ts;
+            grew := true
+        | _ -> ())
+      generic;
+    if !grew then fix ()
+  in
+  fix ();
+  let type_of (e : expr) =
+    let at = function
+      | Types.Var v as t -> Option.value (Hashtbl.find_opt told v) ~default:t
+      | t -> t
+    in
+    match e.typed with
+    | Literal (Hidden v) | Use [ Hidden v ] -> Hashtbl.find_opt told v
+    | _ -> Option.map (Infer.map_type at) (type_of e)
+  in
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in
   List.iter
