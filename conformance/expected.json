@@ -377,6 +377,12 @@
     "stderr": "",
     "stdout": "spiral : (-> Float Float Float Int Float)\n-0.3191099166870117 : Float\n1.0 : Float\nshadowed : (-> Float Int Float)\n7.5 : Float\ndepth : (-> Int number)\n50 : Int\ndigits : (-> Int [Int] [Int])\n[4 2 4 3 0 3 1 1 4 7 1 7 0 2 6 1 9 5 0 8 1 1] : [Int]\nsame : (-> Int a b String)\n\"4x2.5\" : String\n"
   },
+  "a-function-written-in-place-is-copied-into-what-it-is-passed-to": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Sum\nfold-run : (->? [Int] (->? a Int a) a Int Int a)\nfold-rows : (->? [Int] (->? a Int a) a Int Int a)\nsums : (-> [Int] Float Int {:n Int, :total Float, :big Int})\n{:n 7, :total 21.0, :big 9} : {:n Int, :total Float, :big Int}\nwith-acc : (-> [Int] Int Int)\n24792424035065637371904 : Int\nacc : Int\n621 : Int\nkeep : (-> a a)\n42 : Int\n"
+  },
   "a-function-written-in-place-takes-what-map-indexed-gives-it": {
     "exit": 0,
     "mode": "file",

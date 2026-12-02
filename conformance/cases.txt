@@ -4747,3 +4747,28 @@ seen
      (option/or (mod i back) 0) (option/or (quot i back) 0)
      (option/or (mod i (- i 3)) 99)]))
 (cells 8)
+
+
+;;; file: a-function-written-in-place-is-copied-into-what-it-is-passed-to
+(type Sum {:n Int :total Float :big Int})
+(fn fold-run [xs::[Int] f acc k end]
+  (if (>= k end) acc (fold-run xs f (f acc (option/or (get xs k) 0)) (inc k) end)))
+(fn fold-rows [xs::[Int] f acc row rows]
+  (if (>= row rows)
+    acc
+    (fold-rows xs f (fold-run xs f acc (* row 3) (+ (* row 3) 3)) (inc row) rows)))
+(fn sums [xs scale k]
+  (fold-rows xs
+             (fn [s::Sum x]
+               (if (> x k)
+                 {:n (inc (get s :n)) :total (+ (get s :total) (* scale (to-float x)))
+                  :big x}
+                 s))
+             {:n 0 :total 0.0 :big 0} 0 3))
+(sums [1 2 3 4 5 6 7 8 9] 0.5 2)
+(fn with-acc [xs acc] (fold-rows xs (fn [a x] (+ a (* x acc))) 0 0 2))
+(with-acc [1 2 3 4 5 6] (bit/shift-left 1 70))
+(let acc 100)
+(fold-rows [1 2 3 4 5 6] (fn [a x] (+ a x acc)) 0 0 2)
+(fn keep [f] f)
+((keep (fn [x] (* x 2))) 21)

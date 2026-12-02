@@ -585,6 +585,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
+  let entries =
+    let how = globals entries in
+    Rewrite.written_in entries ~eligible:(fun n ->
+        match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false)
+  in
   let how = globals entries in
   (* Before small functions are written out, which could carry a generic
      function's type variables outside it. *)
