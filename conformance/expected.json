@@ -557,6 +557,12 @@
     "stderr": "syntax error: `count` is already named in this body\n --> a-let-of-a-parameter.vas:1:20\n  |\n1 | (fn f [count] (let count 2) count)\n  |                    ^^^^^\n  = to change it, write (set count value)\n",
     "stdout": ""
   },
+  "a-let-of-a-read-with-a-default-one-branch-reads-is-made-in-that-branch": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "sum : (-> [Float] Int Float Float)\n24.0 : Float\nticks : Int\ntick! : (->! Int)\ncounted! : (->! (Option Int) Int)\n0 : Int\n0 : Int\n1 : Int\n"
+  },
   "a-let-takes-no-clause": {
     "exit": 1,
     "mode": "file",

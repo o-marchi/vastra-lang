@@ -369,11 +369,12 @@ let total_natives =
 
 (* What gives its value whenever it is made, changing nothing: names, literals,
    keys, maps and vectors of them, and those natives, called by a program that
-   doesn't define them. *)
+   doesn't define them; ifs, lets and matches of those too, as the checker
+   leaves no value a match's clauses miss. *)
 let rec total ~own (e : expr) =
   (match e.kind with
   | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Var _ | Get _ | Read _
-  | If _ | Record _ | Vector _ ->
+  | If _ | Record _ | Vector _ | Match _ | Let { how = Names; _ } ->
       true
   | Call { func = { kind = Var f; _ }; _ } -> List.mem f total_natives && not (own f)
   | _ -> false)

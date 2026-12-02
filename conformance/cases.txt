@@ -4703,6 +4703,24 @@ ticks
 (both 3.0)
 (both 0.5)
 
+;;; file: a-let-of-a-read-with-a-default-one-branch-reads-is-made-in-that-branch
+;; A read with a default and a match never fail, so the lets before the end
+;; test are made after it, where the read past the last element is never made;
+;; a match with a clause that changes something stays where it is.
+(fn sum [v::[Float] x acc]
+  (let a (option/or (get v x) 0.0))
+  (let b (option/or (get v (inc x)) 0.0))
+  (if (= x 4) acc (sum v (inc x) (+ acc a b))))
+(sum [1.0 2.0 3.0 4.0 5.0] 0 0.0)
+(let ticks 0)
+(fn tick! [] (set! ticks (inc ticks)) ticks)
+(fn counted! [o]
+  (let t (match o [(Some n) n] [None (tick!)]))
+  (if (> ticks 5) t 0))
+(counted! None)
+(counted! (Some 3))
+ticks
+
 ;;; file: a-set-at-an-index-makes-its-value-once
 (fn put [v::[Float] i x] (set v i (* x 2.0)))
 (put [1.0 2.0] 0 5.0)
