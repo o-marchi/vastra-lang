@@ -551,6 +551,12 @@
     "stderr": "",
     "stdout": "blend : (-> [Float] [Float] Float [Float])\n[6.0 12.0 18.0] : [Float]\n[6.0 1.5 2.5] : [Float]\npicks : (-> [Int] Int Int Int)\n10 : Int\n207 : Int\n201 : Int\nshadow : (-> [Float] [Float] [Float])\n[10.0 2.5] : [Float]\ntype V\nattr : (-> &(vector Float) Int Float)\nmixed : (-> {:az [Float], :iz Float} {:az [Float], :iz Float} Float [Float])\n[3.5 5.0] : [Float]\n[3.5 1.0] : [Float]\n"
   },
+  "a-loop-keeps-a-map-it-passes-back-as-a-name-for-each-key": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Tally\ntally : (-> [Int] {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:sum 12.0, :last 5, :n 3} : {:n Int, :sum Float, :last Int}\n{:n 0, :sum 0.0, :last 0} : {:n Int, :sum Float, :last Int}\n{:sum 4.5, :last 4, :n 1180591620717411303425} : {:n Int, :sum Float, :last Int}\ngrow : (-> {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:n 3000000084000000882000004116000007203, :sum 1.0, :last 1} : {:n Int, :sum Float, :last Int}\ntype Pair\nswaps : (-> {:a Int, :b Int} number {:a Int, :b Int})\n{:a 11, :b 3} : {:a Int, :b Int}\n"
+  },
   "a-loop-setting-a-vector-copies-it": {
     "exit": 0,
     "mode": "file",

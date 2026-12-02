@@ -4782,3 +4782,25 @@ seen
 (fn best [xs bias] (scan xs #(better %1 xs bias %2) {:at -1 :score -1000.0} 0))
 (best [1.0 3.5 2.0 3.5] 0.25)
 (best [] 0.0)
+
+;;; file: a-loop-keeps-a-map-it-passes-back-as-a-name-for-each-key
+(type Tally {:n Int :sum Float :last Int})
+(fn tally [xs::[Int] t::Tally i]
+  (if (>= i (count xs))
+    t
+    (do
+      (let x (option/or (get xs i) 0))
+      (tally xs
+             (if (> x 2)
+               {:sum (+ (get t :sum) (to-float x)) :last x :n (inc (get t :n))}
+               t)
+             (inc i)))))
+(tally [1 2 3 4 5] {:n 0 :sum 0.0 :last 0} 0)
+(tally [] {:n 0 :sum 0.0 :last 0} 0)
+(tally [2 4] {:last 7 :n (bit/shift-left 1 70) :sum 0.5} 0)
+(fn grow [t::Tally k]
+  (if (= k 0) t (grow {:n (* (get t :n) 1000000007) :sum (get t :sum) :last k} (dec k))))
+(grow {:n 3 :sum 1.0 :last 0} 4)
+(type Pair {:a Int :b Int})
+(fn swaps [p::Pair n] (if (= n 0) p (swaps {:a (get p :b) :b (+ (get p :a) 1)} (dec n))))
+(swaps {:a 1 :b 10} 3)
