@@ -583,6 +583,10 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           | _ -> Float.trunc
         in
         { a with lo = f a.lo; hi = f a.hi }
+    | "abs", [ a ], _ ->
+        if a.lo >= 0. then a
+        else if a.hi <= 0. then negate a
+        else { a with lo = 0.; hi = Float.max (-.a.lo) a.hi }
     | "sqrt", [ a ], _ ->
         {
           lo = Float.sqrt (Float.max a.lo 0.);

@@ -4570,3 +4570,13 @@ cell.vas
 (fn pick [xs::[{:n Int}] i] (option/or (get xs i) {:n -1}))
 (pick [{:n 5}] 0)
 (pick [{:n 5}] 3)
+
+;;; file: an-abs-is-never-below-zero
+(fn steps [a b] (min (ceil (max (abs a) (abs b))) 200.0))
+(fn line [a b] (map (fn [k] (* k 2)) (range 0 (inc (to-int (steps a b))))))
+(line 1.5 -2.2)
+(line (/ 0.0 0.0) 1.0)
+(count (line -100000000000000000000.0 3.0))
+(fn far [x::Int] (+ (abs x) 1))
+(far (- 0 (bit/shift-left 1 70)))
+(far -3)

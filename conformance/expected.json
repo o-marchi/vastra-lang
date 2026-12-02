@@ -953,6 +953,12 @@
     "stderr": "",
     "stdout": "type (Tree a)\ninsert : (-> comparable (Tree comparable) (Tree comparable))\n(Node Leaf 1 (Node (Node Leaf 2 Leaf) 3 Leaf)) : (Tree Int)\n"
   },
+  "an-abs-is-never-below-zero": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "steps : (-> Float Float Float)\nline : (-> Float Float [Int])\n[0 2 4 6] : [Int]\n[0 2] : [Int]\n201 : Int\nfar : (-> Int Int)\n1180591620717411303425 : Int\n4 : Int\n"
+  },
   "an-at-line-runs-the-task-and-goes-on": {
     "exit": 0,
     "mode": "run",
