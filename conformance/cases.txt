@@ -4278,3 +4278,9 @@ steps.vas
 (fn twice [b::Bird] (-> b (set :x 9.0) (set :id 3) (set :x 4.0) (set :vx (get b :x))))
 (fly (hatch 7))
 (twice (hatch 8))
+
+;;; file: a-copy-reaches-a-later-function-as-its-original-does
+(fn early [n] (if (= n 0) 0 (+ 1 (late (dec n)))))
+(let base {:x 2.0 :y 3.0 :n 7})
+(fn late [n] (+ (get base :n) (early n)))
+(late 3)

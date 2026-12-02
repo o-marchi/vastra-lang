@@ -2078,6 +2078,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* A top-level task runs, and the lines after it wait for it to end:
      they are what is called when it ends, so each opens a parenthesis. *)
   let waits = ref 0 in
+  (* The globals as each typed function's statement saw them, for its copies. *)
+  let seen = Hashtbl.create 64 in
   let statement (top, outcome, shown) =
     let text = Session.outcome_to_string outcome in
     match top with
@@ -2097,6 +2099,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         writing := name.name;
         let code = typed_function ~f ~g name.name l sig_ in
         writing := "";
+        Hashtbl.replace seen name.name (Hashtbl.copy reps);
         let fill =
           if Hashtbl.mem forward name.name then p "c_%s := %s;\n" (mangle name.name) f
           else ""
@@ -2225,12 +2228,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       entries
   in
   let statements = List.map statement entries in
-  (* A copy can ask for copies of other functions, defined before it. *)
+  (* A copy can ask for copies of other functions, defined before it. It
+     reaches the globals as its original did, where it is: one defined later,
+     through its forward reference. *)
   let made = Hashtbl.create 16 in
   while not (Queue.is_empty wanted) do
     let n, i, l, sig_ = Queue.pop wanted in
+    let now = Hashtbl.copy reps in
+    Option.iter
+      (fun was ->
+        Hashtbl.reset reps;
+        Hashtbl.iter (Hashtbl.replace reps) was)
+      (Hashtbl.find_opt seen n);
     Hashtbl.add made n
-      (typed_function ~f:(p "f%d_%s" i (mangle n)) ~g:(p "g%d_%s" i (mangle n)) n l sig_)
+      (typed_function ~f:(p "f%d_%s" i (mangle n)) ~g:(p "g%d_%s" i (mangle n)) n l sig_);
+    Hashtbl.reset reps;
+    Hashtbl.iter (Hashtbl.replace reps) now
   done;
   (* Each function's copies come right after it, before anything uses them. *)
   let statements =

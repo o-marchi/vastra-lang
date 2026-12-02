@@ -161,6 +161,12 @@
     "stderr": "",
     "stdout": "vastra> person : {:name String, :age Int}\nvastra> before : {:name String, :age Int}\nvastra> report : (-> String)\nvastra> person : {:name String, :age String}\nvastra> \"before: {:name \\\"Bob\\\", :age 34}\" : String\nvastra> person : {:name String, :age String}\nvastra> vastra> \n"
   },
+  "a-copy-reaches-a-later-function-as-its-original-does": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "base : {:x Float, :y Float, :n Int}\nlate : (-> Int Int)\nearly : (-> Int Int)\n31 : Int\n"
+  },
   "a-cycle-of-messages-without-a-wait": {
     "exit": 1,
     "mode": "file",
