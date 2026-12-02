@@ -1690,22 +1690,105 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             List.iter (fun v -> Ranges.Nodes.replace kept v (); ends made [] [] v) values)
       | _ -> ())
     entries;
+  (* A function whose every end is a record made again in place takes, as it
+     starts, the one it made the last time, and its end writes the new one
+     there: one Rt.take a call. What a key of that record holds, if it is only
+     ever one vector or record made again in place, or an empty vector, is made
+     again in what the key held: that value alone made what the key holds, and
+     is made once a call. *)
+  let roots = Hashtbl.create 8 and ending = Ranges.Nodes.create 8 in
+  let over = Ranges.Nodes.create 8 in
+  let rec tails scope (e : expr) =
+    match e.kind with
+    | Let { bindings; body; _ } ->
+        let bind s ((b : binding), v) = (b.name, v) :: s in
+        tails (List.fold_left bind scope bindings) body
+    | If { then_branch; else_branch; _ } ->
+        tails scope then_branch @ tails scope else_branch
+    | Match { clauses; _ } ->
+        let hide q = List.filter (fun (x, _) -> not (List.mem x (Rewrite.names q))) in
+        List.concat_map (fun (q, b) -> tails (hide q scope) b) clauses
+    | _ -> [ (e, scope) ]
+  in
+  (* The values made in place [e] may give, and None for any other. A let's
+     value sees the names before it. *)
+  let rec gives scope e =
+    let rec named x = function
+      | [] -> None
+      | (y, v) :: rest -> if x = y then Some (v, rest) else named x rest
+    in
+    List.concat_map
+      (fun ((e : expr), scope) ->
+        match (e.kind, match e.kind with Var x -> named x scope | _ -> None) with
+        | _, Some (v, before) -> gives before v
+        | Vector [], _ -> []
+        | _ when Ranges.Nodes.mem made e -> [ Some e ]
+        | _ -> [ None ])
+      (tails scope e)
+  in
+  Hashtbl.iter
+    (fun n (l : lambda) ->
+      let ends = tails [] l.body in
+      let records =
+        List.filter_map
+          (fun ((e : expr), s) ->
+            match e.kind with
+            | Record fs when Ranges.Nodes.mem made e -> Some (e, fs, s)
+            | _ -> None)
+          ends
+      in
+      let keys (_, fs, _) = List.map fst fs in
+      match records with
+      | first :: _
+        when List.length records = List.length ends
+             && List.for_all (fun r -> keys r = keys first) records
+             && not (List.mem n (Ast.references l.body)) ->
+          Hashtbl.replace roots n (keys first);
+          List.iter (fun (e, _, _) -> Ranges.Nodes.replace ending e n) records;
+          let at k =
+            List.concat_map (fun (_, fs, s) -> gives s (List.assoc k fs)) records
+          in
+          List.iter
+            (fun k ->
+              match at k with
+              | Some v :: rest
+                when List.for_all (function Some u -> u == v | None -> false) rest ->
+                  Ranges.Nodes.replace over v (n, k)
+              | _ -> ())
+            (keys first)
+      | _ -> ())
+    bodies;
+  (* While a root's body is written: its name, its record, and the old one. *)
+  let root = ref None in
   (* What may outlive a region's call is never made again in place. *)
   let refilled = Hashtbl.create 8 and places = ref 0 in
+  let original e = Option.value (Ranges.Nodes.find_opt origins e) ~default:e in
   let reused (e : expr) r =
-    Ranges.Nodes.mem made (Option.value (Ranges.Nodes.find_opt origins e) ~default:e)
+    Ranges.Nodes.mem made (original e)
     && (match r with RRecord _ -> true | RArray (h, false) -> h <> RByte | _ -> false)
     && not (List.mem r !outlive)
   in
   (* [fresh], made again in what this place made the last time, [b], where [fits b]:
      [fill b] writes each part into it. *)
-  let refilled_code r ~fits ~fill fresh =
-    let i = !places and b = name "b" in
-    incr places;
+  let refilled_code ?dest r ~fits ~fill fresh =
+    let b = name "b" in
+    let take, fresh =
+      match dest with
+      | Some d -> (p "Obj.repr %s" d, fresh)
+      | None ->
+          let i = !places in
+          incr places;
+          (p "Rt.take %d" i, p "Rt.keep %d (%s)" i fresh)
+    in
     (match r with RRecord k -> Hashtbl.replace refilled k () | _ -> ());
-    p "(let %s = Rt.take %d in if %s then (let %s : %s = Obj.obj %s in %s; %s) else \
-       Rt.keep %d (%s))"
-      b i (fits b) b (ocaml_type r) b (fill b) b i fresh
+    p "(let %s = %s in if %s then (let %s : %s = Obj.obj %s in %s; %s) else %s)" b take
+      (fits b) b (ocaml_type r) b (fill b) b fresh
+  in
+  (* The old value [e] is made again in, as a root's key holds it. *)
+  let dest (e : expr) =
+    match (!root, Ranges.Nodes.find_opt over (original e)) with
+    | Some (f, i, old), Some (g, k) when f = g -> Some (read i k old)
+    | _ -> None
   in
   (* A part written into a value made before: a pointer only where it changed,
      as writing one costs the collector. *)
@@ -2194,7 +2277,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                        xs)
                 in
                 ( p "(%s%s)" (named xs)
-                    (refilled_code a
+                    (refilled_code ?dest:(dest e) a
                        ~fits:(fun b ->
                          p "Obj.is_block %s && Obj.size %s = %d" b b (List.length xs))
                        ~fill
@@ -2221,10 +2304,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                          write (field_rep i k) (read i k b) (p "%s <- %s" (read i k b)) y)
                        fields xs)
                 in
-                ( p "(%s%s)" (named xs)
-                    (refilled_code r ~fits:(p "Obj.is_block %s") ~fill
-                       (built i o (List.map2 (fun (k, _) (y, _) -> (k, y)) fields xs))),
-                  r ))
+                let again =
+                  match !root with
+                  | Some (f, j, old)
+                    when j = i && Ranges.Nodes.find_opt ending (original e) = Some f ->
+                      p "(%s; %s)" (fill old) old
+                  | _ ->
+                      refilled_code ?dest:(dest e) r ~fits:(p "Obj.is_block %s") ~fill
+                        (built i o (List.map2 (fun (k, _) (y, _) -> (k, y)) fields xs))
+                in
+                (p "(%s%s)" (named xs) again, r))
         | RRecord i ->
             let o = order i (List.map fst fields) in
             ordered (List.map snd fields) (fun vs ->
@@ -2836,7 +2925,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               p "(let %s = %s in if Array.length !%s = %s then !%s else %s)" n length
                 buf n buf fresh
           | None when again ->
-              refilled_code made ~fill:(fun _ -> "()") array
+              refilled_code ?dest:(dest e) made ~fill:(fun _ -> "()") array
                 ~fits:(fun b -> p "Obj.is_block %s && Obj.size %s = %s" b b length)
           | None -> array
         in
@@ -3537,6 +3626,26 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     if inline then Option.iter (Hashtbl.replace inlined fname) written;
     let loops = self && last_only fname (List.length ps) l.body in
+    let rooted =
+      match (Hashtbl.find_opt roots fname, r) with
+      | Some keys, RRecord i when not (List.mem r !outlive) -> Some (i, keys)
+      | _ -> None
+    in
+    let old = name "old" in
+    let taken body =
+      match rooted with
+      | None -> body
+      | Some (i, keys) ->
+          let k = !places in
+          let unset k = if field_rep i k = RFloat then "0." else "unset ()" in
+          incr places;
+          Hashtbl.replace refilled i ();
+          p "(let %s = let b = Rt.take %d in if Obj.is_block b then (Obj.obj b : %s) \
+             else Rt.keep %d %s in %s)"
+            old k (ocaml_type r) k
+            (built i (order i keys) (List.map (fun k -> (k, unset k)) keys))
+            body
+    in
     let wide, body =
       match l.body.kind with
       | _ when loops -> ("", looping ~f fname l (ps, r))
@@ -3551,7 +3660,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             p "(if %s then %s else %s' %s)"
               (within_code (want env RFloat) (Option.get (within_test condition)))
               (want env r then_branch) f (String.concat " " xs) )
-      | _ -> ("", want env r l.body)
+      | _ ->
+          root := Option.map (fun (i, _) -> (fname, i, old)) rooted;
+          let body = want env r l.body in
+          root := None;
+          ("", taken body)
     in
     (* A loop that no longer calls itself is not recursive, so OCaml can write
        it out too. *)

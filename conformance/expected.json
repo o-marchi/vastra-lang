@@ -431,6 +431,12 @@
     "stderr": "",
     "stdout": "spiral : (-> Float Float Float Int Float)\n-0.3191099166870117 : Float\n1.0 : Float\nshadowed : (-> Float Int Float)\n7.5 : Float\ndepth : (-> Int number)\n50 : Int\ndigits : (-> Int [Int] [Int])\n[4 2 4 3 0 3 1 1 4 7 1 7 0 2 6 1 9 5 0 8 1 1] : [Int]\nsame : (-> Int a b String)\n\"4x2.5\" : String\n"
   },
+  "a-function-whose-ends-are-records-made-again-makes-its-keys-again-in-place": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "twice : (-> number number)\ncorner : (-> Int Int {:i Int, :a [Int], :b [Int]})\ngrid : (-> Int Int Int)\n333 : Int\n3249 : Int\n904 : Int\n549013 : Int\n"
+  },
   "a-function-written-in-place-is-copied-into-what-it-is-passed-to": {
     "exit": 0,
     "mode": "file",
@@ -484,6 +490,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Cell\noff : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} {:on Bool, :n Int, :name String, :xs [Int], :w Float})\ncount-to : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} a {:on Bool, :n a, :name String, :xs [Int], :w Float})\nweigh : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} a {:on Bool, :n Int, :name String, :xs [Int], :w a})\na : {:on Bool, :n Int, :name String, :xs [Int], :w Float}\nb : {:on Bool, :n Int, :name String, :xs [Int], :w Float}\n[{:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on true, :n 1180591620717411303424, :name \"a\", :xs [1], :w 0.0}] : [{:on Bool, :n Int, :name String, :xs [Int], :w Float}]\n[{:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w -0.0} {:on true, :n 3, :name \"a\", :xs [1], :w 0.0}] : [{:on Bool, :n Int, :name String, :xs [Int], :w Float}]\ntrue : Bool\n"
+  },
+  "a-key-that-holds-two-values-or-one-from-elsewhere-is-not-made-again-in-place": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "twice : (-> number number)\nbase : [Int]\npair : (-> Int Bool {:p [Int], :q [Int], :r [Int]})\npairs : (-> Int Bool Int)\n450003 : Int\n242112 : Int\n450003 : Int\n418815 : Int\n"
   },
   "a-let-at-the-top-of-a-file-takes-no-clause": {
     "exit": 1,

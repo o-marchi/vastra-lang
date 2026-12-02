@@ -5144,3 +5144,38 @@ b
 (let big (bit/shift-left (option/or (string/to-int "1") 0) 1100))
 (clamped (- 0 big) big)
 (clamped 1 2)
+
+;;; file: a-function-whose-ends-are-records-made-again-makes-its-keys-again-in-place
+(fn twice [x] (if (> x 1000000) (twice (- x 1000000)) (* 2 x)))
+(fn corner [i k]
+  (let a (for [j (range 0 3)] (* (+ i j) k)))
+  (if (> i 1) {:i i :a a :b (map #(twice %) a)} {:i i :a a :b []}))
+(fn grid [n k]
+  (let cs (for [i (range 0 n)] (corner i k)))
+  (let last (corner n k))
+  (reduce (fn [s c] (+ s (:i c) (reduce + 0 (:a c)) (* 7 (reduce + 0 (:b c)))))
+          (count (:b last)) cs))
+(grid 4 1)
+(grid 4 10)
+(grid 2 100)
+(grid 5 1000)
+
+;;; file: a-key-that-holds-two-values-or-one-from-elsewhere-is-not-made-again-in-place
+(fn twice [x] (if (> x 1000000) (twice (- x 1000000)) (* 2 x)))
+(let base [5000 6000 7000])
+(fn pair [i c]
+  (let a (for [j (range 0 3)] (* 1000 (+ i j))))
+  (let b (for [j (range 0 3)] (twice (* 1000 i j))))
+  {:p (if c (for [j (range 0 3)] (+ 1 (option/or (get a (- 2 j)) 0))) a)
+   :q (if c [(* 1000 i) 900 9000] a)
+   :r (if c b base)})
+(fn pairs [n c]
+  (let ps (for [i (range 0 n)] (pair i c)))
+  (let last (pair n c))
+  (reduce (fn [s x] (+ s (reduce + 0 (:p x)) (* 3 (reduce + 0 (:q x)))
+                       (* 7 (reduce + 0 (:r x)))))
+          (count (:r last)) ps))
+(pairs 3 false)
+(pairs 3 true)
+(pairs 3 false)
+(pairs 4 true)
