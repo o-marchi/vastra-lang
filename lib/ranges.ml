@@ -570,6 +570,19 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         }
       when not (List.mem_assoc n env) ->
         called_with f l [ r v ] env
+    (* A function of the program's that map calls is called with the vector's
+       numbers, and the vector map makes holds what it gives. *)
+    | Call
+        {
+          func = { kind = Var (("map" | "par/map") as n); _ };
+          args = [ { kind = Var f; _ }; v ];
+        }
+      when (not (List.mem_assoc n env || List.mem_assoc f env))
+           && Option.fold ~none:false
+                ~some:(fun (l : lambda) -> List.length l.params = 1)
+                (Hashtbl.find_opt fns f) ->
+        called f [ r v ];
+        Option.value (Hashtbl.find_opt gives f) ~default:nothing
     | Call
         {
           func = { kind = Var ("map-indexed" as n); _ };

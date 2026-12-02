@@ -299,6 +299,12 @@
     "stderr": "type error: a function holds `x` from outside, at line 1, so it cannot be a buffer\n --> a-function-made-inside-holds-no-buffer.vas:2:8\n  |\n2 | (const (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `const`\n",
     "stdout": ""
   },
+  "a-function-map-is-given-by-name-takes-the-vectors-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Spot\nspot : (-> Int {:x Int, :y Int})\nreach : (-> {:x Int, :y Int} Int)\n[0 3000000 24000000 81000000 192000000 375000000 648000000 1029000000 1536000000] : [Int]\ngrow : (-> {:x Int, :y Int} {:x Int, :y Int})\n[300000000000000000000000000000000000000000 6561000000] : [Int]\n"
+  },
   "a-function-on-vectors-is-not-given-a-buffer": {
     "exit": 1,
     "mode": "file",

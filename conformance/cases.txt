@@ -4696,3 +4696,11 @@ seen
   (set x (* x 1000000000))
   (if small (* x x) 0))
 [(moved 99) (moved 5) (moved 100)]
+
+;;; file: a-function-map-is-given-by-name-takes-the-vectors-numbers
+(type Spot {:x Int :y Int})
+(fn spot [i] (let made::Spot {:x (* i 3) :y (* i i)}) made)
+(fn reach [s::Spot] (* (get s :x) (get s :y) 1000000))
+(map reach (map spot (range 9)))
+(fn grow [s::Spot] (set s :y (* (get s :y) (get s :y) (get s :y))))
+(map reach (map grow (map spot [100000 3])))
