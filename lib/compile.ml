@@ -1234,13 +1234,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         both (fun a b ->
             (p "(%s l%s %s)" a (String.sub n 4 (String.length n - 4)) b, RSmall))
     | "to-float", [ RSmall ] -> Some (p "(float_of_int %s)" (fst (List.hd xs)), RFloat)
-    | "to-int", [ RFloat ] when result = RSmall ->
-        let x = name "x" in
-        Some
-          ( p "(let %s = %s in if Float.is_finite %s then int_of_float %s else 0)" x
-              (fst (List.hd xs))
-              x x,
-            RSmall )
+    (* A Float the ranges keep finite needs no test. *)
+    | "to-int", [ RFloat ] when result = RSmall -> (
+        match ranges with
+        | [ (k : Ranges.range) ] when (not k.nan) && Float.is_finite (k.hi -. k.lo) ->
+            Some (p "(int_of_float %s)" (fst (List.hd xs)), RSmall)
+        | _ ->
+            let x = name "x" in
+            Some
+              ( p "(let %s = %s in if Float.is_finite %s then int_of_float %s else 0)" x
+                  (fst (List.hd xs))
+                  x x,
+                RSmall ))
     | "to-int", [ RSmall ] -> Some (fst (List.hd xs), RSmall)
     | ("to-u8" | "to-u16" | "to-u32" | "to-i8" | "to-i16" | "to-i32"), [ RSmall ] ->
         let f =

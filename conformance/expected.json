@@ -3173,6 +3173,12 @@
     "stderr": "",
     "stdout": "at once\nfast\nslow\n"
   },
+  "small-ints-from-floats": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[0 1 -2] : [Int]\n[4 0 3] : [Int]\n"
+  },
   "sort-by-takes-no-action": {
     "exit": 1,
     "mode": "file",

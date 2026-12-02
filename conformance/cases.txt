@@ -1714,6 +1714,12 @@ cond
 (f 0.75)
 (halve-until 100.0)
 
+;;; file: small-ints-from-floats
+;; A Float the ranges keep finite turns into an Int with no test in a build; one
+;; that may be NaN keeps its test, and gives 0.
+(map (fn [i] (to-int (/ (to-float i) 3.0))) [0 5 -7])
+(map (fn [x] (to-int (* (sqrt x) 2.0))) [4.0 -1.0 2.25])
+
 ;;; file: number-on-string
 (* "a" 2)
 
