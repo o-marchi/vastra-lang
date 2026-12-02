@@ -5211,3 +5211,10 @@ b
                          (option/or (get v (inc i)) -2)))))
 (around [5 600 7 800] 0 0)
 (around [] 0 9)
+
+;;; file: float-single-in-parts-of-a-par-map-rounds-as-one-at-a-time
+(fn rounded [x] (float/single (+ (* x 1.1) 0.3)))
+(let xs (map to-float (range 64)))
+(= (par/map rounded xs) (map rounded xs))
+(reduce + 0.0 (par/map rounded xs))
+(float/single 0.1)

@@ -103,6 +103,19 @@ let[@inline] max_num (x : float) y =
 let[@inline] min_num (x : float) y =
   if x < y then x else if y < x then y
   else if x = y then (if x = 0. then -.(-.x -. y) else x) else Float.min_num x y
+(* OCaml rounds a float to 32 bits only through C, a call each way, or through
+   a float32 Bigarray: here a cell, the main domain's while no par/ part runs
+   and each domain's own while one does. *)
+let single_cell = Bigarray.Array1.create Bigarray.float32 Bigarray.c_layout 1
+let single_cells =
+  Domain.DLS.new_key (fun () ->
+      Bigarray.Array1.create Bigarray.float32 Bigarray.c_layout 1)
+let[@inline] float_single (x : float) =
+  let c =
+    if Atomic.get Rt.shared = 0 then single_cell else Domain.DLS.get single_cells
+  in
+  Bigarray.Array1.unsafe_set c 0 x;
+  Bigarray.Array1.unsafe_get c 0
 let bytes_of a =
   Bytes.init (Array.length a) (fun i -> Char.unsafe_chr (Array.unsafe_get a i))
 let ints_of b = Array.init (Bytes.length b) (fun i -> Char.code (Bytes.unsafe_get b i))
@@ -2089,8 +2102,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (p "(Rt.shift_fixed Num.%s %s %s %s)" (Num.name (Fixed f)) dir a b, r))
         | _ -> None)
     | "float/single", [ RFloat ] ->
-        Some
-          (p "(Int32.float_of_bits (Int32.bits_of_float %s))" (fst (List.hd xs)), RFloat)
+        Some (p "(float_single %s)" (fst (List.hd xs)), RFloat)
     | ("round" | "floor" | "ceil" | "truncate" | "sqrt"), [ RFloat ] ->
         let f =
           match n with

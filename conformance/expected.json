@@ -1709,6 +1709,12 @@
     "stderr": "",
     "stdout": "smooth : (-> Float Float)\nbetween : (-> Float Float Float Float)\nhalve-until : (-> Float Float)\n1.3125 : Float\n[0.0 0.5 1.0] : [Float]\nf : (-> Float Float)\n0.84375 : Float\n0.78125 : Float\n"
   },
+  "float-single-in-parts-of-a-par-map-rounds-as-one-at-a-time": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "rounded : (-> Float Float)\nxs : [Float]\ntrue : Bool\n2236.7999994158745 : Float\n0.10000000149011612 : Float\n"
+  },
   "float-single-rounds-to-a-32-bit-float": {
     "exit": 0,
     "mode": "file",
