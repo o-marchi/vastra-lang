@@ -1774,6 +1774,30 @@ cond
 (steps (/ 0.0 0.0) 1.0)
 (steps 1.0 (/ -1.0 0.0))
 
+;;; file: a-loop-counting-from-near-2-to-the-31-or-past-2-to-the-62-is-the-same
+;; A call to a function that counts an Int to another is written twice in a
+;; build: where both start within 2^31, the counter is an OCaml int; at 2^31,
+;; near and past 2^62, and past the end at the start, a Zarith one: both give the
+;; same.
+(fn sum-from [xs::[Int] k end total]
+  (if (>= k end)
+    total
+    (sum-from xs (+ k 1) end (+ total (* k 1024) (option/or (get xs k) 7)))))
+(fn sums [xs::[Int] bounds::[[Int]]]
+  (map #(sum-from xs (option/or (get % 0) 0) (option/or (get % 1) 0) 0) bounds))
+(sums [1 2 3]
+      [[0 3] [2147483640 2147483647] [2147483644 2147483648] [-2147483648 -2147483645]
+       [-2147483647 -2147483644] [4611686018427387900 4611686018427387906]
+       [-4611686018427387906 -4611686018427387902]
+       [99999999999999999999 100000000000000000002] [5 2] [2147483647 0]
+       [2305843009213693952 2305843009213693955]])
+(fn down [k end n] (if (<= k end) n (down (- k 1) end (+ n k))))
+(map #(down (option/or (get % 0) 0) (option/or (get % 1) 0) 0)
+     [[2147483647 2147483644] [2147483648 2147483645]
+      [4611686018427387905 4611686018427387902]
+      [-4611686018427387902 -4611686018427387906] [3 5]
+      [2305843009213693955 2305843009213693952]])
+
 ;;; file: to-int-of-floor-of-a-small-float-truncates
 ;; (to-int (floor x)) of a Float the ranges keep small truncates it and takes
 ;; one off where that went up: below 0, at whole numbers, at -0.0, near 2^31,

@@ -75,6 +75,7 @@ let[@inline] z_sub a b =
     if (z_int a lxor z_int b) land (s lxor z_int a) >= 0 then z_of s else Z.sub a b
   else Z.sub a b
 let[@inline] z_half a = z_small a && z_int a > -0x40000000 && z_int a < 0x40000000
+let[@inline] z_int32 a = z_small a && z_int a > -0x80000000 && z_int a < 0x80000000
 let[@inline] z_mul a b =
   if z_half a && z_half b then z_of (z_int a * z_int b) else Z.mul a b
 let[@inline] z_index i n =
@@ -575,8 +576,8 @@ and threaded ~own (e : expr) =
       | _ -> e)
   | _ -> e
 
-(* The Floats [c] tests, if it is the test within_int puts before a let it
-   writes twice: each below 2^31 and above -2^31. *)
+(* The Floats or Ints [c] tests, if it is the test within_tests makes: each
+   below 2^31 and above -2^31. *)
 let rec within_test (c : expr) =
   let compare (c : expr) =
     match c.kind with
@@ -588,6 +589,9 @@ let rec within_test (c : expr) =
     match (compare lt, compare gt) with
     | Some ("<", x, Float a), Some (">", y, Float b)
       when x.kind = y.kind && a = 0x1p31 && b = -0x1p31 ->
+        Some x
+    | Some ("<", x, Int a), Some (">", y, Int b)
+      when x.kind = y.kind && Z.to_float a = 0x1p31 && Z.to_float b = -0x1p31 ->
         Some x
     | _ -> None
   in
@@ -602,9 +606,59 @@ let rec within_test (c : expr) =
       | _ -> Option.map (fun x -> [ x ]) (pair lt t))
   | _ -> None
 
-(* That test, each Float's two compares as one of its size: NaN fails both. *)
+(* That test, each number's two compares as one of its size: NaN fails both. *)
 let within_code print xs =
-  String.concat " && " (List.map (fun x -> p "Float.abs %s < 0x1p31" (print x)) xs)
+  let one (x : expr) =
+    if x.typed = Type Types.float then p "Float.abs %s < 0x1p31" (print RFloat x)
+    else p "z_int32 %s" (print RInt x)
+  in
+  String.concat " && " (List.map one xs)
+
+(* The test within_test finds, at [e]: each of [xs], a name with an expression
+   of its type, a Float or an Int, below 2^31 and above -2^31. *)
+let within_tests (e : expr) xs =
+  let node kind typed : expr = { e with kind; typed; origin = None } in
+  let within (n, (x : expr)) =
+    let num, bound =
+      if x.typed = Type Types.float then (Num.Float, fun b -> node (Float b) x.typed)
+      else (Num.Int, fun b -> node (Int (Z.of_float b)) (Literal (Known Num.Int)))
+    in
+    let compare op b =
+      let args = [ { x with kind = Var n }; bound b ] in
+      node (Call { func = node (Var op) (Use [ Known num ]); args }) (Type Types.bool)
+    in
+    [ compare "<" 0x1p31; compare ">" (-0x1p31) ]
+  in
+  let rec all = function
+    | [ c ] -> c
+    | c :: cs ->
+        let no = node (Bool false) c.typed in
+        node (If { condition = c; then_branch = all cs; else_branch = no }) c.typed
+    | [] -> assert false
+  in
+  all (List.concat_map within xs)
+
+(* [entries] with each of [copies], a copy of a function, right after it,
+   calling itself. *)
+let with_copies copies entries =
+  let rec named f copy (e : expr) =
+    match e.kind with
+    | Var n when n = f -> { e with kind = Var copy }
+    | _ -> Rewrite.map_children (named f copy) e
+  in
+  let copied (top, outcome, shown) =
+    match top with
+    | Def ({ name; value; _ } as d) ->
+        let copy (c, f) =
+          if f <> name.name then []
+          else
+            let value = named f c (Rewrite.renamed Fun.id [] value) in
+            [ (Def { d with name = { name with name = c }; value }, outcome, false) ]
+        in
+        (top, outcome, shown) :: List.concat_map copy copies
+    | _ -> [ (top, outcome, shown) ]
+  in
+  List.concat_map copied entries
 
 (* An Int made from a Float the ranges can't bound is a Z.t, though the Float is
    nearly always within 2^31, where the Int fits an int. A let whose value turns
@@ -673,22 +727,6 @@ let within_int ~direct range_of entries =
   let tests = ref 0 in
   let rec go guarded (e : expr) =
     let node kind typed = { e with kind; typed; origin = None } in
-    let within (n, (x : expr)) =
-      let compare op bound =
-        let args = [ { x with kind = Var n }; node (Float bound) float ] in
-        node
-          (Call { func = node (Var op) (Use [ Known Num.Float ]); args })
-          (Type (Types.con "Bool") : typed)
-      in
-      [ compare "<" 0x1p31; compare ">" (-0x1p31) ]
-    in
-    let rec all = function
-      | [ c ] -> c
-      | c :: cs ->
-          let no = node (Bool false) c.typed in
-          node (If { condition = c; then_branch = all cs; else_branch = no }) c.typed
-      | [] -> assert false
-    in
     let fresh (n, _) = not (List.mem n guarded) in
     match e.kind with
     | Let { bindings = [ (_, v) ]; how = Names; _ } when List.exists fresh (outside v) ->
@@ -706,7 +744,7 @@ let within_int ~direct range_of entries =
         node
           (If
              {
-               condition = all (List.concat_map within tested);
+               condition = within_tests e tested;
                then_branch;
                else_branch = Rewrite.renamed Fun.id [] e;
              })
@@ -725,25 +763,141 @@ let within_int ~direct range_of entries =
     (top, outcome, shown)
   in
   let entries = List.map each entries in
-  (* Each copy right after its function, calling itself. *)
-  let rec named f copy (e : expr) =
-    match e.kind with
-    | Var n when n = f -> { e with kind = Var copy }
-    | _ -> Rewrite.map_children (named f copy) e
+  if !placed then Some (with_copies !copies entries, !copies) else None
+
+(* A loop's counter, and the end it counts to, are Z.t where the ranges can't
+   bound where they start, though they nearly always start within 2^31. A call
+   to a function that counts an Int by a step and compares it is written twice:
+   under the test that where the counter starts, and the end it is compared
+   with, are each within 2^31, calling a copy whose counter the ranges then
+   bound, and as it was. The entries so written, if any call is, and the copies
+   made, each with its function. *)
+let within_loops ~direct range_of entries =
+  (* Each function that counts, with the parameters to test: each counter, and
+     the parameter it is compared with, where it calls itself with that as it
+     is, or nothing where what it is compared with is already small. *)
+  let counting = Hashtbl.create 16 in
+  List.iter
+    (function
+      | Def { name; value = { kind = Fn l; _ }; _ }, _, _ when direct name.name ->
+          let ps = List.map (fun (b : binding) -> b.name) l.params in
+          let selves = Rewrite.self_args name.name l.body in
+          let every i ok =
+            selves <> []
+            && List.for_all
+                 (fun args -> List.length args = List.length ps && ok (List.nth args i))
+                 selves
+          in
+          let counts i (a : expr) =
+            match a.kind with
+            | Call { func = { kind = Var ("+" | "-"); _ }; args = [ x; step ] } ->
+                Rewrite.is_var (List.nth ps i) x
+                && (match step.kind with Int _ -> true | _ -> false)
+            | _ -> false
+          in
+          let rec compared (e : expr) =
+            match e.kind with
+            | Fn _ -> []
+            | Call { func = { kind = Var ("<" | ">" | "<=" | ">="); _ }; args = [ a; b ] }
+              ->
+                [ (a, b); (b, a) ]
+            | _ -> List.concat_map compared (Ast.children e)
+          in
+          let ends i (a, b) =
+            match List.find_index (fun x -> Rewrite.is_var x b) ps with
+            | _ when not (Rewrite.is_var (List.nth ps i) a) -> []
+            | Some j when every j (Rewrite.is_var (List.nth ps j)) -> [ i; j ]
+            | None when Ranges.safe (range_of b) -> [ i ]
+            | _ -> []
+          in
+          let to_test i _ =
+            if every i (counts i) then List.concat_map (ends i) (compared l.body) else []
+          in
+          let is = List.sort_uniq compare (List.concat (List.mapi to_test ps)) in
+          if is <> [] then Hashtbl.replace counting name.name (List.length ps, is)
+      | _ -> ())
+    entries;
+  (* The arguments of a call to one that it tests: those the ranges can't
+     bound. *)
+  let tested f args =
+    match Hashtbl.find_opt counting f with
+    | Some (n, is) when List.length args = n ->
+        List.filter
+          (fun i ->
+            let (a : expr) = List.nth args i in
+            a.typed = Type Types.int && not (Ranges.safe (range_of a)))
+          is
+    | _ -> []
   in
-  let copied (top, outcome, shown) =
+  (* A call inside one so called is left as it is: a copy of its caller would
+     call its copy from two places. *)
+  let called = Hashtbl.create 8 in
+  let rec scan self (e : expr) =
+    (match e.kind with
+    | Call { func = { kind = Var f; _ }; args } when f <> self && tested f args <> [] ->
+        Hashtbl.replace called f ()
+    | _ -> ());
+    List.iter (scan self) (Ast.children e)
+  in
+  List.iter
+    (function
+      | Def { name; value; _ }, _, _ -> scan name.name value
+      | Expr e, _, _ -> scan "" e
+      | _ -> ())
+    entries;
+  let copies = ref [] in
+  let rec go self (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var f; _ } as func; args }
+      when f <> self && (not (Hashtbl.mem called self)) && tested f args <> [] ->
+        let is = tested f args in
+        let last = List.fold_left max 0 is in
+        (* Each argument up to the last tested is named first, in order. *)
+        let named =
+          List.mapi
+            (fun i (a : expr) ->
+              let a = go self a in
+              match a.kind with
+              | Var _ | Fn _ -> (None, a)
+              | _ when i > last || (Rewrite.free a = [] && not (List.mem i is)) ->
+                  (None, a)
+              | _ ->
+                  let x = Rewrite.made_name "a" in
+                  (Some (Rewrite.binding_of a x, a), { a with kind = Var x }))
+            args
+        in
+        let args = List.map snd named in
+        let var i =
+          let a = List.nth args i in
+          match a.kind with Var n -> (n, a) | _ -> assert false
+        in
+        let copy = p "%s#loop%d" f (List.length !copies + 1) in
+        copies := (copy, f) :: !copies;
+        let call g = { e with kind = Call { func = { func with kind = Var g }; args } } in
+        Rewrite.let_
+          (List.filter_map fst named)
+          {
+            e with
+            kind =
+              If
+                {
+                  condition = within_tests e (List.map var is);
+                  then_branch = call copy;
+                  else_branch = Rewrite.renamed Fun.id [] (call f);
+                };
+            origin = None;
+          }
+    | _ -> Rewrite.map_children (go self) e
+  in
+  let each (top, outcome, shown) =
     match top with
     | Def ({ name; value; _ } as d) ->
-        let copy (c, f) =
-          if f <> name.name then []
-          else
-            let value = named f c (Rewrite.renamed Fun.id [] value) in
-            [ (Def { d with name = { name with name = c }; value }, outcome, false) ]
-        in
-        (top, outcome, shown) :: List.concat_map copy !copies
-    | _ -> [ (top, outcome, shown) ]
+        (Def { d with value = go name.name value }, outcome, shown)
+    | Expr e -> (Expr (go "" e), outcome, shown)
+    | _ -> (top, outcome, shown)
   in
-  if !placed then Some (List.concat_map copied entries, !copies) else None
+  let entries = List.map each entries in
+  if !copies = [] then None else Some (with_copies !copies entries, !copies)
 
 (* Each form's type variables are numbered from zero by its own check: shifted
    apart, a number names one variable across the program, as the analyses of
@@ -1046,20 +1200,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       fn_params,
       outside )
   in
-  let ((range_of, _, _, _, _, _) as first) = analyse entries in
-  let entries, (range_of, assumed, keys, lambdas, fn_params, outside) =
+  (* A pass that writes parts twice, then the ranges found again. *)
+  let twice pass (entries, ((range_of, _, _, _, _, _) as found)) =
     let direct n =
       match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false
     in
-    match within_int ~direct range_of entries with
-    | Some (guarded, copies) ->
+    match pass ~direct range_of entries with
+    | Some (written, copies) ->
         List.iter
           (fun (copy, f) ->
             Hashtbl.replace how copy (Hashtbl.find how f);
             Hashtbl.replace needed copy ())
           copies;
-        (guarded, analyse guarded)
-    | None -> (entries, first)
+        (written, analyse written)
+    | None -> (entries, found)
+  in
+  let entries, (range_of, assumed, keys, lambdas, fn_params, outside) =
+    twice within_loops (twice within_int (entries, analyse entries))
   in
   let origins = Ranges.Nodes.create 256 in
   let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
@@ -3048,7 +3205,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Run _ -> raise (Unsupported ("a task run inside a value", e.span))
   and test env condition =
     match within_test condition with
-    | Some xs -> within_code (want env RFloat) xs
+    | Some xs -> within_code (want env) xs
     | None -> want env RBool condition
   (* [e], a record made at each of its ends through ifs and lets, into the
      variables of one kept as [fields]. *)
@@ -3798,8 +3955,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let rec tail ?fields env (e : expr) =
       match e.kind with
       | If { condition; then_branch; else_branch } ->
-          p "(if %s then %s else %s)" (want env RBool condition)
-            (tail ?fields env then_branch) (tail ?fields env else_branch)
+          p "(if %s then %s else %s)" (test env condition) (tail ?fields env then_branch)
+            (tail ?fields env else_branch)
       | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> last env e
       | Let { bindings; body; _ } ->
           let rec chain env = function
@@ -4122,7 +4279,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           ( p "let %s' %s : %s = %s\n" f (params args) (ocaml_type r)
               (want env r else_branch),
             p "(if %s then %s else %s' %s)"
-              (within_code (want env RFloat) (Option.get (within_test condition)))
+              (within_code (want env) (Option.get (within_test condition)))
               (want env r then_branch) f (String.concat " " xs) )
       | _ ->
           root := Option.map (fun (i, _) -> (fname, i, old)) rooted;

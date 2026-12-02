@@ -506,7 +506,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   (* The parameters a function never binds again: a call to itself that
      passes one on unchanged gives it nothing new, so it takes only the other
      calls' numbers, and a bound widened away while those grew is found again,
-     even where other calls to itself change it. *)
+     even where other calls to itself change it. An Int it passes on counted
+     up gives it nothing new below, and counted down nothing above. *)
   let unchanged = Hashtbl.create 16 and current = ref "" in
   Hashtbl.iter
     (fun n (l : lambda) ->
@@ -833,9 +834,19 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     (match Hashtbl.find_opt fns n with
     | Some l when List.length l.params = List.length xs ->
         let given i (x, (a : expr)) =
+          let itself (p : expr) =
+            match p.kind with
+            | Var m -> n = !current && Hashtbl.find_opt unchanged (n, i) = Some m
+            | _ -> false
+          in
           match a.kind with
-          | Var p when n = !current && Hashtbl.find_opt unchanged (n, i) = Some p ->
-              nothing
+          | Var _ when itself a -> nothing
+          | Call { func = { kind = Var (("+" | "-") as op); _ }; args = [ p; step ] }
+            when itself p && named (type_of a) = "Int" -> (
+              match step.kind with
+              | Int c when (op = "+") = (Z.sign c >= 0) -> { x with lo = Float.infinity }
+              | Int _ -> { x with hi = Float.neg_infinity }
+              | _ -> x)
           | _ -> x
         in
         let each = List.length args = List.length xs in
