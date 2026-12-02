@@ -718,7 +718,13 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           | _ -> List.map (fun n -> (n, any)) (names q)
         in
         let whole = Option.value (quotient scrutinee) ~default:(range_of scrutinee) in
-        let arm ((pat : pattern), b) = range (bound pat whole @ env) b in
+        (* A quotient by a number kept from 0 is never None: that arm gives nothing. *)
+        let arm ((pat : pattern), b) =
+          let r = range (bound pat whole @ env) b in
+          match pat.pat with
+          | PCtor ("None", []) when quotient scrutinee <> None -> nothing
+          | _ -> r
+        in
         match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
     | Fn l when Nodes.mem passed e ->
         let k = key e in
@@ -920,8 +926,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | "range", [ n ], _ -> within 0. (n.hi -. 1.)
     | "range", [ a; b ], _ -> within a.lo (b.hi -. 1.)
     | ("first" | "last"), [ v ], _ -> v
-    | "option/or", [ _; d ], [ o; _ ] when quotient o <> None ->
-        union (Option.get (quotient o)) d
+    | "option/or", [ _; _ ], [ o; _ ] when quotient o <> None -> Option.get (quotient o)
     | "option/or", [ o; d ], _ -> union (meet o (by_type e)) d
     | _ when Hashtbl.mem fns n && Hashtbl.mem gives n ->
         meet (Hashtbl.find gives n) (by_type e)

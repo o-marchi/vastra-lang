@@ -1217,6 +1217,12 @@
     "stderr": "",
     "stdout": "row-of : (-> [[Float]] Int [Float])\nat : (-> [[Float]] Int Int Float)\n2.0 : Float\n-1.0 : Float\n[3.0] : [Float]\n[] : [Float]\npick : (-> [{:n Int}] Int {:n Int})\n{:n 5} : {:n Int}\n{:n -1} : {:n Int}\n"
   },
+  "an-int-defined-as-a-sure-quotient-is-that-number-where-it-is-used": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "size : Int\nsquares : Int\nwrapped : Int\nunsure : Int\nsquare-of : (-> Int Int Int)\n[128 121 7 16383 128] : [Int]\nhalf : (-> integer integer)\n[4 -4 0] : [Int]\n"
+  },
   "an-int-from-a-float-near-2-to-the-31-is-the-same-either-side": {
     "exit": 0,
     "mode": "file",

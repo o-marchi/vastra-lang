@@ -1387,6 +1387,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | Def { name; value = { kind = Var m; _ }; _ }
         when Hashtbl.find_opt how name.name = Some Plain && Hashtbl.mem literals m ->
           Hashtbl.replace literals name.name (Hashtbl.find literals m)
+      (* or as an Int the ranges know to be one number, as (div size grid) *)
+      | Def { name; value; _ }
+        when Hashtbl.find_opt how name.name = Some Plain
+             && type_of value = Some Types.int
+             && (range value).lo = (range value).hi
+             && Ranges.safe (range value) ->
+          let k = Z.of_float (range value).lo in
+          let lit = { value with kind = Int k; typed = Literal (Known Num.Int) } in
+          Ranges.Nodes.replace origins lit value;
+          Hashtbl.replace literals name.name lit
       | _ -> ())
     entries;
   let natives = Hashtbl.create 64 in

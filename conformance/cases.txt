@@ -5266,3 +5266,13 @@ b
 (faded [0.1 0.2 big -0.3] 0 0.0)
 (faded [0.1 big big big big big] 0 0.0)
 (faded [16777217.0 0.1] 0 0.0)
+
+;;; file: an-int-defined-as-a-sure-quotient-is-that-number-where-it-is-used
+(let size 1024)
+(let squares (option/or (quot size 8) 0))
+(let wrapped (option/or (mod -7 squares) 99))
+(let unsure (option/or (quot 5 (- size 1024)) 7))
+(fn square-of [x y] (+ (* (option/or (quot y 8) 0) squares) (option/or (quot x 8) 0)))
+[squares wrapped unsure (square-of 1023 1023) (square-of 0 9)]
+(fn half [n] (option/or (quot n 2) 100))
+[(half 9) (half -9) (half 0)]
