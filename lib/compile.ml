@@ -2831,6 +2831,24 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               (b.name, (code, r)))
         (List.combine l.params ps) parts
     in
+    (* A parameter every call to itself passes on as it is stays the one the
+       function was given: a Float it passes to another function goes as it
+       came, boxed once by its caller. *)
+    let rec ends (e : expr) =
+      match e.kind with
+      | If { then_branch; else_branch; _ } -> ends then_branch @ ends else_branch
+      | Let { bindings = [ (_, { kind = Fn _; _ }) ]; how = Recursive; _ } -> []
+      | Let { body; _ } -> ends body
+      | Call { func = { kind = Var n; _ }; args } when n = fname -> [ args ]
+      | _ -> []
+    in
+    let kept =
+      List.mapi
+        (fun i (b : binding) ->
+          (not (Rewrite.rebinds b.name l.body))
+          && List.for_all (fun xs -> Rewrite.is_var b.name (List.nth xs i)) (ends l.body))
+        l.params
+    in
     (* At a call to itself, [fields] sets those of a record parameter from what
        it passes back. *)
     let rec tail ?fields env (e : expr) =
@@ -2904,7 +2922,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     let each f =
       String.concat ""
-        (List.map2 (fun (x, b) -> f x b) (List.combine refs l.params) parts)
+        (List.map2
+           (fun (x, b) (kept, part) -> if kept then "" else f x b part)
+           (List.combine refs l.params) (List.combine kept parts))
     in
     let unset =
       match r with

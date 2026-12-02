@@ -557,6 +557,12 @@
     "stderr": "",
     "stdout": "type Tally\ntally : (-> [Int] {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:sum 12.0, :last 5, :n 3} : {:n Int, :sum Float, :last Int}\n{:n 0, :sum 0.0, :last 0} : {:n Int, :sum Float, :last Int}\n{:sum 4.5, :last 4, :n 1180591620717411303425} : {:n Int, :sum Float, :last Int}\ngrow : (-> {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:n 3000000084000000882000004116000007203, :sum 1.0, :last 1} : {:n Int, :sum Float, :last Int}\ntype Pair\nswaps : (-> {:a Int, :b Int} number {:a Int, :b Int})\n{:a 11, :b 3} : {:a Int, :b Int}\n"
   },
+  "a-loop-passes-on-a-parameter-it-never-changes-as-it-came": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "scaled : (-> [Float] Float Int Float Float)\nrows : (-> [Float] Float Int Float Float)\n4.875 : Float\nladder : (-> Float Int Float Float)\n1.0000000000000002 : Float\n"
+  },
   "a-loop-setting-a-vector-copies-it": {
     "exit": 0,
     "mode": "file",
