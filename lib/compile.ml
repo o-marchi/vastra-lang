@@ -2402,6 +2402,25 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A match on a vector's element, by Some and None, checks the index. *)
     | Match { scrutinee; clauses } when element_clauses env e scrutinee clauses <> None ->
         Option.get (element_clauses env e scrutinee clauses)
+    (* (to-int (floor x)) of a Float the ranges keep small truncates it, and
+       takes one off where that went up, as C's floor_int does: no floor is
+       called. *)
+    | Call { func = { kind = Var "to-int"; _ }; args = [ ({ kind = Call c; _ } as f) ] }
+      when c.func.kind = Var "floor"
+           && (not (List.mem_assoc "to-int" env || List.mem_assoc "floor" env))
+           && rep_e e = RSmall
+           && (match c.args with [ x ] -> rep_e x = RFloat | _ -> false)
+           &&
+           let k = range f in
+           (not k.nan) && Float.is_finite (k.hi -. k.lo) ->
+        let y = name "y" and i = name "i" in
+        ( p
+            "(let %s = %s in let %s = int_of_float %s in \
+             if (%s : float) < float_of_int %s then %s - 1 else %s)"
+            y
+            (want env RFloat (List.hd c.args))
+            i y y i i i,
+          RSmall )
     (* nth of a vector, where its Option is typed: the index checked. *)
     | Call { func = { kind = Var "nth"; _ }; args = [ _; _ ] }
       when (not (List.mem_assoc "nth" env))

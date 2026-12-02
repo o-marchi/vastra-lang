@@ -3647,6 +3647,12 @@
     "stderr": "",
     "stdout": "#<fn> : (-> number Int)\n2 : Int\n-2 : Int\n0 : Int\n-3 : Int\n123456789012 : Int\npower : (-> Float Int Float)\n1267650600228229401496703205376 : Int\ntrue : Bool\n0 : Int\n0 : Int\n0 : Int\n200 : Int\n"
   },
+  "to-int-of-floor-of-a-small-float-truncates": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "cell : (-> Float Int)\n[2 -3 0 -3 3 -1 2147483647 -2147483648] : [Int]\n100000000000000000000 : Int\n0 : Int\nwrapped : (-> Float Int)\n[9 9 0 3] : [Int]\n"
+  },
   "top-level-tasks-that-sleep-run-in-order": {
     "exit": 0,
     "mode": "run",

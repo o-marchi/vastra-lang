@@ -1761,6 +1761,17 @@ cond
 (fn signed [x] (* (+ (to-i16 x) 30000) 3))
 (map signed [-1 5000 -40000])
 
+;;; file: to-int-of-floor-of-a-small-float-truncates
+;; (to-int (floor x)) of a Float the ranges keep small truncates it and takes
+;; one off where that went up: below 0, at whole numbers, at -0.0, near 2^31,
+;; and past 2^31 as before.
+(fn cell [x] (to-int (floor x)))
+(map cell [2.5 -2.5 -0.0 -3.0 3.0 -0.5 2147483647.5 -2147483647.5])
+(cell 100000000000000000000.0)
+(cell (/ 0.0 0.0))
+(fn wrapped [x] (to-int (floor (- x (* 10.0 (floor (/ x 10.0)))))))
+(map wrapped [-0.5 9.75 -10.0 123.25])
+
 ;;; file: a-float-function-calling-ones-written-out-is-written-out-too
 ;; A function that takes or gives a Float and calls only functions written out
 ;; where they are called is written out too, up to a size: value noise, a
