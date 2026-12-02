@@ -84,6 +84,17 @@ let[@inline] z_div a k = if z_small a then z_of (z_int a / k) else Z.div a (Z.of
 let[@inline] z_erem a k =
   if z_small a then (let x = z_int a mod k in z_of (if x < 0 then x + abs k else x))
   else Z.erem a (Z.of_int k)
+let[@inline] z_logand a b =
+  if z_small a && z_small b then z_of (z_int a land z_int b) else Z.logand a b
+let[@inline] z_logor a b =
+  if z_small a && z_small b then z_of (z_int a lor z_int b) else Z.logor a b
+let[@inline] z_logxor a b =
+  if z_small a && z_small b then z_of (z_int a lxor z_int b) else Z.logxor a b
+let[@inline] z_shift_right a k =
+  if z_small a then z_of (z_int a asr (if k < 63 then k else 63)) else Z.shift_right a k
+let[@inline] z_shift_left a k =
+  if z_small a && k < 63 && (z_int a lsl k) asr k = z_int a then z_of (z_int a lsl k)
+  else Z.shift_left a k
 (* Float.max_num and min_num call C for the signs of equal floats: here equal
    zeros are added instead, negated for min, and only a NaN calls them. *)
 let[@inline] max_num (x : float) y =
@@ -1495,8 +1506,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               if n = "bit/shift-left" then ("left", "right") else ("right", "left")
             in
             let code =
-              p "(let %s = %s in let %s = %s in if %s >= 0 then Z.shift_%s %s %s else \
-                 Z.shift_%s %s (- %s))"
+              p "(let %s = %s in let %s = %s in if %s >= 0 then z_shift_%s %s %s else \
+                 z_shift_%s %s (- %s))"
                 x a k b k ahead x k back x k
             in
             if result = RSmall then (p "(Z.to_int %s)" code, RSmall) else (code, RInt))
@@ -1626,10 +1637,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | _ -> None)
     | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] when result = RSmall ->
         let op = String.sub n 4 (String.length n - 4) in
-        both (fun a b -> (p "(Z.to_int (Z.log%s %s %s))" op a b, RSmall))
+        both (fun a b -> (p "(Z.to_int (z_log%s %s %s))" op a b, RSmall))
     | ("bit/and" | "bit/or" | "bit/xor"), [ RInt; RInt ] ->
         both (fun a b ->
-            (p "(Z.log%s %s %s)" (String.sub n 4 (String.length n - 4)) a b, RInt))
+            (p "(z_log%s %s %s)" (String.sub n 4 (String.length n - 4)) a b, RInt))
     | ("bit/and" | "bit/or" | "bit/xor"), [ RFixed f; RFixed _ ] ->
         both (fun a b ->
             (p "(%s l%s %s)" a (String.sub n 4 (String.length n - 4)) b, RFixed f))

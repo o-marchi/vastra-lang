@@ -1247,6 +1247,12 @@
     "stderr": "",
     "stdout": "240 : Int\n48 : U8\n4095 : I16\n-6 : Int\n250 : U8\n-6 : I8\nmask : (-> integer integer)\n52 : U16\n"
   },
+  "bit-operations-on-ints-that-may-be-big": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "shl : (-> integer Int integer)\nshr : (-> integer Int integer)\nchannel : (-> integer integer)\n4611686018427387904 : Int\n13835058055282163712 : Int\n-4611686018427387904 : Int\n5902958103587056517120 : Int\n1024 : Int\n-4 : Int\n112 : Int\n171 : Int\n1180591620717411303432 : Int\n"
+  },
   "buffer-step-of-the-wrong-kind": {
     "exit": 1,
     "mode": "file",
