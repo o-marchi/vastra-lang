@@ -3360,6 +3360,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and changed env h path leaf ~adds =
     match (h, path) with
     | _, [] -> Some (fun c -> leaf c h)
+    (* A buffer a map holds, set at an index inside it, changes in place: the
+       map is given back as it is, with no test of what its key holds after. *)
+    | RRecord i, [ Key (k, _); At index ]
+      when adds && (not (Util.may_miss k))
+           && (match field_rep i k with RArray (_, buffer) -> buffer | _ -> false) ->
+        let r = match field_rep i k with RArray (r, _) -> r | r -> r in
+        Some
+          (fun c ->
+            let x = name "r" in
+            let copy w = with_fields i x [ (k, w) ] in
+            p "(let %s = %s in %s)" x c
+              (set_last ~held:(x, copy) env r true (read i k x) index
+                 (leaf "(assert false)" (elem r))))
     | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
         Option.map
           (fun inner c ->
@@ -3404,7 +3417,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ -> None
   (* A set at the last index of its path, into vector [c] of [r]: [value] is
      made once, for the element there or for the end, where it adds. *)
-  and set_last env r buffer c index value =
+  and set_last ?held env r buffer c index value =
     let a = vector c and b = name "b" and v = name "v" and n = name "n" in
     let length = length_of r a in
     let put i =
@@ -3414,19 +3427,25 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       if r = RByte then p "Bytes.cat %s (Bytes.make 1 (Char.unsafe_chr %s))" a v
       else p "Array.append %s [| %s |]" a v
     in
+    (* [held]: the map [x] holding the buffer, and the map made with another. *)
+    let put, added, same =
+      match held with
+      | Some (x, copy) -> ((fun i -> p "%s; %s" (set_at r a i v) x), copy added, x)
+      | None -> (put, added, a)
+    in
     match gen env index with
     | ic, RSmall ->
         p
           "(let %s = %s in let %s = %s in if %s >= 0 && %s <= %s then (let %s = %s in \
            if %s < %s then (%s) else %s) else %s)"
-          a c n ic n n length v value n length (put n) added a
+          a c n ic n n length v value n length (put n) added same
     | ic, h ->
         let i = name "i" in
         p
           "(let %s = %s in let %s = %s in let %s = z_index %s (%s) in if %s >= 0 || \
            Z.equal %s (Z.of_int (%s)) then (let %s = %s in if %s >= 0 then (%s) else %s) \
            else %s)"
-          a c n (coerce h RInt ic) i n length i n length v value i (put i) added a
+          a c n (coerce h RInt ic) i n length i n length v value i (put i) added same
   and lambda env l =
     let names = List.map (fun (b : binding) -> b.name) l.params in
     let env = List.map (fun n -> (n, (local n, RValue))) names @ env in

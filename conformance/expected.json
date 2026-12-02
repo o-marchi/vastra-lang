@@ -23,6 +23,12 @@
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-branch-line-that-changes-nothing.vas:2:3\n  |\n2 |   (if (> x 1) unit unit)\n  |   ^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
     "stdout": ""
   },
+  "a-buffer-a-map-holds-set-inside-it-gives-back-the-map-as-it-is": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Frame\npaint : (-> {:px (Buffer Float), :n Int} Int Float {:px (Buffer Float), :n Int})\npainted : (-> Int Float String)\n\"[0.0 2.5 0.0] 3\" : String\n\"[0.0 0.0 0.0 4.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\nstripes : (-> {:px (Buffer Float), :n Int} Int {:px (Buffer Float), :n Int})\nstriped : (-> Int String)\n\"[0.0 1.0 2.0 3.0 4.0 5.0] 6\" : String\n\"[0.0 1.0 2.0 3.0 4.0 5.0 0.5 0.5] 6\" : String\n"
+  },
   "a-buffer-given-back-is-kept-as-a-vector": {
     "exit": 0,
     "mode": "repl",

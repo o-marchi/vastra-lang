@@ -5322,3 +5322,29 @@ b
   (if (< row 3) (rows xs (run-of xs s (* row 2) (+ (* row 2) 2)) (inc row)) s))
 (rows [1.0 2.0 3.0 4.0 5.0 6.0] {:n 0 :total 0.0} 0)
 (rows [] {:n 5 :total 0.5} 0)
+
+;;; file: a-buffer-a-map-holds-set-inside-it-gives-back-the-map-as-it-is
+(type Frame {:px (Buffer Float) :n Int})
+(fn paint [f::Frame i v]
+  (set f :px i v))
+(fn painted [i v]
+  (let f (paint {:px (buffer/repeat 3 0.0) :n 3} i v))
+  (let n (get f :n))
+  (str (buffer/freeze (get f :px)) " " n))
+(painted 1 2.5)
+(painted 3 4.0)
+(painted 4 4.0)
+(painted -1 1.0)
+(painted (bit/shift-left 1 70) 1.0)
+(fn stripes [f::Frame k]
+  (if (>= k 6)
+    f
+    (do
+      (let n (get f :n))
+      (stripes (-> f (set :px k (to-float k)) (set :n (inc n))) (inc k)))))
+(fn striped [size]
+  (let s (stripes {:px (buffer/repeat size 0.5) :n 0} 0))
+  (let n (get s :n))
+  (str (buffer/freeze (get s :px)) " " n))
+(striped 4)
+(striped 8)
