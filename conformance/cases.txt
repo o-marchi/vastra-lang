@@ -5436,3 +5436,17 @@ b
   (let m {:hi 2 :k (if (> j 5) 0 2)})
   (if (>= j 3) (+ acc (option/or (get xs 3) 0)) (outer xs (inc j) (+ acc (inner [1 2] m 0)))))
 (outer [1 2 3 4] 0 0)
+
+;;; file: an-int-a-let-works-out-is-worked-out-again-when-a-test-narrows-a-name-it-read
+(fn tens [buf::(Buffer Int) x::Int]
+  (let i (+ x 1))
+  (if (= x 3) buf (tens (set buf i (* i 10)) (inc x))))
+(buffer/freeze (tens (buffer/repeat 4 0) 0))
+(fn peek [xs::[Int] x::Int]
+  (if (< x 0)
+    (peek xs 0)
+    (do
+      (let i (* x 3))
+      (let x (if (> x 1) 0 x))
+      (if (< x 2) (option/or (get xs i) -1) -2))))
+(map #(peek [1 2 3 4] %) [0 1 2 3])

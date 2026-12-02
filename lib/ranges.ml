@@ -606,8 +606,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | _ :: rest -> tested rest n k
     | [] -> None
   in
-  (* The tests lets name, with the names around each: see facts. *)
-  let tests = Hashtbl.create 16 in
+  (* The tests lets name, with the names around each: see facts. So the Ints
+     lets work out, by each name they read. *)
+  let tests = Hashtbl.create 16 and worked = Hashtbl.create 16 in
   let rec range env (e : expr) =
     let r = range_kind env e in
     Nodes.replace ranges e r;
@@ -702,7 +703,12 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
               | _ ->
                   let bound = (b.name, range env v) in
                   if named (type_of v) = "Bool" then
-                    Hashtbl.add tests b.name (bound, v, env);
+                    Hashtbl.add tests b.name (bound, v, env)
+                  else if is_int v then
+                    List.iter
+                      (fun x ->
+                        if List.mem_assoc x env then Hashtbl.add worked x (bound, v, env))
+                      (List.sort_uniq compare (Rewrite.free v));
                   bind (bound :: env) rest)
         in
         bind env bindings
@@ -940,9 +946,41 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | _ -> by_type e
   (* What [env] knows where [c] is [truth]. *)
   and facts env (c : expr) truth =
+    let at env x = List.find_opt (fun (m, _) -> m = x) env in
+    (* What an Int a let worked out from n is, from what n is now, by sums and
+       products of what it reads: it stays what it was where every name it
+       reads is still the one it read. *)
+    let rec again env' (e : expr) =
+      let all op args =
+        match List.map (again env') args with
+        | a :: rest -> List.fold_left op a rest
+        | [] -> by_type e
+      in
+      match e.kind with
+      | Var x when List.mem_assoc x env' -> List.assoc x env'
+      | Call { func = { kind = Var ("+" | "*" as op); _ }; args }
+        when not (List.mem_assoc op env') ->
+          all (if op = "+" then plus else times) args
+      | Call { func = { kind = Var "-"; _ }; args = [ a; b ] }
+        when not (List.mem_assoc "-" env') ->
+          minus (again env' a) (again env' b)
+      | _ -> Option.value (Nodes.find_opt ranges e) ~default:(by_type e)
+    in
+    let worked_out env n env' =
+      List.fold_left
+        (fun acc ((m, r) as bound, v, before) ->
+          let same x =
+            match (at env x, at before x) with Some a, Some b -> a == b | a, b -> a = b
+          in
+          let still = match at env m with Some b -> b == bound | None -> false in
+          if still && List.for_all same (Rewrite.free v) then
+            (m, meet r (again env' v)) :: acc
+          else acc)
+        env' (Hashtbl.find_all worked n)
+    in
     let rec refine env (x : expr) r =
       match x.kind with
-      | Var n when List.mem_assoc n env -> (n, r) :: env
+      | Var n when List.mem_assoc n env -> worked_out env n ((n, r) :: env)
       | Get { key; record = { kind = Var n; _ } }
       | Read { target = { kind = Var n; _ }; path = [ Key (key, _) ] }
         when List.mem_assoc n env ->
@@ -1074,6 +1112,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     Nodes.reset local_seen;
     locals := [];
     Hashtbl.reset tests;
+    Hashtbl.reset worked;
     Hashtbl.reset giving;
     Hashtbl.reset storing;
     Nodes.reset giving_lambdas;
