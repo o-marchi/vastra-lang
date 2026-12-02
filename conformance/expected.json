@@ -389,6 +389,12 @@
     "stderr": "",
     "stdout": "type Shade\nshade-at : (-> integer {:dark integer, :tick integer, :big integer1})\ndim : (-> {:dark Int, :tick Int, :big Int} Int Int)\nnext-tick : (-> {:dark Int, :tick Int, :big Int} {:dark Int, :tick Int, :big Int})\ndarker : (-> {:dark Int, :tick Int, :big Int} {:dark number, :tick Int, :big Int})\n155 : Int\n26 : Int\n123456789000000000000000000000000000 : Int\n1180591620717411303425 : Int\n"
   },
+  "a-key-set-to-the-value-it-holds-gives-the-same-map": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Cell\noff : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} {:on Bool, :n Int, :name String, :xs [Int], :w Float})\ncount-to : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} a {:on Bool, :n a, :name String, :xs [Int], :w Float})\nweigh : (-> {:on Bool, :n Int, :name String, :xs [Int], :w Float} a {:on Bool, :n Int, :name String, :xs [Int], :w a})\na : {:on Bool, :n Int, :name String, :xs [Int], :w Float}\nb : {:on Bool, :n Int, :name String, :xs [Int], :w Float}\n[{:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on true, :n 1180591620717411303424, :name \"a\", :xs [1], :w 0.0}] : [{:on Bool, :n Int, :name String, :xs [Int], :w Float}]\n[{:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w 0.0} {:on false, :n 3, :name \"a\", :xs [1], :w -0.0} {:on true, :n 3, :name \"a\", :xs [1], :w 0.0}] : [{:on Bool, :n Int, :name String, :xs [Int], :w Float}]\ntrue : Bool\n"
+  },
   "a-let-at-the-top-of-a-file-takes-no-clause": {
     "exit": 1,
     "mode": "file",

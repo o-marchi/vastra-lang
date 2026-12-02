@@ -2052,11 +2052,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             let x = name "r" and v = name "v" in
             let old = read i k x in
             let copy = with_fields i x [ (k, v) ] in
-            (* A buffer changed in place is the same array: the map stays as it is. *)
+            (* A buffer changed in place is the same array, and a key given the
+               value it holds changes nothing: the map stays as it is. A Float
+               is left out, since comparing two would box them. *)
             let kept =
               match field_rep i k with
-              | RArray (_, true) -> p "if %s == %s then %s else " v old x
-              | _ -> ""
+              | RFloat -> ""
+              | _ -> p "if %s == %s then %s else " v old x
             in
             p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy)
           (changed env (field_rep i k) rest leaf ~adds)

@@ -4381,3 +4381,14 @@ cell.vas
 (let bytes [1 2 3 250])
 (first bytes)
 [(drop 2 bytes) (take 3 bytes)]
+
+;;; file: a-key-set-to-the-value-it-holds-gives-the-same-map
+(type Cell {:on Bool :n Int :name String :xs [Int] :w Float})
+(fn off [c::Cell] (set c :on false))
+(fn count-to [c::Cell n] (set c :n n))
+(fn weigh [c::Cell w] (set c :w w))
+(let a {:on false :n 3 :name "a" :xs [1] :w 0.0})
+(let b (set a :on true))
+[(off a) (off b) (count-to a 3) (count-to b (bit/shift-left 1 70))]
+[(set a :xs (get a :xs)) (set a :name "a") (weigh a -0.0) (weigh b 0.0)]
+(= (off a) a)
