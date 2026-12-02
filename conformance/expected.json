@@ -1283,6 +1283,12 @@
     "stderr": "",
     "stdout": "tens : (-> (Buffer Int) Int (Buffer Int))\n[0 10 20 30] : [Int]\npeek : (-> [Int] Int Int)\n[1 4 -1 -1] : [Int]\n"
   },
+  "an-int-a-loop-compares-with-a-float-it-keeps-is-compared-as-an-int": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "tally : (-> integer Float number number)\nbig : Float\n[34433443 43344334 43434343 25612561 61166116 16701670 25522552 16611661 70077007 7700770 70077007 7700770 7700770 70077007 7700770 70077007 0 7700770 70077007] : [Int]\n"
+  },
   "an-int-defined-as-a-sure-quotient-is-that-number-where-it-is-used": {
     "exit": 0,
     "mode": "file",

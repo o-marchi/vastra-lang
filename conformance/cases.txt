@@ -5492,3 +5492,20 @@ b
       (let x (if (> x 1) 0 x))
       (if (< x 2) (option/or (get xs i) -1) -2))))
 (map #(peek [1 2 3 4] %) [0 1 2 3])
+
+;;; file: an-int-a-loop-compares-with-a-float-it-keeps-is-compared-as-an-int
+(fn tally [x f k]
+  (if (> x 3)
+    k
+    (tally (inc x) f
+           (+ k (if (> (to-float x) f) 1 0) (if (<= (to-float x) f) 10 0)
+              (if (< (to-float x) f) 100 0) (if (>= (to-float x) f) 1000 0)
+              (if (< (- f 0.0) (to-float x)) 10000 0)
+              (if (>= (- f 0.0) (to-float x)) 100000 0)
+              (if (> (- f 0.0) (to-float x)) 1000000 0)
+              (if (<= (- f 0.0) (to-float x)) 10000000 0)))))
+(let big (to-float (bit/shift-left 1 60)))
+(map #(tally -3 % 0)
+     [0.5 -0.5 -0.0 2.0 -2.5 3.0 1.9999999999999998 2.0000000000000004
+      -3.0000000000000004 big (- big) (* big 4.0) (* big 16.0) (- (* big 16.0))
+      (* big big) (- (* big big)) (/ 0.0 0.0) (/ 1.0 0.0) (- (/ 1.0 0.0))])

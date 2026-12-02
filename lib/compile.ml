@@ -126,6 +126,24 @@ let unset () = Obj.magic 0
 
 |}
 
+(* Printed where a program uses them. *)
+let int_bounds =
+  {|(* The Int an Int x within 2^53, which a Float holds exactly, is compared with
+   in place of Float f: x > f just when x > int_down max_int f, x <= f just when
+   x <= int_down min_int f, and int_up for < and >=. Past 2^60 every such x is
+   on one side; [nan], past them all, fails each test as NaN does. *)
+let[@inline] int_down nan (f : float) =
+  if f >= 0x1p60 then max_int
+  else if f > -0x1p60 then
+    (let t = int_of_float f in if float_of_int t > f then t - 1 else t)
+  else if f = f then min_int else nan
+let[@inline] int_up nan (f : float) =
+  if f >= 0x1p60 then max_int
+  else if f > -0x1p60 then
+    (let t = int_of_float f in if float_of_int t < f then t + 1 else t)
+  else if f = f then min_int else nan
+|}
+
 (* Where no par/ part can run, the main domain's cell alone: a loop that rounds
    tests no domain, and makes no call that sends its values to the stack. *)
 let one_cell =
@@ -2535,16 +2553,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* The parts of a loop worked out before it starts, by the name each has
      there. *)
   let before_loop = Ranges.Nodes.create 8 in
+  (* An Int compared with such a part, by its Float: the comparison, by the
+     Int's whole number worked out from the Float, the Int and the test; that
+     whole number, by the test and the Float. *)
+  let compared = Ranges.Nodes.create 8 and bounds = Ranges.Nodes.create 8 in
   (* The parts of a loop's [body] that read only the names [fixed], through
      keys and Float arithmetic, which never fail, in the order they are worked
      out: each let's value that is one, its name then joining [fixed], and
-     elsewhere each largest one that does arithmetic. *)
+     elsewhere each largest one that does arithmetic, and the whole number an
+     Int within 2^53 made a Float is compared with in place of one. *)
   let fixed_parts fixed (body : expr) =
-    let ops =
-      List.filter
-        (fun op -> Hashtbl.mem natives op && not (Rewrite.rebinds op body))
-        [ "+"; "-"; "*"; "/" ]
+    let natives_in =
+      List.filter (fun op -> Hashtbl.mem natives op && not (Rewrite.rebinds op body))
     in
+    let ops = natives_in [ "+"; "-"; "*"; "/" ] in
+    let tests = natives_in [ "<"; ">"; "<="; ">=" ] in
     let rec only fixed (e : expr) =
       match e.kind with
       | Var n -> List.mem n fixed
@@ -2560,6 +2583,37 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let rec arith (e : expr) =
       match e.kind with Call _ -> true | _ -> List.exists arith (Ast.children e)
     in
+    let to_float = natives_in [ "to-float" ] <> [] in
+    let int_side (a : expr) =
+      match a.kind with
+      | Call { func = { kind = Var "to-float"; _ }; args = [ x ] }
+        when to_float && rep_e x = RSmall && Ranges.safe (range x) ->
+          Some x
+      | _ -> None
+    in
+    let flip = function "<" -> ">" | ">" -> "<" | "<=" -> ">=" | _ -> "<=" in
+    (* Each comparison's whole number is a node of its own, the same at each
+       loop that works it out. *)
+    let whole fixed (e : expr) =
+      let side =
+        match e.kind with
+        | Call { func = { kind = Var op; _ }; args = [ a; b ] }
+          when List.mem op tests -> (
+            match (int_side a, int_side b) with
+            | Some x, None when rep_e b = RFloat && only fixed b -> Some (x, op, b)
+            | None, Some x when rep_e a = RFloat && only fixed a -> Some (x, flip op, a)
+            | _ -> None)
+        | _ -> None
+      in
+      match (side, Ranges.Nodes.find_opt compared e) with
+      | None, _ -> []
+      | Some _, Some (w, _, _) -> [ (w, None) ]
+      | Some (x, op, f), None ->
+          let w = { f with kind = f.kind } in
+          Ranges.Nodes.replace bounds w (op, f);
+          Ranges.Nodes.replace compared e (w, x, op);
+          [ (w, None) ]
+    in
     let rec go fixed (e : expr) =
       match e.kind with
       | Let { bindings = [ (b, v) ]; body; how = Names }
@@ -2569,7 +2623,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           (v, Some b.name) :: go (b.name :: fixed) body
       | _ when arith e && only fixed e -> [ (e, None) ]
       | Fn _ -> []
-      | _ -> List.concat_map (go fixed) (Ast.children e)
+      | _ ->
+          List.concat_map (go fixed) (Ast.children e) @ whole fixed e
     in
     go fixed body
   in
@@ -2671,6 +2726,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match e.kind with
     | _ when Ranges.Nodes.length before_loop > 0 && Ranges.Nodes.mem before_loop e ->
         Ranges.Nodes.find before_loop e
+    | _ when Ranges.Nodes.length bounds > 0 && Ranges.Nodes.mem bounds e ->
+        let op, f = Ranges.Nodes.find bounds e in
+        ( p "(int_%s %s %s)"
+            (if op = ">" || op = "<=" then "down" else "up")
+            (if op = ">" || op = ">=" then "max_int" else "min_int")
+            (want env RFloat f),
+          RSmall )
+    | Call _
+      when match Ranges.Nodes.find_opt compared e with
+           | Some (w, _, _) -> Ranges.Nodes.mem before_loop w
+           | None -> false ->
+        let w, x, op = Ranges.Nodes.find compared e in
+        let k = fst (Ranges.Nodes.find before_loop w) in
+        (p "((%s : int) %s %s)" (want env RSmall x) op k, RBool)
     | Int n | Hex n -> (
         match e.typed with
         | Literal (Known Num.Int) when rep_e e = RSmall ->
@@ -4607,6 +4676,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
   ^ (if parts then "" else one_cell)
+  ^ (if Ranges.Nodes.length bounds > 0 then int_bounds else "")
   ^ p "let () = Rt.places %d\n" !places
   ^ declarations
   ^ String.concat "" order_lines
