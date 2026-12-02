@@ -5133,3 +5133,14 @@ b
       (walk xs (inc i) (+ acc (weigh ys 0.5)) (if (= i 1) zs keep)))))
 (walk [1.0 2.0] 0 0.0 [])
 (walk [] 0 1.0 [5.0])
+
+;;; file: a-sum-of-infinite-floats-may-be-nan-which-a-clamp-keeps
+;; Floats made from Ints past 2^1024 are infinite, so their sum may be NaN, which the
+;; clamp keeps as 10, built as run.
+(fn clamped [x y]
+  (let a (min 5.0 (to-float x)))
+  (let b (max 3.0 (to-float y)))
+  (to-int (max 0.0 (min 10.0 (+ a b)))))
+(let big (bit/shift-left (option/or (string/to-int "1") 0) 1100))
+(clamped (- 0 big) big)
+(clamped 1 2)

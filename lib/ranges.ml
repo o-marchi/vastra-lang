@@ -843,6 +843,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         _ )
       when List.exists (fun r -> r.lo > r.hi) xs ->
         nothing
+    (* Floats may be infinite: inf + -inf is NaN. *)
+    | ("+" | "-"), [ a; b ], _ when float ->
+        let b = if n = "-" then negate b else b in
+        let r = plus a b in
+        if (a.lo = Float.neg_infinity && b.hi = Float.infinity)
+           || (a.hi = Float.infinity && b.lo = Float.neg_infinity)
+        then { r with nan = true }
+        else r
     | "+", [ a; b ], _ -> plus a b
     | "-", [ a; b ], _ -> minus a b
     | "*", [ a; _ ], [ { kind = Var x; _ }; { kind = Var y; _ } ] when x = y -> square a

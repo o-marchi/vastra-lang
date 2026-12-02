@@ -935,6 +935,12 @@
     "stderr": "",
     "stdout": "ticked: true, none after the pause: true, shown at a tick: true\n"
   },
+  "a-sum-of-infinite-floats-may-be-nan-which-a-clamp-keeps": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "clamped : (-> integer integer1 Int)\nbig : Int\n10 : Int\n4 : Int\n"
+  },
   "a-task-function-takes-an-action": {
     "exit": 0,
     "mode": "file",
