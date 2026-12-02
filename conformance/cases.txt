@@ -4835,3 +4835,15 @@ seen
 (fn hard [v] (scaled-at v 0 (bit/shift-left 1 70)))
 (soft [200])
 (hard [200])
+
+;;; file: a-function-passed-to-one-that-calls-it-takes-that-calls-numbers
+(fn twice [f x] (f (f x)))
+(fn square [x] (* x x))
+(fn keep [f] f)
+(fn paint [px i colour] (set px i colour))
+(fn each [px draw k] (if (= k 3) px (each (draw px k) draw (inc k))))
+(twice square 100000)
+(twice #(+ % 1) 5)
+((keep square) 3037000500)
+(buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (* %2 300)) 0))
+(buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (bit/shift-left %2 70)) 0))

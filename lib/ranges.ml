@@ -115,7 +115,7 @@ end)
 (* The range of every number of [entries]: [cell] tells a name the program
    changes, [plain] a value defined once. *)
 let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
-    ?(lambdas = Nodes.create 1) ~cell ~plain entries =
+    ?(lambdas = Nodes.create 1) ?(fn_params = Hashtbl.create 1) ~cell ~plain entries =
   let each f =
     List.iter (fun (top, _, _) ->
         match top with
@@ -388,6 +388,109 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
               ps)
           ps)
     fns;
+  (* A function passed to one that only calls it or passes it on, to one that
+     does the same: each such parameter's functions, so a call through it calls
+     them with its numbers, and they are not called with anything. *)
+  let callable = Hashtbl.create 8 and changed = ref true in
+  Hashtbl.iter
+    (fun f (l : lambda) ->
+      if not (Hashtbl.mem as_value f) then
+        List.iteri
+          (fun i (b : binding) ->
+            if not (rebinds b.name l.body) then Hashtbl.replace callable (f, i) ())
+          l.params)
+    fns;
+  let drop k =
+    if Hashtbl.mem callable k then (
+      Hashtbl.remove callable k;
+      changed := true)
+  in
+  let params_of f (l : lambda) =
+    List.concat
+      (List.mapi
+         (fun i (b : binding) ->
+           if Hashtbl.mem callable (f, i) then [ (b.name, (f, i)) ] else [])
+         l.params)
+  in
+  let rec scan ps (e : expr) =
+    match e.kind with
+    | Var n -> Option.iter drop (List.assoc_opt n ps)
+    | Call { func = { kind = Var n; _ }; args } when List.mem_assoc n ps ->
+        List.iter (scan ps) args
+    | Call { func = { kind = Var g; _ }; args } when Hashtbl.mem fns g ->
+        let fits = List.length (Hashtbl.find fns g).params = List.length args in
+        List.iteri
+          (fun j (a : expr) ->
+            match a.kind with
+            | Var n when List.mem_assoc n ps ->
+                if not (fits && Hashtbl.mem callable (g, j)) then drop (List.assoc n ps)
+            | Var n when Hashtbl.mem fns n -> if not fits then drop (g, j)
+            | Fn _ when fits -> scan ps a
+            | _ ->
+                drop (g, j);
+                scan ps a)
+          args
+    | _ -> List.iter (scan ps) (Ast.children e)
+  in
+  let bodies go =
+    List.iter
+      (fun (top, _, _) ->
+        match top with
+        | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.mem fns name.name ->
+            go (params_of name.name l) l.body
+        | Def { value = e; _ } | Expr e | On { handler = e; _ } -> go [] e
+        | View { place; draw; _ } ->
+            go [] place;
+            go [] draw
+        | _ -> ())
+      entries
+  in
+  while !changed do
+    changed := false;
+    bodies scan
+  done;
+  let flows = Hashtbl.create 8 and passed = Nodes.create 8 and through = Nodes.create 8 in
+  let lambda_keys = Nodes.create 8 in
+  let key (f : expr) =
+    match Nodes.find_opt lambda_keys f with
+    | Some k -> k
+    | None ->
+        let k = Printf.sprintf "#fn%d" (Nodes.length lambda_keys) in
+        Nodes.replace lambda_keys f k;
+        k
+  in
+  let targets k = Option.value (Hashtbl.find_opt flows k) ~default:[] in
+  let add k t =
+    if not (List.mem t (targets k)) then (
+      Hashtbl.replace flows k (t :: targets k);
+      changed := true)
+  in
+  let rec flow ps (e : expr) =
+    (match e.kind with
+    | Call { func = { kind = Var g; _ }; args } when Hashtbl.mem fns g ->
+        List.iteri
+          (fun j (a : expr) ->
+            if Hashtbl.mem callable (g, j) then
+              match a.kind with
+              | Var n when List.mem_assoc n ps ->
+                  List.iter (add (g, j)) (targets (List.assoc n ps))
+              | Var n ->
+                  Nodes.replace passed a ();
+                  add (g, j) n
+              | _ ->
+                  Nodes.replace passed a ();
+                  add (g, j) (key a))
+          args
+    | Call { func = { kind = Var n; _ }; _ } when List.mem_assoc n ps ->
+        Nodes.replace through e (List.assoc n ps)
+    | _ -> ());
+    List.iter (flow ps) (Ast.children e)
+  in
+  changed := true;
+  while !changed do
+    changed := false;
+    bodies flow
+  done;
   let along =
     ref []
     (* the derived indices of the function looked at *)
@@ -508,6 +611,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
        holds nothing, and a Some made here what it was made with. *)
     | Var "None" -> nothing
     | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
+    | Var n when Hashtbl.mem fns n && Nodes.mem passed e -> any
     | Var n when Hashtbl.mem fns n ->
         (* A function as a value may be called with anything. *)
         called n (List.map (fun _ -> any) (Hashtbl.find fns n).params);
@@ -558,6 +662,13 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let whole = Option.value (quotient scrutinee) ~default:(range_of scrutinee) in
         let arm ((pat : pattern), b) = range (bound pat whole @ env) b in
         match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
+    | Fn l when Nodes.mem passed e ->
+        let k = key e in
+        (match Hashtbl.find_opt assumed k with
+        | Some rs when List.length rs = List.length l.params ->
+            gather giving k (called_with e l rs env)
+        | _ -> ());
+        any
     | Fn l ->
         ignore (called_with e l (List.map (fun _ -> any) l.params) env);
         any
@@ -613,6 +724,18 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         by_type e
     | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
         apply e n args (List.map r args)
+    | Call { args; _ } when Nodes.mem through e ->
+        let xs = List.map r args in
+        List.fold_left
+          (fun acc t ->
+            union acc
+              (if Hashtbl.mem fns t then apply e t args xs
+               else (
+                 called t xs;
+                 meet (Option.value (Hashtbl.find_opt gives t) ~default:nothing)
+                   (by_type e))))
+          nothing
+          (targets (Nodes.find through e))
     | Call { func = { kind = Var n; _ }; args }
       when List.mem_assq (List.assoc n env) !locals ->
         let f = List.assq (List.assoc n env) !locals and rs = List.map r args in
@@ -988,6 +1111,25 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     let rec narrow k = if k > 0 && pass () then narrow (k - 1) in
     narrow 10;
     Nodes.iter (Nodes.replace lambdas) giving_lambdas;
+    (* What the functions a parameter may be take and give, for [fn_params]: a
+       printer may type the parameter with them. *)
+    Hashtbl.iter
+      (fun k ts ->
+        let one t =
+          Option.map
+            (fun rs -> (rs, Option.value (Hashtbl.find_opt gives t) ~default:nothing))
+            (Hashtbl.find_opt assumed t)
+        in
+        match List.filter_map one ts with
+        | [] -> ()
+        | f :: fs ->
+            let join (rs, r) (rs', r') =
+              if List.length rs = List.length rs' then
+                (List.map2 union rs rs', union r r')
+              else (List.map (fun _ -> any) rs, any)
+            in
+            Hashtbl.replace fn_params k (List.fold_left join f fs))
+      flows;
     (* What each key holds, for [keys]: a printer may give a field its type. *)
     Hashtbl.iter
       (fun k r -> if not (Hashtbl.mem outside k) then Hashtbl.replace keys k r)

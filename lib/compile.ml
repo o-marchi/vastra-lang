@@ -818,17 +818,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* What each number may be; a copy's nodes take their original's. *)
   let analyse entries =
     let assumed = Hashtbl.create 64 and keys = Hashtbl.create 32 in
-    let lambdas = Ranges.Nodes.create 64 in
-    ( Ranges.analyse ~assumed ~keys ~lambdas
+    let lambdas = Ranges.Nodes.create 64 and fn_params = Hashtbl.create 8 in
+    ( Ranges.analyse ~assumed ~keys ~lambdas ~fn_params
         ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
         ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
         entries,
       assumed,
       keys,
-      lambdas )
+      lambdas,
+      fn_params )
   in
-  let ((range_of, _, _, _) as first) = analyse entries in
-  let entries, (range_of, assumed, keys, lambdas) =
+  let ((range_of, _, _, _, _) as first) = analyse entries in
+  let entries, (range_of, assumed, keys, lambdas, fn_params) =
     match within_int range_of entries with
     | Some guarded -> (guarded, analyse guarded)
     | None -> (entries, first)
@@ -960,6 +961,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | _ -> None
   in
   let small t node = small_rep t (range node) <> None in
+  (* A parameter that is a function, typed as the functions passed to it take
+     and give their numbers. *)
+  let fn_rep t (rs, r) =
+    match close t with
+    | Fun (ps, res, _) when List.length ps = List.length rs ->
+        let one t r = Option.value (small_rep t r) ~default:(rep_of t) in
+        RFn (List.map2 one ps rs, one res r)
+    | _ -> rep_of t
+  in
   let rep_e e =
     match type_of e with
     | Some t when small t e -> Option.get (small_rep t (range e))
@@ -1199,6 +1209,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       match (t, calls) with
       | Some t, Some rs when small_rep t (List.nth rs i) <> None ->
           Option.get (small_rep t (List.nth rs i))
+      | Some t, _ when Option.is_some name && Hashtbl.mem fn_params (Option.get name, i)
+        ->
+          fn_rep t (Hashtbl.find fn_params (Option.get name, i))
       | t, _ -> Option.fold t ~none:RValue ~some:rep_of
     in
     let result =

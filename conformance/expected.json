@@ -323,6 +323,12 @@
     "stderr": "",
     "stdout": "type Best\nscan : (->? [Float] (->? a Int a) a Int a)\nbetter : (-> {:at Int, :score Float} [Float] Float Int {:at Int, :score Float})\nbest : (-> [Float] Float {:at Int, :score Float})\n{:at 1, :score 3.75} : {:at Int, :score Float}\n{:at -1, :score -1000.0} : {:at Int, :score Float}\n"
   },
+  "a-function-passed-to-one-that-calls-it-takes-that-calls-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "twice : (->? (->? a a) a a)\nsquare : (-> number number)\nkeep : (-> a a)\npaint : (-> (vector a) Int a (vector a))\neach : (->? a (->? a number a) number a)\n100000000000000000000 : Int\n7 : Int\n9223372037000250000 : Int\n[0 300 600] : [Int]\n[0 1180591620717411303424 2361183241434822606848] : [Int]\n"
+  },
   "a-function-reads-a-let-below-it": {
     "exit": 0,
     "mode": "file",
