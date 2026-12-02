@@ -1397,6 +1397,12 @@
     "stderr": "",
     "stdout": "walk : (-> [number] number number)\nv : [Int]\n36 : Int\n[[5 7] [13] [5 7 11 13] [5 7 11 13] []] : [[Int]]\nNone : (Option Int)\nbig : [Int]\n(Some 100000000000000000000) : (Option Int)\n[[3] [100000000000000000000 3]] : [[Int]]\nbytes : [Int]\n(Some 1) : (Option Int)\n[[3 250] [1 2 3]] : [[Int]]\n"
   },
+  "fixed-width-arithmetic-chains": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "mix8 : (-> number number1 U8)\n[6 15 16] : [U8]\nchain : (-> number number1 U32)\n[4294967284 626627294 1640531522 3591607772] : [U32]\nsigned : (-> number I16)\n[24461 -26072 -30000] : [I16]\n"
+  },
   "fixed-width-edges-in-javascript": {
     "exit": 0,
     "mode": "file",

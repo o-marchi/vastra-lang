@@ -1720,6 +1720,16 @@ cond
 (map (fn [i] (to-int (/ (to-float i) 3.0))) [0 5 -7])
 (map (fn [x] (to-int (* (sqrt x) 2.0))) [4.0 -1.0 2.25])
 
+;;; file: fixed-width-arithmetic-chains
+;; Arithmetic on fixed-width Ints keeps to their bits at its end in a build, not
+;; at each step; a shift between still sees the bits kept.
+(fn mix8 [a b] (+ (bit/shift-right (* (to-u8 a) (to-u8 b)) 4) (to-u8 1)))
+(map (fn [a] (mix8 a 3)) [200 -7 255])
+(fn chain [x y] (- (* (to-u32 x) 2654435761) (+ (to-u32 y) 7)))
+(map (fn [x] (chain x (- 5 x))) [0 -3 4294967295 123456789012])
+(fn signed [x] (* (+ (to-i16 x) 30000) 3))
+(map signed [-1 5000 -40000])
+
 ;;; file: number-on-string
 (* "a" 2)
 

@@ -1182,7 +1182,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   (* A native called at OCaml types, as it behaves in Builtins; None leaves the
      call to the native, through Value.t. *)
-  let rec typed_native ?(result = RValue) ?(ranges = []) n (xs : (string * rep) list) =
+  let rec typed_native ?(result = RValue) ?(ranges = []) ?(loose = false) n
+      (xs : (string * rep) list) =
+    (* [loose]: the arithmetic the call is in keeps it to its type's bits. *)
+    let wrap f code = if loose then code else wrap f code in
     (* A byte vector is an int array to every native but these. *)
     let xs =
       let takes =
@@ -1572,6 +1575,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         lambda (List.map rep_of ps)
     | _ -> None
   in
+  let loose = Ranges.Nodes.create 64 in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
@@ -1910,9 +1914,30 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
            && match typed with Told_type _ -> false | _ -> true -> (
+        (* Arithmetic on fixed-width Ints keeps to their bits at its end; what it
+           takes from more of it, or from a to-u32 or the like, needn't. *)
+        (match (unversioned n, rep_e e) with
+        | ("+" | "-" | "*"), RFixed f ->
+            let wraps = function
+              | "+" | "-" | "*" | "to-u8" | "to-u16" | "to-u32" | "to-i8" | "to-i16"
+              | "to-i32" ->
+                  true
+              | _ -> false
+            in
+            List.iter
+              (fun (a : expr) ->
+                match a.kind with
+                | Call { func = { kind = Var m; _ }; _ }
+                  when wraps (unversioned m)
+                       && (not (List.mem_assoc m env))
+                       && rep_e a = RFixed f ->
+                    Ranges.Nodes.replace loose a ()
+                | _ -> ())
+              args
+        | _ -> ());
         let typed xs =
-          let ranges = List.map range args in
-          match typed_native ~result:(rep_e e) ~ranges (unversioned n) xs with
+          let ranges = List.map range args and loose = Ranges.Nodes.mem loose e in
+          match typed_native ~result:(rep_e e) ~ranges ~loose (unversioned n) xs with
           | Some x -> x
           | None -> raise Exit
         in
