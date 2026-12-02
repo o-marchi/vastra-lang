@@ -5348,3 +5348,18 @@ b
   (str (buffer/freeze (get s :px)) " " n))
 (striped 4)
 (striped 8)
+
+;;; file: a-vector-a-loop-lends-is-kept-for-its-next-start-and-a-start-inside-makes-its-own
+(fn weigh [xs::[Float] k] (if (< k 0.0) (weigh xs 0.0) (reduce + 0.0 (map #(* % k) xs))))
+(fn spread [xs::[Float] i acc f]
+  (if (>= i 2)
+    acc
+    (do
+      (let ys (map-indexed (fn [j x] (+ x (to-float (+ i j)))) xs))
+      (let inner (f i))
+      (spread xs (inc i) (+ acc inner (weigh ys 0.5)) f))))
+(fn flat [k] (to-float k))
+(fn deep [k] (spread [10.0 20.0] 0 (to-float k) flat))
+(spread [1.0 2.0] 0 0.0 deep)
+(spread [4.0] 0 0.0 flat)
+(spread [1.0 2.0 3.0 4.0] 0 0.0 deep)

@@ -3606,6 +3606,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      the result and stops. [inside]: printed where it is called instead, with
      the arguments of that call, and the variables of the caller's record its
      parameter j takes as its own, where each end leaves what it gives. *)
+  let one_domain = not parts in
   let rec looping ?inside ~f fname (l : lambda) (ps, r) =
     let refs = List.map (fun _ -> name "p") ps in
     let again = name "again" and out = name "out" and stopped = ref false in
@@ -3788,13 +3789,27 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | RUnit -> "()"
       | _ -> "(unset ())"
     in
-    let bufs =
-      List.map
-        (fun v ->
-          let buf = name "buf" in
-          Ranges.Nodes.replace lending v buf;
-          p "let %s = ref [||] in " buf)
-        (turns fname l.body)
+    (* Where one domain runs the program, the vector a loop's turns lend is
+       kept for its next start, as allocating it is a call into C; a start
+       inside one that uses it, through a call, makes its own. *)
+    let bufs, freed =
+      List.split
+        (List.map
+           (fun v ->
+             let buf = name "buf" in
+             Ranges.Nodes.replace lending v buf;
+             if not one_domain then (p "let %s = ref [||] in " buf, "")
+             else
+               let lent = name "lent" and busy = name "busy" and own = name "own" in
+               early :=
+                 p "let %s : %s ref = ref [||] and %s = ref false\n" lent
+                   (ocaml_type (rep_e v)) busy
+                 :: !early;
+               ( p "let %s = not !%s in let %s = if %s then (%s := true; %s) else \
+                    ref [||] in "
+                   own busy buf own busy lent,
+                 p "if %s then %s := false; " own busy ))
+           (turns fname l.body))
     in
     (* The length of a vector it passes on as it is, worked out once. *)
     let once =
@@ -3858,7 +3873,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     let starts = each (fun x _ source part -> start x source part)
     and turns = each (fun x b _ part -> turn x b part) in
-    p "(%s%s)" (String.concat "" bufs)
+    let lent loop =
+      if bufs = [] then loop
+      else
+        let v = name "v" in
+        p "(%slet %s = %s in %s%s)" (String.concat "" bufs) v loop
+          (String.concat "" freed) v
+    in
+    lent
     @@
     match (inside, stop) with
     | _, Some (test, first, last) ->
