@@ -260,6 +260,14 @@ let rec fields_of x names (e : expr) =
       { e with kind = Var (List.assoc key names) }
   | _ -> Rewrite.map_children (fields_of x names) e
 
+(* Written out whole, as [] or {:a 1}: the same whenever it is made. *)
+let rec written (e : expr) =
+  match e.kind with
+  | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ -> true
+  | Vector es -> List.for_all written es
+  | Record fs -> List.for_all (fun (_, v) -> written v) fs
+  | _ -> false
+
 let rec plainer (e : expr) =
   let e = Rewrite.map_children plainer e in
   let let_ (b, v) body =
@@ -291,6 +299,29 @@ let rec plainer (e : expr) =
       }
     when n = b.name && occurrences n m = 1 ->
       { m with kind = Match { scrutinee = v; clauses } }
+  (* So with a value written out whole named between, as an inlined option/or
+     names its default: what is matched is made after it. *)
+  | Let
+      {
+        bindings = [ (b, v) ];
+        body =
+          {
+            kind =
+              Let
+                {
+                  bindings = [ (d, w) ];
+                  body =
+                    { kind = Match { scrutinee = { kind = Var n; _ }; clauses }; _ } as m;
+                  how = Names;
+                };
+            _;
+          } as inner;
+        how = Names;
+      }
+    when n = b.name && d.name <> b.name && written w
+         && occurrences n inner = 1
+         && not (List.mem d.name (Rewrite.free v)) ->
+      let_ (d, w) { m with kind = Match { scrutinee = v; clauses } }
   | Let { bindings = [ (b, { kind = Record fields; _ }) ]; body; how = Names }
     when only_keys b.name body
          && (not (Rewrite.rebinds b.name body))

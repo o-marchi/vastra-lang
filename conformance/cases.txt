@@ -4559,3 +4559,14 @@ cell.vas
 (fn deep [cube::[[[Int]]] i j k] (option/or (get cube i j k) 0))
 (deep [[[1 2] [3]] [[4]]] 0 1 0)
 (deep [[[1 2] [3]] [[4]]] 1 0 3)
+
+;;; file: an-inlined-option-or-with-a-default-written-out-reads-the-element-itself
+(fn row-of [rows::[[Float]] i] (option/or (get rows i) []))
+(fn at [rows::[[Float]] i j] (option/or (get (option/or (get rows i) []) j) -1.0))
+(at [[1.0 2.0] [3.0]] 0 1)
+(at [[1.0 2.0] [3.0]] 4 0)
+(row-of [[1.0 2.0] [3.0]] 1)
+(row-of [[1.0 2.0] [3.0]] 2)
+(fn pick [xs::[{:n Int}] i] (option/or (get xs i) {:n -1}))
+(pick [{:n 5}] 0)
+(pick [{:n 5}] 3)
