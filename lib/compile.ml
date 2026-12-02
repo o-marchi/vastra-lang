@@ -708,6 +708,39 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     if all_floats i then o ^ "f" else o
   in
+  (* A record with Floats beside other fields keeps two or more of them in a
+     record of their own, r'f, which OCaml lays flat: it would box each. *)
+  let apart i k =
+    let fs = Dynarray.get record_fields i in
+    field_rep i k = RFloat
+    && (not (all_floats i))
+    && List.length (List.filter (fun (_, r) -> r = RFloat) fs) >= 2
+  in
+  let read i k c =
+    if apart i k then p "(%s).r%d'f.%s" c i (field i k) else p "(%s).%s" c (field i k)
+  in
+  let fields_of i fields =
+    let set (k, c) = p "%s = %s" (field i k) c in
+    let near, far = List.partition (fun (k, _) -> not (apart i k)) fields in
+    (List.map set near, List.map set far)
+  in
+  (* A record [i] of order [o], from each field's code. *)
+  let built i o fields =
+    let near, far = fields_of i fields in
+    let far =
+      if far = [] then [] else [ p "r%d'f = { %s }" i (String.concat "; " far) ]
+    in
+    p "{ r%d' = %s; %s }" i o (String.concat "; " (near @ far))
+  in
+  (* [x], a record [i], with new code for some fields. *)
+  let with_fields i x fields =
+    let near, far = fields_of i fields in
+    let far =
+      if far = [] then []
+      else [ p "r%d'f = { %s.r%d'f with %s }" i x i (String.concat "; " far) ]
+    in
+    p "{ %s with %s }" x (String.concat "; " (near @ far))
+  in
   let kind buffer = if buffer then "Buffer" else "Vector" in
   let rec box r code =
     match r with
@@ -1391,12 +1424,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | RRecord i ->
             let o = order i (List.map fst fields) in
             ordered (List.map snd fields) (fun vs ->
-                let set (k, _) (c, h) =
-                  p "%s = %s" (field i k) (coerce h (field_rep i k) c)
-                in
-                ( p "{ r%d' = %s; %s }" i o
-                    (String.concat "; " (List.map2 set fields vs)),
-                  RRecord i ))
+                let set (k, _) (c, h) = (k, coerce h (field_rep i k) c) in
+                (built i o (List.map2 set fields vs), RRecord i))
         | _ ->
             let field (k, _) (c, h) = p "(%S, %s)" k (box h c) in
             ordered (List.map snd fields) (fun vs ->
@@ -1405,7 +1434,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                   RValue )))
     | Get { key; record } -> (
         match gen env record with
-        | c, RRecord i -> (p "(%s).%s" c (field i key), field_rep i key)
+        | c, RRecord i -> (read i key c, field_rep i key)
         | c, h -> (p "(Rt.get %S %s)" key (box h c), RValue))
     | Read { target; path } -> (
         let c, h = gen env target in
@@ -1721,13 +1750,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               | _ -> p "%s.r%d'" x i
             in
             let carry (k, r) =
-              let old = p "%s.%s" x (field i k) in
-              p "%s = %s" (field j k)
-                (if k = key then leaf old (field_rep i k) r
-                 else coerce (field_rep i k) r old)
+              let old = read i k x in
+              ( k,
+                if k = key then leaf old (field_rep i k) r
+                else coerce (field_rep i k) r old )
             in
-            p "(let %s = %s in { r%d' = %s; %s })" x c j order
-              (String.concat "; " (List.map carry (Dynarray.get record_fields j))))
+            p "(let %s = %s in %s)" x c
+              (built j order (List.map carry (Dynarray.get record_fields j))))
     | _ -> None
   (* A path of keys only, through typed records: its code, from the target's. *)
   and keys_only h path =
@@ -1735,7 +1764,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _, [] -> Some (Fun.id, h)
     | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
         Option.map
-          (fun (code, r) -> ((fun c -> code (p "(%s).%s" c (field i k))), r))
+          (fun (code, r) -> ((fun c -> code (read i k c)), r))
           (keys_only (field_rep i k) rest)
     | _ -> None
   (* A path of keys, an index into a typed vector, then keys into its element:
@@ -1882,8 +1911,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         Option.map
           (fun inner c ->
             let x = name "r" and v = name "v" in
-            let old = p "%s.%s" x (field i k) in
-            let copy = p "{ %s with %s = %s }" x (field i k) v in
+            let old = read i k x in
+            let copy = with_fields i x [ (k, v) ] in
             (* A buffer changed in place is the same array: the map stays as it is. *)
             let kept =
               match field_rep i k with
@@ -2245,27 +2274,30 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     else
       let decl i =
         let fs = Dynarray.get record_fields i in
-        p "r%d = { r%d' : %s; %s }" i i
+        let typed fs =
+          List.map (fun (k, r) -> p "%s : %s" (field i k) (ocaml_type r)) fs
+        in
+        let near, far = List.partition (fun (k, _) -> not (apart i k)) fs in
+        let floats = if far = [] then [] else [ p "r%d'f : r%df" i i ] in
+        p "r%d = { r%d' : %s; %s }%s" i i
           (if all_floats i then "float" else "int")
-          (String.concat "; "
-             (List.map (fun (k, r) -> p "%s : %s" (field i k) (ocaml_type r)) fs))
+          (String.concat "; " (typed near @ floats))
+          (if far = [] then ""
+           else p "\nand r%df = { %s }" i (String.concat "; " (typed far)))
       in
       let convert i =
         let fs = Dynarray.get record_fields i in
         let o = if all_floats i then p "(int_of_float r.r%d')" i else p "r.r%d'" i in
         p
           "box_r%d (r : r%d) = Rt.record %s [ %s ]\n\
-           and unbox_r%d v = let o, fs = Rt.fields v in { r%d' = %s; %s }"
+           and unbox_r%d v = let o, fs = Rt.fields v in %s"
           i i o
           (String.concat "; "
-             (List.map (fun (k, r) -> p "(%S, %s)" k (box r (p "r.%s" (field i k)))) fs))
-          i i
-          (if all_floats i then "float o" else "o")
-          (String.concat "; "
-             (List.map
-                (fun (k, r) ->
-                  p "%s = %s" (field i k) (unbox r (p "(List.assoc %S fs)" k)))
-                fs))
+             (List.map (fun (k, r) -> p "(%S, %s)" k (box r (read i k "r"))) fs))
+          i
+          (built i
+             (if all_floats i then "float o" else "o")
+             (List.map (fun (k, r) -> (k, unbox r (p "(List.assoc %S fs)" k))) fs))
       in
       "type "
       ^ String.concat "\nand " (List.init count decl @ List.map fst variants)

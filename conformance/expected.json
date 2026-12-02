@@ -659,6 +659,12 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n  | (add! 1)\n  |       ^\n  = in argument 1 of `add!`\n  = `log` holds [String], fixed by `shown!`\n",
     "stdout": "vastra> log : [?log]\nadd! : (->! ?log Unit)\nshown! : (-> String)\nvastra> [String]\nvastra> vastra> vastra> \n"
   },
+  "a-record-of-floats-and-other-fields-reads-writes-and-prints-them-all": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Bird\nhatch : (-> a {:x Float, :y Float, :vx Float, :id a, :hidden Bool})\nslow : (-> {:x Float, :y Float, :vx Float, :id Int, :hidden Bool} {:x Float, :y Float, :vx Float, :id Int, :hidden Bool})\ntag : (-> {:x Float, :y Float, :vx Float, :id Int, :hidden Bool} {:x Float, :y Float, :vx Float, :id String, :hidden Bool})\nspeeds : (-> [{:x Float, :y Float, :vx Float, :id Int, :hidden Bool}] Float)\n{:x 1.0, :y 2.0, :vx 0.5, :id 1, :hidden false} : {:x Float, :y Float, :vx Float, :id Int, :hidden Bool}\n{:x 1.0, :y 2.0, :vx 0.25, :id 2, :hidden false} : {:x Float, :y Float, :vx Float, :id Int, :hidden Bool}\n{:x 1.0, :y 2.0, :vx 0.5, :id \"bird 3\", :hidden false} : {:x Float, :y Float, :vx Float, :id String, :hidden Bool}\n0.75 : Float\n2.0 : Float\n"
+  },
   "a-redefined-plus-is-called-as-written": {
     "exit": 0,
     "mode": "repl",
