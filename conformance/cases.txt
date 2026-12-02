@@ -4894,3 +4894,26 @@ seen
 (fn halved [k] (bit/shift-right (wide) k))
 (halved 4)
 (halved 90)
+
+;;; file: a-loop-called-from-one-place-gives-its-map-into-its-callers-names
+(type Sum {:n Int :total Float :big Int})
+(fn run-of [xs::[Float] s::Sum k end limit]
+  (cond [(>= k end) s]
+        [(> (get s :total) limit)
+         (do
+           (let half {:n (get s :n) :total (/ (get s :total) 2.0) :big (get s :big)})
+           half)]
+        [(= k 3) {:big (* (get s :big) 4294967296) :n (get s :n) :total (get s :total)}]
+        [_ (run-of xs
+                       {:n (inc (get s :n))
+                        :total (+ (get s :total) (option/or (get xs k) 0.0))
+                        :big (get s :big)}
+                       (inc k) end limit)]))
+(fn rows [xs::[Float] s::Sum row]
+  (if (>= row 3)
+    s
+    (rows xs (run-of xs s (* row 2) (+ (* row 2) 2) (+ 10.0 (to-float (get s :n))))
+          (inc row))))
+(rows [1.0 2.0 3.0 4.0 5.0 6.0] {:n 0 :total 0.0 :big 3} 0)
+(rows [9.0 9.0 9.0 9.0 9.0 9.0] {:n 0 :total 0.0 :big 3} 0)
+(rows [] {:n 5 :total 0.5 :big (bit/shift-left 1 70)} 0)

@@ -912,21 +912,12 @@ let program ~show ?(typed = []) ?entry path source =
 
   (* A loop called from one place is printed there, inside its caller: no call,
      and a record it gives back can be its fields instead. *)
-  (* The arguments of each call [self] makes to itself at the end. *)
-  let rec self_args self (e : expr) =
-    match e.kind with
-    | Call { func = { kind = Var n; _ }; args } when n = self -> [ args ]
-    | If { then_branch; else_branch; _ } -> self_args self then_branch @ self_args self else_branch
-    | Match { clauses; _ } -> List.concat_map (fun (_, b) -> self_args self b) clauses
-    | Let { body; _ } | Par_let { body; _ } -> self_args self body
-    | _ -> []
-  in
   let loops = Hashtbl.create 16 in
   if not !live_page then
   Hashtbl.iter
     (fun n (l : lambda) ->
-      if tail_calls n l.body && (not (closes l.body)) && (not (gives_task n || Hashtbl.mem as_value n))
-         && Hashtbl.find_opt calls n = Some (1 + List.length (self_args n l.body))
+      if tail_calls n l.body && (not (closes l.body)) && (not (gives_task n))
+         && called_once (calls, as_value) n l
       then Hashtbl.replace loops n l)
     fns;
   let inlinable env (e : expr) =
