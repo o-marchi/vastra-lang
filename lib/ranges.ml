@@ -491,26 +491,17 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     changed := false;
     bodies flow
   done;
-  (* The parameters a function's calls to itself pass on unchanged: those
-     calls give them nothing new, so they take only the other calls' numbers,
-     and a bound widened away while those grew is found again. *)
+  (* The parameters a function never binds again: a call to itself that
+     passes one on unchanged gives it nothing new, so it takes only the other
+     calls' numbers, and a bound widened away while those grew is found again,
+     even where other calls to itself change it. *)
   let unchanged = Hashtbl.create 16 and current = ref "" in
   Hashtbl.iter
     (fun n (l : lambda) ->
-      let self = List.filter_map (fun (s, args) -> if s then Some args else None) in
-      match self (Hashtbl.find_all sites n) with
-      | [] -> ()
-      | calls ->
-          List.iteri
-            (fun i (b : binding) ->
-              let passes args =
-                match List.nth_opt args i with
-                | Some { kind = Var v; _ } -> v = b.name
-                | _ -> false
-              in
-              if List.for_all passes calls && not (rebinds b.name l.body) then
-                Hashtbl.replace unchanged (n, i) ())
-            l.params)
+      List.iteri
+        (fun i (b : binding) ->
+          if not (rebinds b.name l.body) then Hashtbl.replace unchanged (n, i) b.name)
+        l.params)
     fns;
   let along =
     ref []
@@ -781,10 +772,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     let float = named (type_of e) = "Float" in
     (match Hashtbl.find_opt fns n with
     | Some l when List.length l.params = List.length xs ->
-        let given i x =
-          if n = !current && Hashtbl.mem unchanged (n, i) then nothing else x
+        let given i (x, (a : expr)) =
+          match a.kind with
+          | Var p when n = !current && Hashtbl.find_opt unchanged (n, i) = Some p ->
+              nothing
+          | _ -> x
         in
-        called n (List.mapi given xs)
+        let each = List.length args = List.length xs in
+        called n (if each then List.mapi given (List.combine xs args) else xs)
     | _ -> ());
     match (n, xs, args) with
     (* Shifted right by k or more, a number is at most 2^k times smaller, but

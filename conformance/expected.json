@@ -701,6 +701,12 @@
     "stderr": "type error: `each` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> a-parameter-given-to-par_map-takes-no-action.vas:4:8\n  |\n4 | (each! hit! [1 2])\n  |        ^^^^\n  = in argument 1 of `each`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
+  "a-parameter-passed-on-unchanged-by-some-calls-to-itself-keeps-its-bound": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "last-seen : (-> Int Int Int Int)\nrows : (-> Int Int Int)\n104485341341305 : Int\n"
+  },
   "a-parameter-passed-on-unchanged-keeps-a-number-found-late": {
     "exit": 0,
     "mode": "file",
