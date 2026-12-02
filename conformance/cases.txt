@@ -4822,3 +4822,9 @@ seen
 (doubling 1 70)
 (carry (doubling 1 70) 3)
 (carry 5 3)
+
+;;; file: reduce-gives-its-start-or-what-its-function-gives
+(fn product [xs::[Int]] (reduce (fn [acc x] (* acc x)) 1 xs))
+(fn longest [xs::[Int]] (reduce (fn [acc x] (max acc x)) 0 xs))
+(product [1000000 1000000 1000000 1000000])
+(longest [3 9 4])

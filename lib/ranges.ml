@@ -596,9 +596,18 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           args = [ ({ kind = Fn ({ params = [ _; _ ]; _ } as l); _ } as f); init; v ];
         }
       when not (List.mem_assoc n env) ->
-        ignore (r init);
-        ignore (called_with f l [ any; r v ] env);
-        by_type e
+        (* What it gives is the start or what the function gives, again and
+           again: a few times until that settles, or anything. *)
+        let xs = r v in
+        let rec settle acc k =
+          let next = union acc (called_with f l [ acc; xs ] env) in
+          if next = acc then acc
+          else if k = 0 then (
+            ignore (called_with f l [ by_type e; xs ] env);
+            by_type e)
+          else settle next (k - 1)
+        in
+        settle (r init) 2
     | Call { func = { kind = Var c; _ }; args } when slotted c ->
         List.iteri (fun i a -> gather storing (slot c i) (r a)) args;
         by_type e

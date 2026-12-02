@@ -2933,6 +2933,12 @@
     "stderr": "name error: `add-base` cannot be used here: it depends on `base`, which was just redefined with a new type\n  | (let base \"text\") (add-base 1)\n  |                    ^^^^^^^^\n  = redefine `add-base` in this submission too, or use it in the next one\n",
     "stdout": "vastra> base : Int\nvastra> add-base : (-> Int Int)\nvastra> vastra> 10 : Int\nvastra> vastra> \n"
   },
+  "reduce-gives-its-start-or-what-its-function-gives": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "product : (-> [Int] Int)\nlongest : (-> [Int] Int)\n1000000000000000000000000 : Int\n9 : Int\n"
+  },
   "remainders-quotients-and-bits-keep-negative-numbers": {
     "exit": 0,
     "mode": "file",
