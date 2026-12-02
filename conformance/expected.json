@@ -149,6 +149,12 @@
     "stderr": "syntax error: this clause changes `total`, which is not its own name\n --> a-clause-that-gives-a-value-changes-only-its-own-names.vas:4:10\n  |\n4 |          [(Some x) (set total x) total]\n  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a clause gives a value, and the change would end with it: name a new value with let instead\n",
     "stdout": ""
   },
+  "a-comparison-through-to-float-bounds-the-int-and-a-key-holds-only-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "count-up : (-> Int Float Int)\n101 : Int\nwalk : (-> Int Float Int)\n1024 : Int\n1267650600228229401496703205376 : Int\ntop : (-> Float Int)\n7 : Int\n-100000000000000000000 : Int\n4 : Int\ntype Sized\nsize : (-> {:size Int} Int)\nbox : {:size {:w Int}}\n1180591620717411303425 : Int\n5 : Int\n"
+  },
   "a-cond-in-html-ending-with-else-is-an-element": {
     "exit": 1,
     "mode": "file",

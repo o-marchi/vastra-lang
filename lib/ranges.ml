@@ -89,6 +89,13 @@ let type_of (e : expr) =
 
 let named t = match t with Some (Types.Con (c, _)) -> c | _ -> ""
 
+(* A map, a function, a string: what holds no number of its own, so a key
+   that holds one in some maps holds only the numbers stored under it. *)
+let numberless e =
+  match type_of e with
+  | Some (Types.Record _ | Types.Fun _) -> true
+  | t -> List.mem (named t) [ "String"; "Bool"; "Unit" ]
+
 module Nodes = Hashtbl.Make (struct
   type t = expr
 
@@ -420,7 +427,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         range_of target
     | Vector items -> List.fold_left (fun acc x -> union acc (r x)) nothing items
     | Record fs ->
-        List.iter (fun (k, v) -> gather storing k (r v)) fs;
+        List.iter
+          (fun (k, v) -> if numberless v then ignore (r v) else gather storing k (r v))
+          fs;
         by_type e
     | Set { target; path; value } | Update { target; path; func = value } ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
@@ -437,7 +446,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           | _, Var n when not (List.mem_assoc n env) -> apply e n [] [ old () ]
           | _ -> any
         in
-        Option.iter (fun k -> gather storing k put) (key_on path);
+        (* An update's value is its function: what it stores may be a number. *)
+        let kept = match e.kind with Set _ -> not (numberless value) | _ -> true in
+        if kept then Option.iter (fun k -> gather storing k put) (key_on path);
         if indexes path then union (range_of target) put else by_type e
     | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
     | Var n when Hashtbl.mem fns n ->
@@ -530,7 +541,15 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | "inc", [ a ], _ -> plus a (exact 1.)
     | "dec", [ a ], _ -> minus a (exact 1.)
     | "macro/negate", [ a ], _ -> negate a
-    | "floor", [ a ], _ -> { a with lo = Float.floor a.lo; hi = Float.floor a.hi }
+    | ("floor" | "ceil" | "round" | "truncate"), [ a ], _ ->
+        let f =
+          match n with
+          | "floor" -> Float.floor
+          | "ceil" -> Float.ceil
+          | "round" -> Float.round
+          | _ -> Float.trunc
+        in
+        { a with lo = f a.lo; hi = f a.hi }
     | "sqrt", [ a ], _ ->
         {
           lo = Float.sqrt (Float.max a.lo 0.);
@@ -538,10 +557,12 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           nan = a.nan || a.lo < 0.;
         }
     | ("min" | "max"), [ a; b ], _ ->
-        (* NaN is ignored: one side may be all there is. *)
+        (* NaN is ignored: where one side is NaN, the other is all there is. *)
         let pick = if n = "min" then Float.min else Float.max in
-        if a.nan || b.nan then { (union a b) with nan = a.nan && b.nan }
-        else within (pick a.lo b.lo) (pick a.hi b.hi)
+        let r = within (pick a.lo b.lo) (pick a.hi b.hi) in
+        let r = if a.nan then union r b else r in
+        let r = if b.nan then union r a else r in
+        { r with nan = a.nan && b.nan }
     | "to-float", [ a ], _ -> a
     | "bit/shift-right", [ a; k ], _ when k.lo >= 0. ->
         within (Float.min a.lo 0.) (Float.max a.hi 0.)
@@ -587,8 +608,16 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | _ -> by_type e
   (* What [env] knows where [c] is [truth]. *)
   and facts env (c : expr) truth =
-    let refine env (x : expr) r =
-      match x.kind with Var n when List.mem_assoc n env -> (n, r) :: env | _ -> env
+    let rec refine env (x : expr) r =
+      match x.kind with
+      | Var n when List.mem_assoc n env -> (n, r) :: env
+      (* An Int's Float is the Int itself while it is a safe integer. *)
+      | Call { func = { kind = Var "to-float"; _ }; args = [ i ] } when is_int i ->
+          let big = 9007199254740992. in
+          let lo = if r.lo > -.big then r.lo else Float.neg_infinity in
+          let hi = if r.hi < big then r.hi else Float.infinity in
+          refine env i (meet (range env i) { lo; hi; nan = false })
+      | _ -> env
     in
     match c.kind with
     | Call { func = { kind = Var (("<" | ">" | "<=" | ">=") as op); _ }; args = [ a; b ] }
