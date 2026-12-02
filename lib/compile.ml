@@ -1942,18 +1942,36 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let f = name "f" in
         let fc, fr = gen env func in
         let c, h = gen env target in
+        (* A native is called at the types of what it is given: buffer/freeze
+           on an int array gives one, with no Z.t array made between. *)
+        let native old was r =
+          match func.kind with
+          | Var n
+            when (not (List.mem_assoc n env))
+                 && Hashtbl.mem natives n
+                 && match func.typed with Told_type _ -> false | _ -> true ->
+              Option.map
+                (fun (code, h) -> coerce h r code)
+                (typed_native ~result:r (unversioned n) [ (old, was) ])
+          | _ -> None
+        in
+        let called = ref false in
         let update' old was r =
-          match fr with
-          | RFn ([ a ], b) -> coerce b r (call f [ coerce was a old ])
-          | _ -> unbox r (p "(Rt.apply %s [ %s ])" f (box was old))
+          match (native old was r, fr) with
+          | Some code, _ -> code
+          | None, RFn ([ a ], b) ->
+              called := true;
+              coerce b r (call f [ coerce was a old ])
+          | None, _ ->
+              called := true;
+              unbox r (p "(Rt.apply %s [ %s ])" f (box was old))
         in
         let update old r = update' old r r in
+        let bound code = if !called then p "(let %s = %s in %s)" f fc code else code in
         match if rep_e e = h then changed env h path update ~adds:false else None with
-        | Some change -> (p "(let %s = %s in %s)" f fc (change c), h)
+        | Some change -> (bound (change c), h)
         | None when rebuilt h (rep_e e) path update' <> None ->
-            ( p "(let %s = %s in %s)" f fc
-                (Option.get (rebuilt h (rep_e e) path update') c),
-              rep_e e )
+            (bound (Option.get (rebuilt h (rep_e e) path update') c), rep_e e)
         | None ->
             ( p
                 "(let %s = %s in Value.change ~adds:false %s [ %s ] (function Some old \

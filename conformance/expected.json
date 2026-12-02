@@ -1127,6 +1127,12 @@
     "stderr": "type error: Float.cbrt is not an OCaml value of this type\n --> an-ocaml-value-of-another-type-is-refused.vas:1:8\n  |\n1 | (ocaml wrong (-> Int Int) \"Float.cbrt\")\n  |        ^^^^^\n  = This expression has type int but an expression was expected of type\n         float\n",
     "stdout": ""
   },
+  "an-update-with-a-native-calls-it-at-the-types-of-the-key": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Rows\nmade : (-> Int {:order (Buffer Int), :n Int})\nfilled : (-> {:order (Buffer Int), :n Int} Int {:order (Buffer Int), :n Int})\nfrozen : (-> Int {:order [Int], :n Int})\n[0 3 6 9] : [Int]\n5 : Int\n{:xs [1 2 3], :n 1180591620717411303425} : {:xs [Int], :n Int}\n{:xs [1 2 3], :n 0} : {:xs [Int], :n Int}\n"
+  },
   "and-or-comment": {
     "exit": 0,
     "mode": "file",

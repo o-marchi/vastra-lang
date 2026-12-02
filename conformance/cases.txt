@@ -4956,3 +4956,16 @@ seen
 (fn doubled [m] (set m :n (* (get m :n) 4294967296)))
 (map doubled (map doubled [{:n 3 :label "a"} {:n -5 :label "b"}]))
 (get (doubled {:n 7 :label "c"}) :n)
+
+;;; file: an-update-with-a-native-calls-it-at-the-types-of-the-key
+(type Rows {:order (Buffer Int) :n Int})
+(fn made [k]
+  (let r::Rows {:order (buffer/repeat k 0) :n k})
+  r)
+(fn filled [r::Rows i]
+  (if (>= i (get r :n)) r (filled (set r :order i (* i 3)) (inc i))))
+(fn frozen [k] (-> (filled (made k) 0) (update :order buffer/freeze) (update :n inc)))
+(get (frozen 4) :order)
+(get (frozen 4) :n)
+(update {:xs [1 2 3] :n (bit/shift-left 1 70)} :n inc)
+(update {:xs [3 1 2] :n 0} :xs sort)
