@@ -98,8 +98,8 @@ end)
 
 (* The range of every number of [entries]: [cell] tells a name the program
    changes, [plain] a value defined once. *)
-let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~plain
-    entries =
+let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
+    ?(lambdas = Nodes.create 1) ~cell ~plain entries =
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in
   List.iter
@@ -150,6 +150,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
      under it. They settle round after round, as parameters do; a round reads
      the last round's and gathers its own. *)
   let gives = Hashtbl.create 64 and giving = Hashtbl.create 64 in
+  let giving_lambdas = Nodes.create 64 in
   let stored = Hashtbl.create 32 and storing = Hashtbl.create 32 in
   let gather table k r =
     Hashtbl.replace table k
@@ -412,23 +413,47 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
         in
         match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
     | Fn l ->
-        ignore
-          (range (List.map (fun (b : binding) -> (b.name, any)) l.params @ env) l.body);
+        ignore (called_with e l (List.map (fun _ -> any) l.params) env);
         any
-    (* A function written in place, that map calls with the vector's numbers. *)
+    (* A function written in place that map, map-indexed or reduce calls: its
+       parameters are what the call gives it, a vector's numbers or an index. *)
     | Call
         {
           func = { kind = Var (("map" | "par/map") as n); _ };
-          args = [ ({ kind = Fn { params = [ b ]; body }; _ } as f); v ];
+          args = [ ({ kind = Fn ({ params = [ _ ]; _ } as l); _ } as f); v ];
         }
       when not (List.mem_assoc n env) ->
-        ignore (r f);
-        range ((b.name, r v) :: env) body
+        called_with f l [ r v ] env
+    | Call
+        {
+          func = { kind = Var ("map-indexed" as n); _ };
+          args = [ ({ kind = Fn ({ params = [ _; _ ]; _ } as l); _ } as f); v ];
+        }
+      when not (List.mem_assoc n env) ->
+        called_with f l [ within 0. 4294967295.; r v ] env
+    | Call
+        {
+          func = { kind = Var ("reduce" as n); _ };
+          args = [ ({ kind = Fn ({ params = [ _; _ ]; _ } as l); _ } as f); init; v ];
+        }
+      when not (List.mem_assoc n env) ->
+        ignore (r init);
+        ignore (called_with f l [ any; r v ] env);
+        by_type e
     | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
         apply e n args (List.map r args)
     | _ ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
         by_type e
+  (* [l], the function [f] written in place, called with [rs]: what its body
+     gives. A round gathers each one's, for a printer to type its parameters. *)
+  and called_with (f : expr) (l : lambda) rs env =
+    Nodes.replace ranges f any;
+    Nodes.replace giving_lambdas f
+      (match Nodes.find_opt giving_lambdas f with
+      | Some old -> List.map2 union old rs
+      | None -> rs);
+    range (List.combine (List.map (fun (b : binding) -> b.name) l.params) rs @ env) l.body
   and apply e n args xs =
     let float = named (type_of e) = "Float" in
     (match Hashtbl.find_opt fns n with
@@ -599,6 +624,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
     Hashtbl.reset seen;
     Hashtbl.reset giving;
     Hashtbl.reset storing;
+    Nodes.reset giving_lambdas;
     Hashtbl.iter (fun _ ((_, _, _, a) as d) -> a := offset d) derived;
     List.iter
       (fun (top, _, _) ->
@@ -685,6 +711,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
     narrowing := true;
     let rec narrow k = if k > 0 && pass () then narrow (k - 1) in
     narrow 10;
+    Nodes.iter (Nodes.replace lambdas) giving_lambdas;
     (* What each key holds, for [keys]: a printer may give a field its type. *)
     Hashtbl.iter
       (fun k r -> if not (Hashtbl.mem outside k) then Hashtbl.replace keys k r)

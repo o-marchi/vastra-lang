@@ -4348,3 +4348,12 @@ cell.vas
 (bump!)
 (note! 300)
 @(console/print (str n " " log))
+
+;;; file: a-function-written-in-place-takes-what-map-indexed-gives-it
+(fn weights [xs::[Float] ws::[Float]]
+  (map-indexed (fn [i x] (* x (option/or (get ws i) 1.0))) xs))
+(fn shifted [xs::[Int]] (map-indexed (fn [i x] (+ (* i 1000) x)) xs))
+(fn total [xs::[Int]] (reduce (fn [acc x] (+ acc (* x x))) 0 xs))
+(weights [1.0 2.0 3.0] [0.5 0.25])
+(shifted [1 2 (bit/shift-left 1 70)])
+(total [3 4 5])

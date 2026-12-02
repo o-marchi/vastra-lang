@@ -353,6 +353,12 @@
     "stderr": "type error: `near?` holds `radius`, and would keep the old one\n --> a-function-value-holding-a-name.vas:3:3\n  |\n3 |   (set radius 20.0)\n  |   ^^^^^^^^^^^^^^^^^\n  = give `radius` to `near?` as a parameter instead\n",
     "stdout": ""
   },
+  "a-function-written-in-place-takes-what-map-indexed-gives-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "weights : (-> [Float] [Float] [Float])\nshifted : (-> [Int] [Int])\ntotal : (-> [Int] Int)\n[0.5 0.5 3.0] : [Float]\n[1 1002 1180591620717411305424] : [Int]\n50 : Int\n"
+  },
   "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",

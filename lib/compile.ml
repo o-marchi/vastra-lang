@@ -558,9 +558,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   (* What each number may be; a copy's nodes take their original's. *)
   let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
-  let keys = Hashtbl.create 32 in
+  let keys = Hashtbl.create 32 and lambdas = Ranges.Nodes.create 64 in
   let range_of =
-    Ranges.analyse ~assumed ~keys
+    Ranges.analyse ~assumed ~keys ~lambdas
       ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
       ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
       entries
@@ -907,7 +907,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let signature ?name fn (l : lambda) =
     let ps, r = signature_types fn l in
-    let calls = Option.bind name (Hashtbl.find_opt assumed) in
+    (* A named function's parameters take its calls' ranges; one written in
+       place, what the call that is given it gives it. *)
+    let calls =
+      match name with
+      | Some n -> Hashtbl.find_opt assumed n
+      | None ->
+          Ranges.Nodes.find_opt lambdas
+            (Option.value (Ranges.Nodes.find_opt origins fn) ~default:fn)
+    in
     let param i t =
       match (t, calls) with
       | Some t, Some rs when small_rep t (List.nth rs i) <> None ->
@@ -1358,10 +1366,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             let f = coerce fr (RFn ([ a ], b)) f in
             ( p "(%s %s %s)" (if n = "map" then "Array.map" else "Rt.par_map") f v,
               RArray (b, false) ))
-    | "map-indexed", [ (RFn ([ _; _ ], b) as fr); RArray (a, _) ] ->
+    (* A loop, its index an int where the function takes one. *)
+    | "map-indexed", [ (RFn ([ ix; _ ], b) as fr); RArray (a, _) ] ->
         both (fun f v ->
-            let f = coerce fr (RFn ([ RInt; a ], b)) f in
-            ( p "(let f = %s in Array.mapi (fun i x -> f (Z.of_int i) x) %s)" f v,
+            let ix = if ix = RSmall then RSmall else RInt in
+            let f = coerce fr (RFn ([ ix; a ], b)) f in
+            let g = name "f" and w = name "v" and r = name "r" and i = name "i" in
+            let at k = p "(%s %s (Array.unsafe_get %s %s))" g (coerce RSmall ix k) w k in
+            ( p
+                "(let %s = %s in let %s = %s in if Array.length %s = 0 then [||] \
+                 else let %s = Array.make (Array.length %s) %s in for %s = 1 to \
+                 Array.length %s - 1 do Array.unsafe_set %s %s %s done; %s)"
+                g f w v w r w (at "0") i w r i (at i) r,
               RArray (b, false) ))
     | ("filter" | "remove"), [ (RFn ([ _ ], _) as fr); RArray (a, _) ] ->
         both (fun f v ->
