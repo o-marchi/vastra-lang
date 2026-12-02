@@ -3689,6 +3689,12 @@
     "stderr": "",
     "stdout": "#<fn map> : (->? (->? a b) [a] [b])\n#<fn reduce> : (->? (->? a b a) a [b] a)\n#<fn par/map> : (-> (-> a b) [a] [b])\n#<fn sort-by> : (-> (-> a comparable) (-> comparable comparable Bool) [a] [a])\n#<fn task/map> : (-> (Task a) (->? a b) (Task b))\n#<fn stop!> : (->! Running Unit)\n"
   },
+  "what-a-some-holds-is-what-it-was-made-with": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "third : (-> number (Option number))\ncube : (-> number (Option number))\nsq : (-> (Option number) number)\n[8982010 0 0] : [Int]\n[730 1329227995784915872903807060280344577 0] : [Int]\n"
+  },
   "whether-filter-keeps-nothing-asks-each-element-in-turn": {
     "exit": 0,
     "mode": "file",

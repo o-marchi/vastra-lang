@@ -463,6 +463,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let kept = match e.kind with Set _ -> not (numberless value) | _ -> true in
         if kept then Option.iter (fun k -> gather storing k put) (key_on path);
         if indexes path then union (range_of target) put else by_type e
+    (* An Option's range is what its Some holds, as a match finds it: None
+       holds nothing, and a Some made here what it was made with. *)
+    | Var "None" -> nothing
     | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
     | Var n when Hashtbl.mem fns n ->
         (* A function as a value may be called with anything. *)
@@ -607,6 +610,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let r = if b.nan then union r a else r in
         { r with nan = a.nan && b.nan }
     | "to-float", [ a ], _ -> a
+    | "Some", [ a ], _ -> a
     | "bit/shift-left", [ a; k ], _ when k.lo >= 0. && k.hi < 64. ->
         times a (within (Float.pow 2. k.lo) (Float.pow 2. k.hi))
     (* An and with a side that is never negative is between 0 and that side. *)

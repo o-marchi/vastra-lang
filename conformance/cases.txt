@@ -4658,3 +4658,10 @@ seen
 [(quarter -9 1000000000000) (quarter (bit/shift-left 1 80) 2) (quarter 0 0)]
 (fn cube [x::U32] (let t (to-int (bit/shift-right x 8))) (* t t t))
 [(cube (to-u32 0xffffffff)) (cube (to-u32 255)) (cube (to-u32 256))]
+
+;;; file: what-a-some-holds-is-what-it-was-made-with
+(fn third [k] (if (and (> k 0) (< k 1000)) (Some (* k 3)) None))
+(fn cube [k] (if (> k 0) (Some (* k k k)) None))
+(fn sq [o] (match o [(Some n) (+ (* n n) 1)] [None 0]))
+[(sq (third 999)) (sq (third 0)) (sq (third (bit/shift-left 1 70)))]
+[(sq (cube 3)) (sq (cube (bit/shift-left 1 20))) (sq (cube -1))]
