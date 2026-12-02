@@ -87,6 +87,9 @@ let[@inline] z_erem a k =
 let bytes_of a =
   Bytes.init (Array.length a) (fun i -> Char.unsafe_chr (Array.unsafe_get a i))
 let ints_of b = Array.init (Bytes.length b) (fun i -> Char.code (Bytes.unsafe_get b i))
+(* What an array holds until a loop writes each element: never read, and never
+   in an array of Floats, which OCaml lays out apart. *)
+let unset () = Obj.magic 0
 
 |}
 
@@ -1910,6 +1913,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         ordered ~wants:[ RFn ([ r ], RBool); rep_e v ] [ f; v ] (function
           | [ (f, _); (v, _) ] -> (p "(not (Array.exists %s %s))" f v, RBool)
           | _ -> assert false)
+    | Call { func = { kind = Var (("map" | "map-indexed" | "reduce") as n); _ }; args }
+      when (not (List.mem_assoc n env)) && loopable env n e args ->
+        looped env n e args
     | Call { func = { kind = Var n; typed; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
@@ -2015,6 +2021,108 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ ->
         let c, h = gen env e in
         coerce h r c
+  (* map, map-indexed or reduce given a typed function written in place: a
+     loop with the function's body inside, so no call boxes what it takes or
+     gives, and over a range of small Ints, no vector is made. *)
+  and loopable env n (e : expr) args =
+    let fn (f : expr) k =
+      match f.kind with
+      | Fn l -> List.length l.params = k && fn_signature f l <> None
+      | _ -> false
+    in
+    let vector v =
+      counted env v <> None || match rep_e v with RArray _ -> true | _ -> false
+    in
+    let made = match rep_e e with RArray _ -> true | _ -> false in
+    match (n, args) with
+    | "map", [ f; v ] -> fn f 1 && vector v && made
+    | "map-indexed", [ f; v ] -> fn f 2 && vector v && made
+    | "reduce", [ f; _; v ] -> fn f 2 && vector v
+    | _ -> false
+  (* (range hi) or (range lo hi) of small Ints: its bounds. *)
+  and counted env (v : expr) =
+    match v.kind with
+    | Call { func = { kind = Var "range"; _ }; args = bounds }
+      when (not (List.mem_assoc "range" env))
+           && (List.length bounds = 1 || List.length bounds = 2)
+           && List.for_all (fun b -> rep_e b = RSmall) bounds ->
+        Some bounds
+    | _ -> None
+  and looped env n (e : expr) args =
+    let f, v = (List.hd args, List.nth args (List.length args - 1)) in
+    let l = match f.kind with Fn l -> l | _ -> assert false in
+    let reps, rb = Option.get (fn_signature f l) in
+    let i = name "i" and lo = name "lo" and hi = name "hi" and a = name "v" in
+    (* The loop over v: its start, and for each step the index from 0 and the
+       element, as [k] is given them. *)
+    let over k =
+      match counted env v with
+      | Some bounds ->
+          let low, high =
+            match bounds with
+            | [ b ] -> ("0", want env RSmall b)
+            | b :: c :: _ -> (want env RSmall b, want env RSmall c)
+            | [] -> assert false
+          in
+          ( p "let %s = %s in let %s = %s in " lo low hi high,
+            p "(max 0 (%s - %s))" hi lo,
+            p "for %s = %s to %s - 1 do %s done" i lo hi
+              (k (p "(%s - %s)" i lo) (i, RSmall)) )
+      | None ->
+          let code, r =
+            match (gen env v, rep_e v) with
+            | (c, RArray (r, _)), _ -> (c, r)
+            | (c, h), (RArray (r, _) as want) -> (coerce h want c, r)
+            | _ -> assert false
+          in
+          ( p "let %s = %s in " a code,
+            length_of r a,
+            p "for %s = 0 to %s - 1 do %s done" i (length_of r a)
+              (k i (get_at r a i, elem r)) )
+    in
+    let bind env names =
+      List.fold_left2
+        (fun (lets, env) (b : binding) (code, have, want) ->
+          ( lets ^ p "let %s = %s in " (local b.name) (coerce have want code),
+            (b.name, (local b.name, want)) :: env ))
+        ("", env) l.params names
+    in
+    match (n, reps) with
+    (* The total is what the reduce gives, whatever its start. *)
+    | "reduce", [ ra; rx ] ->
+        let b = rep_e e and acc = name "acc" in
+        let init = want env b (List.nth args 1) in
+        let start, _, loop =
+          over (fun _ (x, h) ->
+              let lets, env = bind env [ (p "!%s" acc, b, ra); (x, h, rx) ] in
+              p "%s%s := %s" lets acc (coerce rb b (want env rb l.body)))
+        in
+        (p "(let %s = ref %s in %s%s; !%s)" acc init start loop acc, b)
+    | _ ->
+        let made = rep_e e in
+        let r = match made with RArray (r, _) -> r | _ -> assert false in
+        let out = name "r" in
+        let start, length, loop =
+          over (fun j (x, h) ->
+              let names =
+                match reps with
+                | [ ri; rx ] -> [ (j, RSmall, ri); (x, h, rx) ]
+                | rx -> [ (x, h, List.hd rx) ]
+              in
+              let lets, env = bind env names in
+              lets ^ set_at r out j (coerce rb (elem r) (want env rb l.body)))
+        in
+        let array =
+          match r with
+          | RFloat -> p "Array.create_float (%s)" length
+          | RByte -> p "Bytes.create (%s)" length
+          | RSmall | RFixed _ -> p "Array.make (%s) 0" length
+          | RBool -> p "Array.make (%s) false" length
+          | RStr -> p "Array.make (%s) \"\"" length
+          | RUnit -> p "Array.make (%s) ()" length
+          | _ -> p "Array.make (%s) (unset ())" length
+        in
+        (p "(%slet %s = %s in %s; %s)" start out array loop out, made)
   (* A chain of sets of one key each on a record that keeps its type, as
      (-> g (set :a x) (set :b y)): the record it starts from and each key's
      value, in order, so one copy makes them all. *)

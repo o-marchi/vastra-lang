@@ -2105,6 +2105,12 @@
     "stderr": "syntax error: `unless` expects 3 forms, but was given 2\n --> macro-wrong-arity.vas:2:1\n  |\n2 | (unless true 1)\n  | ^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "map-and-reduce-given-a-function-written-in-place-are-loops": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "halves : (-> Int [Float])\n[-1.5 -1.0 -0.5 0.0 0.5] : [Float]\n[] : [Float]\ntagged : (-> Int Int [{:at Int, :x Int}])\n[{:at 0, :x 5} {:at 1, :x 6} {:at 2, :x 7}] : [{:at Int, :x Int}]\nbytes : (-> [integer] [integer])\n[1 44 255] : [Int]\ntotal : (-> Int Int)\n219055085875300925440 : Int\n0 : Int\ngrid : (-> Int Float [Float])\n[0.0 1.5 3.0] : [Float]\nnamed : (-> [{:name a | r}] [String])\n[\"a!\" \"b!\"] : [String]\n"
+  },
   "map-duplicate-key": {
     "exit": 1,
     "mode": "file",
