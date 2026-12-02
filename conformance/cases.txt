@@ -5284,3 +5284,16 @@ b
 (let xs [(- inf inf) 0.25 2.0 (- 0.0 inf) inf])
 (map step xs)
 (step (- inf inf))
+
+;;; file: a-constant-vector-of-known-length-is-read-unchecked-where-the-index-is-inside
+(fn kept [v] (cond [(< v 0.0) 0.0] [(> v 1.0) 1.0] [_ v]))
+(let table (for [i (range 0 5)] (* i 10)))
+(let names ["a" "b" "c"])
+(fn at [v] (option/or (get table (to-int (* (kept v) 4.0))) -1))
+(fn past [v] (option/or (get table (to-int (* (kept v) 5.0))) -1))
+(fn named [v] (option/or (get names (to-int (* (kept v) 2.0))) "?"))
+(let inf (/ 1.0 0.0))
+(let xs [(- inf inf) 0.3 0.9 1.0 7.0 (- 0.0 inf)])
+(map at xs)
+(map past xs)
+(map named xs)

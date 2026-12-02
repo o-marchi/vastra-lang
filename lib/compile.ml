@@ -1399,6 +1399,42 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           Hashtbl.replace literals name.name lit
       | _ -> ())
     entries;
+  (* A constant vector whose length its definition fixes, written out or made
+     by map over a range of whole numbers written: reads at an index the ranges
+     keep inside it go unchecked, wherever a function reads it, since the
+     checker lets no function run before a constant it reads is defined. *)
+  let rec count (e : expr) =
+    let int k = if Z.fits_int k then Some (Z.to_int k) else None in
+    let whole (b : expr) =
+      match b.kind with
+      | Int k | Hex k -> int k
+      | Var m -> (
+          match Hashtbl.find_opt literals m with
+          | Some { kind = Int k | Hex k; _ } -> int k
+          | _ -> None)
+      | _ -> None
+    in
+    match e.kind with
+    | Vector es -> Some (List.length es)
+    | Call { func = { kind = Var ("map" | "map-indexed"); _ }; args = [ _; v ] } ->
+        count v
+    | Call { func = { kind = Var "range"; _ }; args = [ b ] } -> whole b
+    | Call { func = { kind = Var "range"; _ }; args = [ a; b ] } -> (
+        match (whole a, whole b) with
+        | Some a, Some b -> Some (max 0 (b - a))
+        | _ -> None)
+    | _ -> None
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value; _ } when Hashtbl.find_opt how name.name = Some Plain ->
+          let known k c =
+            Hashtbl.replace lengths (c ^ mangle name.name) (string_of_int k)
+          in
+          Option.iter (fun k -> List.iter (known k) [ "g_"; "!g_" ]) (count value)
+      | _ -> ())
+    entries;
   let natives = Hashtbl.create 64 in
   List.iter
     (fun (top, _, _) ->
@@ -3216,8 +3252,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      index is checked already, so it reads and writes without OCaml's check. *)
   and slot env ?(r = RValue) a (index : expr) ~inside ~outside =
     let n = name "n" and i = name "i" in
+    let within =
+      match Option.bind (Hashtbl.find_opt lengths a) int_of_string_opt with
+      | Some k ->
+          let r = range index in
+          (not r.nan) && r.lo >= 0. && r.hi <= float_of_int (k - 1)
+      | None -> false
+    in
     match gen env index with
-    | c, RSmall when Ranges.Nodes.mem unchecked index ->
+    | c, RSmall when Ranges.Nodes.mem unchecked index || within ->
         p "(let %s = %s in %s)" n c (inside n)
     | c, RSmall ->
         p "(let %s = %s in if %s >= 0 && %s < %s then (%s) else (%s))" n c n n

@@ -179,6 +179,12 @@
     "stderr": "",
     "stdout": "module app\nn : Int\n(html/Element \"p\" [(html/Attribute \"class\" \"b\")] [(html/Text \"x\")]) : (html/Html a)\n"
   },
+  "a-constant-vector-of-known-length-is-read-unchecked-where-the-index-is-inside": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "kept : (-> Float Float)\ntable : [Int]\nnames : [String]\nat : (-> Float Int)\npast : (-> Float Int)\nnamed : (-> Float String)\ninf : Float\nxs : [Float]\n[0 10 30 40 40 0] : [Int]\n[0 10 40 -1 -1 0] : [Int]\n[\"a\" \"a\" \"b\" \"c\" \"c\" \"a\"] : [String]\n"
+  },
   "a-copy-keeps-its-type": {
     "exit": 0,
     "mode": "repl",
