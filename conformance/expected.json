@@ -611,6 +611,12 @@
     "stderr": "type error: a macro cannot change the file's names\n --> a-macro-cannot-change-names.vas:1:18\n  |\n1 | (macro reset [x] (set! score 0) x)\n  |                  ^^^^^^^^^^^^^^\n  = a macro runs while code is read, before the program does\n",
     "stdout": ""
   },
+  "a-map-given-whole-at-its-ends-is-made-once-there": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "placed : (-> Float {:x Float, :y Float, :z Float})\n{:x -1.0, :y -2.0, :z 0.0} : {:x Float, :y Float, :z Float}\n{:x 3.0, :y 1.0, :z 6.0} : {:x Float, :y Float, :z Float}\n"
+  },
   "a-map-holding-a-buffer-is-used-once": {
     "exit": 1,
     "mode": "file",

@@ -279,6 +279,47 @@ let rec fields_of x names (e : expr) =
       { e with kind = Var (List.assoc key names) }
   | _ -> Rewrite.map_children (fields_of x names) e
 
+(* The keys [e] sets on [x], in order, if it is [x] or (set (set x :a v) :b w). *)
+let rec sets_on x (e : expr) =
+  match e.kind with
+  | Var n when n = x -> Some []
+  | Set { target; path = [ Key (k, _) ]; value } ->
+      Option.map (fun s -> s @ [ (k, value) ]) (sets_on x target)
+  | _ -> None
+
+(* Whether [x] is read in [e] only by its keys, and given whole only at [e]'s
+   ends, as itself or with some of [keys] set: (if c x (set x :k v)). *)
+let rec at_ends x keys (e : expr) =
+  match (e.kind, sets_on x e) with
+  | _, Some s -> List.for_all (fun (k, v) -> List.mem k keys && only_keys x v) s
+  | Let { bindings = [ (b, v) ]; body; how = Names }, _ ->
+      b.name <> x && only_keys x v && at_ends x keys body
+  | If { condition; then_branch; else_branch }, _ ->
+      only_keys x condition && at_ends x keys then_branch && at_ends x keys else_branch
+  | _ -> only_keys x e
+
+(* [e] with [x]'s keys read from [names], and at each end that gave [x] a map of
+   them, of [x]'s [fields], with the keys the end sets named first, in order. *)
+let rec ended x names fields (e : expr) =
+  let go = ended x names fields and keys = fields_of x names in
+  match (e.kind, sets_on x e) with
+  | _, Some s ->
+      let s = List.map (fun (k, v) -> (k, Rewrite.made_name k, keys v)) s in
+      let field (k, (v : expr)) =
+        match List.find_opt (fun (k', _, _) -> k' = k) (List.rev s) with
+        | Some (_, n, set) -> (k, { set with kind = Var n })
+        | None -> (k, { v with kind = Var (List.assoc k names) })
+      in
+      Rewrite.let_
+        (List.map (fun (_, n, v) -> (Rewrite.binding_of v n, v)) s)
+        { e with kind = Record (List.map field fields) }
+  | Let { bindings = [ (b, v) ]; body; how = Names }, _ ->
+      { e with kind = Let { bindings = [ (b, keys v) ]; body = go body; how = Names } }
+  | If { condition; then_branch; else_branch }, _ ->
+      let then_branch = go then_branch and else_branch = go else_branch in
+      { e with kind = If { condition = keys condition; then_branch; else_branch } }
+  | _ -> keys e
+
 (* Written out whole, as [] or {:a 1}: the same whenever it is made. *)
 let rec written (e : expr) =
   match e.kind with
@@ -449,6 +490,19 @@ let rec plainer ~own (e : expr) =
         (fun (k, (v : expr)) body ->
           let_ (Rewrite.binding_of v (List.assoc k names), v) body)
         fields body
+  (* So with one also given whole at its ends: a map of the fields is made at
+     each, once, where an end that sets keys made it twice. *)
+  | Let { bindings = [ (b, { kind = Record fields; _ }) ]; body; how = Names }
+    when at_ends b.name (List.map fst fields) body
+         && (not (Rewrite.rebinds b.name body))
+         && not (List.exists (fun (k, _) -> Util.may_miss k) fields) ->
+      let names =
+        List.map (fun (k, _) -> (k, Rewrite.made_name (b.name ^ "-" ^ k))) fields
+      in
+      List.fold_right
+        (fun (k, (v : expr)) body ->
+          let_ (Rewrite.binding_of v (List.assoc k names), v) body)
+        fields (ended b.name names fields body)
   | Let { bindings = [ (b, v) ]; body; how = Names } when total ~own v -> (
       match sunk ~own (b, v) body with Some e -> e | None -> e)
   | If _ -> threaded ~own e

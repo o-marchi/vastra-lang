@@ -4969,3 +4969,10 @@ seen
 (get (frozen 4) :n)
 (update {:xs [1 2 3] :n (bit/shift-left 1 70)} :n inc)
 (update {:xs [3 1 2] :n 0} :xs sort)
+
+;;; file: a-map-given-whole-at-its-ends-is-made-once-there
+(fn placed [x]
+  (let v {:x x :y (* x 2.0) :z 0.0})
+  (if (< (:x v) 0.0) v (set (set v :z (:y v)) :y 1.0)))
+(placed -1.0)
+(placed 3.0)
