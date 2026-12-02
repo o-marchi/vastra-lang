@@ -467,10 +467,10 @@ let rec inline small stack scope (e : expr) =
 
 (* The functions small enough to write out where they are called: those that
    run no loop, of at most 30 nodes and calling none that does; those that call
-   no function of the program, only natives, of at most 60, as each call's
-   numbers then get ranges of their own; and one called from one place that
-   gives back a map, of at most 90. [eligible] tells the names a printer may
-   write out. *)
+   only natives and functions such as these, of at most 60 with those written
+   out in them, as each call's numbers then get ranges of their own; and one
+   called from one place that gives back a map, of at most 90. [eligible]
+   tells the names a printer may write out. *)
 let small_functions entries ~eligible =
   let calls, _ = uses entries
   and small = Hashtbl.create 16
@@ -484,16 +484,49 @@ let small_functions entries ~eligible =
           if mentions n l.body then Hashtbl.replace loops n ()
       | _ -> ())
     entries;
-  let leaf body = not (List.exists (Hashtbl.mem functions) (free body)) in
+  let fits n (l : lambda) = eligible n && plain l.body && not (Hashtbl.mem loops n) in
+  (* Each such function's size once those it calls are written out in it; not
+     one that takes or gives Floats, which each call's ranges do little for:
+     written out, rattan's vector functions only made its code longer. *)
+  let rec floats (t : Types.t) =
+    match t with
+    | Con ("Float", _) -> true
+    | Con (_, ts) -> List.exists floats ts
+    | Fun (ps, r, _) -> List.exists floats (r :: ps)
+    | Record r -> floats r
+    | Row_extend (_, t, r) -> floats t || floats r
+    | _ -> false
+  in
+  let leaves = Hashtbl.create 16 in
+  let rec grow () =
+    let before = Hashtbl.length leaves in
+    List.iter
+      (fun (top, _, _) ->
+        match top with
+        | Def { name = { name = n; _ }; value = { kind = Fn l; typed; _ }; _ }
+          when fits n l && not (Hashtbl.mem leaves n) ->
+            let calls = List.filter (Hashtbl.mem functions) (free l.body) in
+            let of_floats = match typed with Type t -> floats t | _ -> false in
+            if List.for_all (Hashtbl.mem leaves) calls && (calls = [] || not of_floats)
+            then
+              let written =
+                List.fold_left (fun s f -> s + Hashtbl.find leaves f) (size l.body) calls
+              in
+              if written <= 60 then Hashtbl.replace leaves n written
+        | _ -> ())
+      entries;
+    if Hashtbl.length leaves > before then grow ()
+  in
+  grow ();
   List.iter
     (fun (top, _, _) ->
       match top with
       | Def { name = { name = n; _ }; value = { kind = Fn l; typed; _ }; _ }
-        when eligible n && plain l.body && not (Hashtbl.mem loops n) ->
+        when fits n l ->
           let size = size l.body in
           if
             (size <= 30 && not (List.exists (Hashtbl.mem loops) (free l.body)))
-            || (size <= 60 && leaf l.body)
+            || Hashtbl.mem leaves n
             || size <= 90
                && Hashtbl.find_opt calls n = Some 1
                && record_keys (exits "" l.body) <> None

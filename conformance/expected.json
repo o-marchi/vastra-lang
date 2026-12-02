@@ -263,6 +263,12 @@
     "stderr": "type error: `twice` changes the file's names: name it `twice!`\n --> a-function-calling-a-!-function-ends-in-!.vas:4:3\n  |\n4 |   (hit! points)\n  |   ^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
+  "a-function-calling-only-small-ones-is-written-out-at-each-call": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "scaled-at : (-> &(vector integer) Int integer integer)\nsoft : (-> &(vector integer) integer)\nhard : (-> &(vector integer) integer)\n2 : Int\n922337203685477580800 : Int\n"
+  },
   "a-function-cannot-hold-a-buffer-from-outside": {
     "exit": 1,
     "mode": "file",

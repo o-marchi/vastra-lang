@@ -4828,3 +4828,10 @@ seen
 (fn longest [xs::[Int]] (reduce (fn [acc x] (max acc x)) 0 xs))
 (product [1000000 1000000 1000000 1000000])
 (longest [3 9 4])
+
+;;; file: a-function-calling-only-small-ones-is-written-out-at-each-call
+(fn scaled-at [v i k] (bit/shift-right (* (option/or (get v i) 0) k) 8))
+(fn soft [v] (scaled-at v 0 3))
+(fn hard [v] (scaled-at v 0 (bit/shift-left 1 70)))
+(soft [200])
+(hard [200])
