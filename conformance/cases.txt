@@ -4847,3 +4847,10 @@ seen
 ((keep square) 3037000500)
 (buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (* %2 300)) 0))
 (buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (bit/shift-left %2 70)) 0))
+
+;;; file: a-parameter-a-function-passes-itself-unchanged-takes-the-other-calls-numbers
+(fn twice-n [k n] (if (= k 0) (* n 2) (twice-n (dec k) n)))
+(fn upto [i n] (if (>= i n) (* i 1000) (upto (inc i) n)))
+(twice-n 3 5)
+(twice-n 3 (bit/shift-left 1 70))
+(upto 0 160)

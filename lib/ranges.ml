@@ -491,6 +491,27 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     changed := false;
     bodies flow
   done;
+  (* The parameters a function's calls to itself pass on unchanged: those
+     calls give them nothing new, so they take only the other calls' numbers,
+     and a bound widened away while those grew is found again. *)
+  let unchanged = Hashtbl.create 16 and current = ref "" in
+  Hashtbl.iter
+    (fun n (l : lambda) ->
+      let self = List.filter_map (fun (s, args) -> if s then Some args else None) in
+      match self (Hashtbl.find_all sites n) with
+      | [] -> ()
+      | calls ->
+          List.iteri
+            (fun i (b : binding) ->
+              let passes args =
+                match List.nth_opt args i with
+                | Some { kind = Var v; _ } -> v = b.name
+                | _ -> false
+              in
+              if List.for_all passes calls && not (rebinds b.name l.body) then
+                Hashtbl.replace unchanged (n, i) ())
+            l.params)
+    fns;
   let along =
     ref []
     (* the derived indices of the function looked at *)
@@ -759,7 +780,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   and apply e n args xs =
     let float = named (type_of e) = "Float" in
     (match Hashtbl.find_opt fns n with
-    | Some l when List.length l.params = List.length xs -> called n xs
+    | Some l when List.length l.params = List.length xs ->
+        let given i x =
+          if n = !current && Hashtbl.mem unchanged (n, i) then nothing else x
+        in
+        called n (List.mapi given xs)
     | _ -> ());
     match (n, xs, args) with
     (* Shifted right by k or more, a number is at most 2^k times smaller, but
@@ -987,6 +1012,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         | Def { name; value = { kind = Fn l; _ }; _ } when Hashtbl.mem fns name.name -> (
             match Hashtbl.find_opt assumed name.name with
             | Some rs ->
+                current := name.name;
                 along := Hashtbl.find_all derived name.name;
                 ignore
                   (range
@@ -998,6 +1024,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
                   (List.fold_left
                      (fun r w -> union r (range_of w))
                      nothing (exits name.name l.body));
+                current := "";
                 along := []
             | None -> ())
         | Def { name; value; _ } ->

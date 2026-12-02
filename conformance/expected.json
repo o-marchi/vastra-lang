@@ -683,6 +683,12 @@
     "stderr": "syntax error: a par/let body is one expression\n --> a-par-let-body-is-one-expression.vas:1:36\n  |\n1 | (par/let [a 1 b 2] (let c (+ a b)) c)\n  |                                    ^\n  = lines go in a do: (par/let [a (f x) b (g y)] (do (let c (+ a b)) (* c c)))\n",
     "stdout": ""
   },
+  "a-parameter-a-function-passes-itself-unchanged-takes-the-other-calls-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "twice-n : (-> number number1 number1)\nupto : (-> number number number)\n10 : Int\n2361183241434822606848 : Int\n160000 : Int\n"
+  },
   "a-parameter-given-to-par/map-takes-no-action": {
     "exit": 1,
     "mode": "file",
