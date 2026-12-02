@@ -1916,16 +1916,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive }
       when fn_signature fn l <> None ->
         let self = local b.name in
-        let env =
-          ( b.name,
-            ( self,
-              let ps, r = Option.get (fn_signature fn l) in
-              RFn (ps, r) ) )
-          :: env
-        in
+        let ps, r = Option.get (fn_signature fn l) in
+        let env = (b.name, (self, RFn (ps, r))) :: env in
         let lam, _ = gen env fn in
         let bc, br = gen env body in
-        (p "(let rec %s = %s in %s)" self lam bc, br)
+        (* As a top-level one, one that takes or gives a Float and calls no
+           function OCaml writes out where it is called, and boxes no Float. *)
+        let calls n =
+          (match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false)
+          || match List.assoc_opt n env with Some (_, RFn _) -> true | _ -> false
+        in
+        let inline =
+          List.mem RFloat (r :: ps) && not (List.exists calls (Ast.references l.body))
+        in
+        (p "(let%s %s = %s in %s)" (if inline then "[@inline]" else " rec") self lam bc, br)
     | Let { bindings = [ (b, ({ kind = Fn l; _ } as fn)) ]; body; how = Recursive } ->
         let self = local b.name and env = (b.name, (local b.name, RValue)) :: env in
         let bc, br = gen env body in

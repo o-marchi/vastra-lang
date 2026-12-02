@@ -2099,6 +2099,12 @@
     "stderr": "",
     "stdout": "3.0 : Float\n3 : Int\n3.0 : Float\n0.5 : Float\n0 : Int\n2.5 : Float\n[2.5 3.5] : [Float]\n1.5 : Float\n[2.0 3.0] : [Float]\nfib : (-> number number)\n55 : Int\n55.0 : Float\nadder : (-> (-> number number))\n3.5 : Float\n#<fn> : (-> number number)\n"
   },
+  "local-float-functions-written-in-place": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "heights : (-> [[Float]] Int Int [Float])\n[40.0 80.0 0.625 0.0] : [Float]\n[2.0 4.0 0.5 0.0] : [Float]\n"
+  },
   "local-name-with-slash": {
     "exit": 1,
     "mode": "file",

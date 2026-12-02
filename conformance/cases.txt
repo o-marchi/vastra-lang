@@ -1712,6 +1712,17 @@ cond
   (+ c 1))
 (map (fn [d] (shade (> d 5.0) (/ 1.0 d))) [10.0 2.0 0.5 0.25 -1.0 0.0000000003])
 
+;;; file: local-float-functions-written-in-place
+;; A local function that takes or gives a Float and calls no function is written
+;; out where it is called in a build; one that calls itself or another is not.
+(fn heights [rows::[[Float]] i j]
+  (fn at [i j] (option/or (get (option/or (get rows i) []) j) 0.0))
+  (fn twice [i j] (* 2.0 (at i j)))
+  (fn down [x] (if (< x 1.0) x (down (/ x 2.0))))
+  [(at i j) (twice i j) (down (at i j)) (at 5 5)])
+(heights [[1.0 2.0] [3.0 40.0]] 1 1)
+(heights [[1.0 2.0] [3.0 40.0]] 0 1)
+
 ;;; file: float-functions-written-in-place
 ;; A function that takes or gives a Float and calls none of the program's own is
 ;; written out where it is called in a build; as a value it is still a function.
