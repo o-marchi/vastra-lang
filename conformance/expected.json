@@ -3701,6 +3701,12 @@
     "stderr": "",
     "stdout": "type Step\ntype Box\nnext : (-> Step Step)\nrun : (-> Step number Step)\ninside : (-> Box Int)\n[(Wait 1) (Go 3 3541774862152233910272) (Go 1 1180591620717411303424)] : [Step]\n[(Wait 7) (Wait 1208925819614629174706176)] : [Step]\n[7000000 1152921504606846979000000 0] : [Int]\n"
   },
+  "what-a-function-gives-by-calling-itself-last-adds-nothing": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "end-of : (-> [Int] Int Int)\nscaled : (-> Int Int)\n[3000000 5000000] : [Int]\nsearch : (-> Int Int Int Int)\npower : (-> Int Int)\nrows : (-> Int Int Int)\n120819373285142 : Int\n"
+  },
   "what-a-function-promises-about-the-functions-it-takes": {
     "exit": 0,
     "mode": "file",

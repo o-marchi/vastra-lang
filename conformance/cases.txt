@@ -4704,3 +4704,15 @@ seen
 (map reach (map spot (range 9)))
 (fn grow [s::Spot] (set s :y (* (get s :y) (get s :y) (get s :y))))
 (map reach (map grow (map spot [100000 3])))
+
+;;; file: what-a-function-gives-by-calling-itself-last-adds-nothing
+(fn end-of [xs::[Int] i::Int] (if (>= i (count xs)) i (end-of xs (inc i))))
+(fn scaled [n::Int] (* n 1000000))
+[(scaled (end-of [1 2 3] 0)) (scaled (end-of [] 5))]
+(fn search [i::Int n::Int best::Int]
+  (cond [(>= i n) best]
+        [(= (option/or (mod i 5) 0) 2) (search (inc i) n i)]
+        [_ (search (inc i) n best)]))
+(fn power [b::Int] (* b b b b b b b b))
+(fn rows [k::Int m::Int] (if (>= k m) 0 (+ (power (search 0 k 0)) (rows (inc k) m))))
+(rows 0 50)

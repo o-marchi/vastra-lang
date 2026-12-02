@@ -856,10 +856,16 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
             match Hashtbl.find_opt assumed name.name with
             | Some rs ->
                 along := Hashtbl.find_all derived name.name;
-                gather giving name.name
+                ignore
                   (range
                      (List.combine (List.map (fun (b : binding) -> b.name) l.params) rs)
                      l.body);
+                (* What it gives by calling itself last is what it gives: only
+                   its other ways out add to it. *)
+                gather giving name.name
+                  (List.fold_left
+                     (fun r w -> union r (range_of w))
+                     nothing (exits name.name l.body));
                 along := []
             | None -> ())
         | Def { name; value; _ } ->
