@@ -4322,3 +4322,16 @@ grass.vas
 @(console/print (str (conj start 7) " " (range 2 6) " " (count (range 0 0))))
 (fn big [v::[Int]] (conj v (bit/shift-left 1 70)))
 @(console/print (str (big [1 2])))
+
+;;; file: a-vector-of-bytes-keeps-every-value-and-grows-past-255
+(fn counts [n::Int] (buffer/freeze (buffer/repeat n 255)))
+(fn flip [v::(Buffer Int) i] (set v i (if (> (option/or (get v i) 0) 0) 0 255)))
+(fn widened [v::[Int]] (conj v 256))
+(fn added [v::(Buffer Int)] (buffer/freeze (set v 3 7)))
+(counts 3)
+(buffer/freeze (flip (buffer/from (counts 3)) 1))
+(widened (counts 2))
+(added (buffer/repeat 3 1))
+(= (counts 2) [255 255])
+(map inc (counts 2))
+(match (counts 2) [[a b] (+ a b)] [_ 0])

@@ -791,6 +791,12 @@
     "stderr": "type error: a vector cannot hold a buffer\n --> a-vector-holds-no-buffer.vas:2:7\n  |\n2 | (wrap (buffer/repeat 2 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `wrap`\n",
     "stdout": ""
   },
+  "a-vector-of-bytes-keeps-every-value-and-grows-past-255": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "counts : (-> Int [number])\nflip : (-> (Buffer Int) Int (Buffer Int))\nwidened : (-> [Int] [Int])\nadded : (-> (Buffer Int) [Int])\n[255 255 255] : [Int]\n[255 0 255] : [Int]\n[255 255 256] : [Int]\n[1 1 1 7] : [Int]\ntrue : Bool\n[256 256] : [Int]\n510 : Int\n"
+  },
   "a-vector-of-small-ints-holds-what-is-stored-in-it": {
     "exit": 0,
     "mode": "run",
