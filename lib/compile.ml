@@ -539,8 +539,9 @@ and threaded ~own (e : expr) =
    such a Float into an Int is written twice: under the test that the Floats
    named there, and in the lets and body after it, are each within 2^31 either
    way, where the ranges then bound the Ints, and as it was for the rest. The
-   entries so written, if any let is. *)
-let within_int range_of entries =
+   entries so written, if any let is, and the copies made of [direct] functions
+   for the parts under a test, each with its function. *)
+let within_int ~direct range_of entries =
   let float : typed = Type (Types.con "Float") in
   let placed = ref false in
   let rec converted (e : expr) =
@@ -566,6 +567,38 @@ let within_int range_of entries =
         (b.name :: names, outside v @ uses)
     | _ -> ([], outside e)
   in
+  (* The names of [e]'s lets whose values turn such a Float into an Int. *)
+  let rec made (e : expr) =
+    match e.kind with
+    | Let { bindings = [ (b, v) ]; body; how = Names } ->
+        (if converted v <> [] then [ b.name ] else []) @ made body
+    | _ -> []
+  in
+  (* Where the test holds, a function of the program given one of those Ints, or
+     a name made from one, is a copy of its own: its calls there bound them. *)
+  let functions = Hashtbl.create 64 and copies = ref [] in
+  List.iter
+    (function
+      | Def { name; value = { kind = Fn _; _ }; _ }, _, _ when direct name.name ->
+          Hashtbl.replace functions name.name ()
+      | _ -> ())
+    entries;
+  let rec ints test names (e : expr) =
+    let ints = ints test in
+    let from x = List.exists (fun n -> List.mem n names) (Rewrite.free x) in
+    match e.kind with
+    | Let { bindings = [ (b, v) ]; body; how = Names } when from v ->
+        let body = ints (b.name :: names) body in
+        { e with kind = Let { bindings = [ (b, ints names v) ]; body; how = Names } }
+    | Call { func = { kind = Var f; _ } as func; args }
+      when Hashtbl.mem functions f && List.exists from args ->
+        let copy = p "%s#ints%d" f test in
+        if not (List.mem_assoc copy !copies) then copies := (copy, f) :: !copies;
+        let func = { func with kind = Var copy } in
+        { e with kind = Call { func; args = List.map (ints names) args } }
+    | _ -> Rewrite.map_children (ints names) e
+  in
+  let tests = ref 0 in
   let rec go guarded (e : expr) =
     let node kind typed = { e with kind; typed; origin = None } in
     let within (n, (x : expr)) =
@@ -595,11 +628,14 @@ let within_int range_of entries =
         in
         let guarded = List.map fst tested @ guarded in
         placed := true;
+        incr tests;
+        let test = !tests in
+        let then_branch = ints test (made e) (Rewrite.map_children (go guarded) e) in
         node
           (If
              {
                condition = all (List.concat_map within tested);
-               then_branch = Rewrite.map_children (go guarded) e;
+               then_branch;
                else_branch = Rewrite.renamed Fun.id [] e;
              })
           e.typed
@@ -617,7 +653,25 @@ let within_int range_of entries =
     (top, outcome, shown)
   in
   let entries = List.map each entries in
-  if !placed then Some entries else None
+  (* Each copy right after its function, calling itself. *)
+  let rec named f copy (e : expr) =
+    match e.kind with
+    | Var n when n = f -> { e with kind = Var copy }
+    | _ -> Rewrite.map_children (named f copy) e
+  in
+  let copied (top, outcome, shown) =
+    match top with
+    | Def ({ name; value; _ } as d) ->
+        let copy (c, f) =
+          if f <> name.name then []
+          else
+            let value = named f c (Rewrite.renamed Fun.id [] value) in
+            [ (Def { d with name = { name with name = c }; value }, outcome, false) ]
+        in
+        (top, outcome, shown) :: List.concat_map copy !copies
+    | _ -> [ (top, outcome, shown) ]
+  in
+  if !placed then Some (List.concat_map copied entries, !copies) else None
 
 (* Each form's type variables are numbered from zero by its own check: shifted
    apart, a number names one variable across the program, as the analyses of
@@ -903,8 +957,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let ((range_of, _, _, _, _) as first) = analyse entries in
   let entries, (range_of, assumed, keys, lambdas, fn_params) =
-    match within_int range_of entries with
-    | Some guarded -> (guarded, analyse guarded)
+    let direct n =
+      match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false
+    in
+    match within_int ~direct range_of entries with
+    | Some (guarded, copies) ->
+        List.iter
+          (fun (copy, f) ->
+            Hashtbl.replace how copy (Hashtbl.find how f);
+            Hashtbl.replace needed copy ())
+          copies;
+        (guarded, analyse guarded)
     | None -> (entries, first)
   in
   let origins = Ranges.Nodes.create 256 in

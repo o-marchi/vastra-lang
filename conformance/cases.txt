@@ -5022,3 +5022,12 @@ b
 (fn lean [x::Float y::Float] (if (> x y) (- x y) (* 0.25 (+ x y))))
 (fn total [xs] (+ (walk xs 0 0.0) (lean 3.0 1.0) (lean 1.0 3.0)))
 (total [1.0 2.0 3.5])
+
+;;; file: a-function-given-an-int-a-test-bounds-is-copied-for-that-part
+(fn spread [cx k] (if (< k 0) (spread cx 0) (+ (* cx 1000003) (* k 7))))
+(fn place [x::Float k]
+  (let c (to-int (floor x)))
+  (spread c k))
+(place 12.5 3)
+(place -3000000000000000.0 1)
+(place (* 1000000000000.0 1000000000000.0) 2)

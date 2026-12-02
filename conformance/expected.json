@@ -299,6 +299,12 @@
     "stderr": "type error: `x` is a buffer, and a map used it up before this\n --> a-function-given-a-buffer-uses-it-once.vas:1:19\n  |\n1 | ((fn [x] {:a x :b x}) (buffer/repeat 2 0))\n  |              -    ^\n  |              used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
     "stdout": ""
   },
+  "a-function-given-an-int-a-test-bounds-is-copied-for-that-part": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "spread : (-> number number number)\nplace : (-> Float Int Int)\n12000057 : Int\n-3000008999999999999993 : Int\n1000002999999999983222733668366 : Int\n"
+  },
   "a-function-gives-what-its-body-can": {
     "exit": 0,
     "mode": "file",
