@@ -1761,6 +1761,19 @@ cond
 (fn signed [x] (* (+ (to-i16 x) 30000) 3))
 (map signed [-1 5000 -40000])
 
+;;; file: an-int-from-a-float-near-2-to-the-31-is-the-same-either-side
+;; Where the Floats an Int is made from are within 2^31, a build makes it an
+;; OCaml int, testing each Float's size once; at 2^31 and past it, NaN too, a
+;; Zarith one: both give the same.
+(fn steps [x y]
+  (let n (to-int (* x 2.0)))
+  (let m (to-int (* y 2.0)))
+  (+ (* n 10) m))
+(map #(steps % 0.5) [1073741823.75 2147483647.5 2147483648.0 -2147483648.0 -2147483647.5 -0.0])
+(steps 1.0 2147483648.0)
+(steps (/ 0.0 0.0) 1.0)
+(steps 1.0 (/ -1.0 0.0))
+
 ;;; file: to-int-of-floor-of-a-small-float-truncates
 ;; (to-int (floor x)) of a Float the ranges keep small truncates it and takes
 ;; one off where that went up: below 0, at whole numbers, at -0.0, near 2^31,

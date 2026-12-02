@@ -535,18 +535,36 @@ and threaded ~own (e : expr) =
       | _ -> e)
   | _ -> e
 
-(* Whether [c] is the test within_int puts before a let it writes twice. *)
+(* The Floats [c] tests, if it is the test within_int puts before a let it
+   writes twice: each below 2^31 and above -2^31. *)
 let rec within_test (c : expr) =
+  let compare (c : expr) =
+    match c.kind with
+    | Call { func = { kind = Var op; _ }; args = [ ({ kind = Var _; _ } as x); b ] } ->
+        Some (op, x, b.kind)
+    | _ -> None
+  in
+  let pair lt gt =
+    match (compare lt, compare gt) with
+    | Some ("<", x, Float a), Some (">", y, Float b)
+      when x.kind = y.kind && a = 0x1p31 && b = -0x1p31 ->
+        Some x
+    | _ -> None
+  in
   match c.kind with
-  | If { condition; then_branch; else_branch = { kind = Bool false; _ } } ->
-      within_test condition && within_test then_branch
-  | Call
-      {
-        func = { kind = Var ("<" | ">"); _ };
-        args = [ { kind = Var _; _ }; { kind = Float b; _ } ];
-      } ->
-      Float.abs b = 0x1p31
-  | _ -> false
+  | If { condition = lt; then_branch = t; else_branch = { kind = Bool false; _ } } -> (
+      match t.kind with
+      | If { condition = gt; then_branch = rest; else_branch = { kind = Bool false; _ } }
+        -> (
+          match (pair lt gt, within_test rest) with
+          | Some x, Some xs -> Some (x :: xs)
+          | _ -> None)
+      | _ -> Option.map (fun x -> [ x ]) (pair lt t))
+  | _ -> None
+
+(* That test, each Float's two compares as one of its size: NaN fails both. *)
+let within_code print xs =
+  String.concat " && " (List.map (fun x -> p "Float.abs %s < 0x1p31" (print x)) xs)
 
 (* An Int made from a Float the ranges can't bound is a Z.t, though the Float is
    nearly always within 2^31, where the Int fits an int. A let whose value turns
@@ -2396,7 +2414,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           br )
     | If { condition; then_branch; else_branch } ->
         let r = rep_e e in
-        ( p "(if %s then %s else %s)" (want env RBool condition) (want env r then_branch)
+        let test =
+          match within_test condition with
+          | Some xs -> within_code (want env RFloat) xs
+          | None -> want env RBool condition
+        in
+        ( p "(if %s then %s else %s)" test (want env r then_branch)
             (want env r else_branch),
           r )
     (* A match on a vector's element, by Some and None, checks the index. *)
@@ -3498,7 +3521,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     let own =
       match l.body.kind with
-      | If { condition = c; then_branch = t; _ } when within_test c ->
+      | If { condition = c; then_branch = t; _ } when within_test c <> None ->
           Rewrite.size c + Rewrite.size t
       | _ -> Rewrite.size l.body
     in
@@ -3521,11 +3544,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
          its Floats keeps the half past 2^31 in a function of its own: each
          call holds only the half that runs. *)
       | If { condition; then_branch; else_branch }
-        when inline && ps <> [] && within_test condition ->
+        when inline && ps <> [] && within_test condition <> None ->
           let xs = List.map (fun (b : binding) -> local b.name) l.params in
           ( p "let %s' %s : %s = %s\n" f (params args) (ocaml_type r)
               (want env r else_branch),
-            p "(if %s then %s else %s' %s)" (want env RBool condition)
+            p "(if %s then %s else %s' %s)"
+              (within_code (want env RFloat) (Option.get (within_test condition)))
               (want env r then_branch) f (String.concat " " xs) )
       | _ -> ("", want env r l.body)
     in
