@@ -1062,7 +1062,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let origins = Ranges.Nodes.create 256 in
   let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
-  let field_length =
+  let field_length, param_length =
     Ranges.lengths ~range ~outside ~close
       ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
       (List.filter (function Def { name; _ }, _, _ -> used name.name | _ -> true) entries)
@@ -1253,6 +1253,30 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     a
   in
   let copied r a = p "(%s.copy %s)" (if r = RByte then "Bytes" else "Array") a in
+  (* While [f] prints, the code of each parameter of function [fname] has the
+     length every call gives it, where it has one and no name inside hides it. *)
+  let given_length fname (l : lambda) j =
+    match param_length fname j with
+    | Some n when not (Rewrite.rebinds (List.nth l.params j).name l.body) -> Some n
+    | _ -> None
+  in
+  let given_lengths fname (l : lambda) codes f =
+    let was = List.map (fun c -> (c, Hashtbl.find_opt lengths c)) codes in
+    List.iteri
+      (fun j c ->
+        match given_length fname l j with
+        | Some n -> Hashtbl.replace lengths c (string_of_int n)
+        | None -> Hashtbl.remove lengths c)
+      codes;
+    let x = f () in
+    List.iter
+      (fun (c, w) ->
+        match w with
+        | Some n -> Hashtbl.replace lengths c n
+        | None -> Hashtbl.remove lengths c)
+      was;
+    x
+  in
   (* Whether [index] is inside vector [a], of a length known when printing. *)
   let known_inside a (index : expr) =
     match Option.bind (Hashtbl.find_opt lengths a) int_of_string_opt with
@@ -3766,6 +3790,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (List.combine l.params ps)
         (List.combine sources (List.combine kept parts))
     in
+    given_lengths fname l (List.map (fun (_, (c, _)) -> c) given) @@ fun () ->
     (* At a call to itself, [fields] sets those of a record parameter from what
        it passes back. *)
     let rec tail ?fields env (e : expr) =
@@ -4017,9 +4042,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params ps
     in
     let args =
-      List.map2
-        (fun (b : binding) r -> p "(%s : %s)" (local b.name) (ocaml_type r))
-        l.params ps
+      List.mapi
+        (fun j ((b : binding), r) ->
+          let n = given_length fname l j in
+          let n = Option.fold n ~none:"" ~some:(p " (* length %d *)") in
+          p "(%s : %s%s)" (local b.name) (ocaml_type r) n)
+        (List.combine l.params ps)
     in
     let xs = List.map (fun _ -> name "a") ps in
     let called = Ast.references l.body in
@@ -4079,6 +4107,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             body
     in
     let wide, body =
+      given_lengths fname l (List.map (fun (b : binding) -> local b.name) l.params)
+      @@ fun () ->
       match l.body.kind with
       | _ when loops -> ("", looping ~f fname l (ps, r))
       (* Written out where it is called, a body written twice for the sizes of

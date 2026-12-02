@@ -1097,6 +1097,12 @@
     "stderr": "",
     "stdout": "weigh : (-> [Float] Float Float)\nwalk : (-> [Float] Int Float [Float] {:acc Float, :keep [Float]})\n{:acc 9.0, :keep [1.0 2.0]} : {:acc Float, :keep [Float]}\n{:acc 1.0, :keep []} : {:acc Float, :keep [Float]}\n"
   },
+  "a-vector-every-call-gives-a-parameter-at-one-length-is-read-and-set-unchecked": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "squares : (-> (Buffer Int) Int (Buffer Int))\ntotal : (-> [Int] Int Int Int)\n55 : Int\nthird : (-> [Int] Int)\n[-1 3] : [Int]\nsecond : (-> [Int] Int)\n[-1 7 2] : [Int]\ntype Lim\ninner : (-> [Int] {:hi Int, :k Int} Int Int)\nouter : (-> [Int] Int Int Int)\n-23 : Int\n"
+  },
   "a-vector-every-map-of-its-type-holds-at-one-length-is-read-and-set-unchecked": {
     "exit": 0,
     "mode": "file",

@@ -1246,9 +1246,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
    one: each map made gives it one of that length, and each change keeps it,
    as a set does at an index the ranges keep from the end, where it would add.
    True of the first map, and kept by every change after, it is true of all,
-   so a read or set the ranges keep inside needs no test. [close] gives a type
-   its keys, as the printer does; [outside] tells keys values from outside
-   fill, and [plain] a name defined once. *)
+   so a read or set the ranges keep inside needs no test. So for a parameter
+   of a function only ever called, from what each call gives it, and for
+   what a function gives. [close] gives a type its keys, as the printer does;
+   [outside] tells keys values from outside fill, and [plain] a name defined
+   once. *)
 type length = Not_yet | Is of int | Varies
 
 let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
@@ -1258,8 +1260,9 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     | Is m, Is n when m = n -> a
     | _ -> Varies
   in
-  (* What each key holds, as "k of keys", and each plain name, as "= name":
-     a round reads the last round's and gathers its own. *)
+  (* What each key holds, as "k of keys", each plain name, as "= name", each
+     parameter, as "( f j", and what each function gives, as ") f": a round
+     reads the last round's and gathers its own. *)
   let stored = Hashtbl.create 16 and storing = Hashtbl.create 16 in
   let gather k l =
     Hashtbl.replace storing k
@@ -1289,6 +1292,22 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     | Key (k, _) -> Option.bind (fields t) (fun r -> List.assoc_opt k (Types.fields r))
     | At _ -> (
         match Option.map close t with Some (Con ("Vector", a :: _)) -> Some a | _ -> None)
+  in
+  let _, as_value = Rewrite.uses entries in
+  let defined = Hashtbl.create 64 in
+  List.iter
+    (function Def { name; _ }, _, _ -> Hashtbl.add defined name.name () | _ -> ())
+    entries;
+  let called f =
+    List.length (Hashtbl.find_all defined f) = 1 && not (Hashtbl.mem as_value f)
+  in
+  let param f j = Printf.sprintf "( %s %d" f j in
+  (* buffer/freeze and the like give a vector as long as the one they are given. *)
+  let same (e : expr) env =
+    match e.kind with
+    | Var ("buffer/freeze" | "buffer/from" | "buffer/to-vector" as f) ->
+        not (List.mem_assoc f env)
+    | _ -> false
   in
   let exact (e : expr) =
     let r = range e in
@@ -1322,6 +1341,9 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
         | "range", [ b ], _ -> exact b
         | "range", [ a; b ], _ -> (
             match (exact a, exact b) with Is a, Is b -> Is (max 0 (b - a)) | _ -> Varies)
+        | _, _, ls when called f ->
+            List.iteri (fun j l -> gather (param f j) l) ls;
+            last (") " ^ f)
         | _ -> Varies)
     | Get { key = k; record } ->
         ignore (len env record);
@@ -1341,7 +1363,8 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
           | (Key (k, _) as s) :: rest ->
               let tk = key t k in
               (match rest with
-              | [] -> gather tk (if set then v else Varies)
+              | [] when set -> gather tk v
+              | [] -> if not (same value env) then gather tk Varies
               | [ At i ] when set ->
                   if String.ends_with ~suffix:" of ?" tk then
                     open_sets := (k, range i) :: !open_sets
@@ -1387,6 +1410,9 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     List.iter
       (fun (top, _, _) ->
         match top with
+        | Def { name; value = { kind = Fn l; _ }; _ } when called name.name ->
+            let given j (b : binding) = (b.name, last (param name.name j)) in
+            gather (") " ^ name.name) (len (List.mapi given l.params) l.body)
         | Def { name; value = e; _ } -> gather ("= " ^ name.name) (len [] e)
         | Expr e | On { handler = e; _ } -> ignore (len [] e)
         | View { place; draw; _ } ->
@@ -1405,4 +1431,5 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
   in
   let rec settled k = k > 0 && (round () || settled (k - 1)) in
   let settled = settled 50 in
-  fun tk -> match held tk with Is n when settled -> Some n | _ -> None
+  let known = function Is n when settled -> Some n | _ -> None in
+  ((fun tk -> known (held tk)), fun f j -> known (last (param f j)))

@@ -5419,3 +5419,20 @@ b
 (type Split {:ok [Int] :err [String]})
 (fn second-ok [s::Split k] (if (> k 0) (second-ok s (dec k)) (option/or (get s :ok 1) -1)))
 (map #(second-ok % 1) [{:ok [4] :err []} (result/partition [(Ok 1) (Err "a") (Ok 2)])])
+
+;;; file: a-vector-every-call-gives-a-parameter-at-one-length-is-read-and-set-unchecked
+(fn squares [buf::(Buffer Int) i] (if (>= i 6) buf (squares (set buf i (* i i)) (inc i))))
+(fn total [xs::[Int] i acc]
+  (if (>= i 6) acc (total xs (inc i) (+ acc (option/or (get xs i) -1)))))
+(total (buffer/freeze (squares (buffer/repeat 6 0) 0)) 0 0)
+(fn third [xs::[Int]] (option/or (get xs 2) -1))
+[(third [1 2]) (third [1 2 3])]
+(fn second [xs::[Int]] (if (= (count xs) 99) (second xs) (option/or (get xs 1) -1)))
+(conj (map second [[5] [6 7]]) (second [1 2]))
+(type Lim {:hi Int :k Int})
+(fn inner [xs::[Int] m::Lim i::Int]
+  (if (>= i (:hi m)) (option/or (get xs (:k m)) -9) (inner (set xs i 5) m (inc i))))
+(fn outer [xs::[Int] j::Int acc::Int]
+  (let m {:hi 2 :k (if (> j 5) 0 2)})
+  (if (>= j 3) (+ acc (option/or (get xs 3) 0)) (outer xs (inc j) (+ acc (inner [1 2] m 0)))))
+(outer [1 2 3 4] 0 0)
