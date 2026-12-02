@@ -1421,6 +1421,12 @@
     "stderr": "",
     "stdout": "#<fn> : (-> number U8)\n255 : U8\n44 : U8\n0 : U8\n253 : U8\n254 : U8\n-128 : I8\n-128 : I8\n2147483647 : I32\n0 : I32\n0 : U16\n0 : I16\n"
   },
+  "float-functions-written-in-place": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "smooth : (-> Float Float)\nbetween : (-> Float Float Float Float)\nhalve-until : (-> Float Float)\n1.3125 : Float\n[0.0 0.5 1.0] : [Float]\nf : (-> Float Float)\n0.84375 : Float\n0.78125 : Float\n"
+  },
   "float-single-rounds-to-a-32-bit-float": {
     "exit": 0,
     "mode": "file",

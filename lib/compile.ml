@@ -2343,9 +2343,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         l.params ps
     in
     let xs = List.map (fun _ -> name "a") ps in
-    let self = List.mem fname (Ast.references l.body) in
+    let called = Ast.references l.body in
+    let self = List.mem fname called in
+    (* One that takes or gives a Float and calls none of the program's functions
+       OCaml writes out where it is called, keeping its Floats unboxed, as
+       bench.ml's noise does by hand. *)
+    let ours n = match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false in
+    let inline = List.mem RFloat (r :: ps) && not (List.exists ours called) in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
-    p "let %s%s %s : %s = %s\n%s "
+    p "let%s %s%s %s : %s = %s\n%s "
+      (if inline then "[@inline]" else "")
       (if self then "rec " else "")
       f (params args) (ocaml_type r) (want env r l.body)
       (if self then "and" else "let")

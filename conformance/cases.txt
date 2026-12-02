@@ -1702,6 +1702,18 @@ cond
   (+ c 1))
 (map (fn [d] (shade (> d 5.0) (/ 1.0 d))) [10.0 2.0 0.5 0.25 -1.0 0.0000000003])
 
+;;; file: float-functions-written-in-place
+;; A function that takes or gives a Float and calls none of the program's own is
+;; written out where it is called in a build; as a value it is still a function.
+(fn smooth [t] (* t t (- 3.0 (* 2.0 t))))
+(fn between [a b t] (+ a (* (- b a) (smooth t))))
+(fn halve-until [x] (if (< x 1.0) x (halve-until (/ x 2.0))))
+(between 1.0 3.0 0.25)
+(map smooth [0.0 0.5 1.0])
+(let f smooth)
+(f 0.75)
+(halve-until 100.0)
+
 ;;; file: number-on-string
 (* "a" 2)
 
