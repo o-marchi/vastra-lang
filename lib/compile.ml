@@ -2429,6 +2429,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy)
           (changed env (field_rep i k) rest leaf ~adds)
+    | RArray (r, buffer), [ At index ] when adds ->
+        Some (fun c -> set_last env r buffer c index (leaf "(assert false)" (elem r)))
     | RArray (r, buffer), At index :: rest ->
         Option.map
           (fun inner c ->
@@ -2453,6 +2455,31 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             p "(let %s = %s in %s)" a c (slot env ~r a index ~inside ~outside))
           (changed env (elem r) rest leaf ~adds)
     | _ -> None
+  (* A set at the last index of its path, into vector [c] of [r]: [value] is
+     made once, for the element there or for the end, where it adds. *)
+  and set_last env r buffer c index value =
+    let a = name "a" and b = name "b" and v = name "v" and n = name "n" in
+    let length = length_of r a in
+    let put i =
+      p "let %s = %s in %s; %s" b (if buffer then a else copied r a) (set_at r b i v) b
+    in
+    let added =
+      if r = RByte then p "Bytes.cat %s (Bytes.make 1 (Char.unsafe_chr %s))" a v
+      else p "Array.append %s [| %s |]" a v
+    in
+    match gen env index with
+    | ic, RSmall ->
+        p
+          "(let %s = %s in let %s = %s in if %s >= 0 && %s <= %s then (let %s = %s in \
+           if %s < %s then (%s) else %s) else %s)"
+          a c n ic n n length v value n length (put n) added a
+    | ic, h ->
+        let i = name "i" in
+        p
+          "(let %s = %s in let %s = %s in let %s = z_index %s (%s) in if %s >= 0 || \
+           Z.equal %s (Z.of_int (%s)) then (let %s = %s in if %s >= 0 then (%s) else %s) \
+           else %s)"
+          a c n (coerce h RInt ic) i n length i n length v value i (put i) added a
   and lambda env l =
     let names = List.map (fun (b : binding) -> b.name) l.params in
     let env = List.map (fun n -> (n, (local n, RValue))) names @ env in

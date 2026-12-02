@@ -4600,3 +4600,17 @@ ticks
 (fn both [x] (let d (* x x)) (if (> x 1.0) d (- d)))
 (both 3.0)
 (both 0.5)
+
+;;; file: a-set-at-an-index-makes-its-value-once
+(fn put [v::[Float] i x] (set v i (* x 2.0)))
+(put [1.0 2.0] 0 5.0)
+(put [1.0 2.0] 2 5.0)
+(put [1.0 2.0] 3 5.0)
+(put [1.0 2.0] -1 5.0)
+(put [1.0 2.0] (bit/shift-left 1 70) 5.0)
+(fn small [v::[Int] i] (set v i (bit/and (+ i 7) 255)))
+(small [1 2 3] 1)
+(small [1 2 3] 3)
+(fn grow [n::Int]
+  (reduce (fn [b i] (set b i (to-float i))) (buffer/repeat 2 0.0) (range 0 n)))
+(buffer/freeze (grow 4))

@@ -761,6 +761,12 @@
     "stderr": "",
     "stdout": "type Msg\non Again\non Done\n"
   },
+  "a-set-at-an-index-makes-its-value-once": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "put : (-> [Float] Int Float [Float])\n[10.0 2.0] : [Float]\n[1.0 2.0 10.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\nsmall : (-> [Int] Int [Int])\n[1 8 3] : [Int]\n[1 2 3 10] : [Int]\ngrow : (-> Int (Buffer Float))\n[0.0 1.0 2.0 3.0] : [Float]\n"
+  },
   "a-set-that-rebinds-a-map-keeps-it-typed": {
     "exit": 0,
     "mode": "file",
