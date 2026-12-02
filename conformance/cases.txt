@@ -1761,6 +1761,25 @@ cond
 (fn signed [x] (* (+ (to-i16 x) 30000) 3))
 (map signed [-1 5000 -40000])
 
+;;; file: a-float-function-written-out-keeps-its-wide-half-apart
+;; A function written out where it is called, whose body is written twice for
+;; the sizes of its Floats, keeps the half past 2^31 in a function of its own:
+;; both halves give what the function gives.
+(fn wave [x]
+  (let i (to-int (floor x)))
+  (let u (- x (to-float i)))
+  (let s (* u u (- 3.0 (* 2.0 u))))
+  (let a (to-float (bit/and (* i 7919) 1023)))
+  (let b (to-float (bit/and (* (inc i) 7919) 1023)))
+  (+ a (* (- b a) s)))
+(wave 2.75)
+(wave -2.75)
+(wave 3000000000.5)
+(wave -1000000000000000000000.0)
+(wave (/ 1.0 0.0))
+(wave (/ 0.0 0.0))
+(map wave [0.5 -4000000000.25])
+
 ;;; file: number-on-string
 (* "a" 2)
 

@@ -535,6 +535,19 @@ and threaded ~own (e : expr) =
       | _ -> e)
   | _ -> e
 
+(* Whether [c] is the test within_int puts before a let it writes twice. *)
+let rec within_test (c : expr) =
+  match c.kind with
+  | If { condition; then_branch; else_branch = { kind = Bool false; _ } } ->
+      within_test condition && within_test then_branch
+  | Call
+      {
+        func = { kind = Var ("<" | ">"); _ };
+        args = [ { kind = Var _; _ }; { kind = Float b; _ } ];
+      } ->
+      Float.abs b = 0x1p31
+  | _ -> false
+
 (* An Int made from a Float the ranges can't bound is a Z.t, though the Float is
    nearly always within 2^31, where the Int fits an int. A let whose value turns
    such a Float into an Int is written twice: under the test that the Floats
@@ -3458,7 +3471,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let once = Rewrite.called_once uses fname l in
     let inline = List.mem RFloat (r :: ps) && (once || not (List.exists ours called)) in
     let loops = self && last_only fname (List.length ps) l.body in
-    let body = if loops then looping ~f fname l (ps, r) else want env r l.body in
+    let wide, body =
+      match l.body.kind with
+      | _ when loops -> ("", looping ~f fname l (ps, r))
+      (* Written out where it is called, a body written twice for the sizes of
+         its Floats keeps the half past 2^31 in a function of its own: each
+         call holds only the half that runs. *)
+      | If { condition; then_branch; else_branch }
+        when inline && ps <> [] && within_test condition ->
+          let xs = List.map (fun (b : binding) -> local b.name) l.params in
+          ( p "let %s' %s : %s = %s\n" f (params args) (ocaml_type r)
+              (want env r else_branch),
+            p "(if %s then %s else %s' %s)" (want env RBool condition)
+              (want env r then_branch) f (String.concat " " xs) )
+      | _ -> ("", want env r l.body)
+    in
     (* A loop that no longer calls itself is not recursive, so OCaml can write
        it out too. *)
     let calls_itself () =
@@ -3473,7 +3500,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         p "(let %s = Rt.mark () in let %s = %s in Rt.back %s; %s)" m x body m x
     in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
-    p "let%s %s%s %s : %s = %s\n%s "
+    p "%slet%s %s%s %s : %s = %s\n%s " wide
       (if inline then "[@inline]" else "")
       (if self then "rec " else "")
       f (params args) (ocaml_type r) body

@@ -257,6 +257,12 @@
     "stderr": "",
     "stdout": "hello : (-> String)\ngreeting : (-> {:name a | r} String)\n\"Hi, Ana\" : String\n"
   },
+  "a-float-function-written-out-keeps-its-wide-half-apart": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "wave : (-> Float Float)\n247.65625 : Float\n776.34375 : Float\n375.5 : Float\n0.0 : Float\n-Infinity : Float\nNaN : Float\n[375.5 42.65625] : [Float]\n"
+  },
   "a-float-rounded-to-32-bits-keeps-its-range": {
     "exit": 0,
     "mode": "file",
