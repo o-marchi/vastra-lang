@@ -647,6 +647,12 @@
     "stderr": "",
     "stdout": "at : (-> &(vector Float) Int Float)\nplot : (-> {:depth (vector Float), :color (vector1 a) | r} Int Float a {:depth (vector Float), :color (vector1 a) | r})\ncopy-cell : (-> &(vector number) (vector1 number) Int (vector1 number))\n2.0 : Float\n2.0 : Float\n{:depth [0.0 0.5], :color [0 7]} : {:depth [Float], :color [Int]}\n{:depth [0.0 0.5], :color [0 7]} : {:depth [Float], :color [Int]}\n[0 2] : [Int]\n#<fn> : (-> [number] [number] Bool)\n"
   },
+  "a-path-through-two-indexes-checks-each": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "at : (-> [[Float]] Int Int Float)\nrows : [[Float]]\n2.0 : Float\n-1.0 : Float\n-1.0 : Float\n-1.0 : Float\n-1.0 : Float\ncell : (-> [[Int]] Int Int (Option Int))\n(Some 9) : (Option Int)\nNone : (Option Int)\nnamed : (-> [[{:name String}]] Int Int String)\n\"b!\" : String\n\"none\" : String\ndeep : (-> [[[Int]]] Int Int Int Int)\n3 : Int\n0 : Int\n"
+  },
   "a-plain-function-does-not-read-a-changing-name": {
     "exit": 1,
     "mode": "file",

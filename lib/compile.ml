@@ -1673,20 +1673,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let c, h = gen env target in
         match (keys_only h path, indexed h path) with
         | Some (code, r), _ -> (code c, r)
-        | None, Some (arr, i, read, r)
+        | None, Some (arr, steps, r)
           when match optional (rep_e e) with
                | Some (_, r') -> elem r = r'
                | None -> false ->
             let v, _ = Option.get (optional (rep_e e)) and a = name "a" in
-            let some j = construct v "Some" [ read (get_at r a j) ] in
+            let some x = construct v "Some" [ x ] in
+            let none _ = construct v "None" [] in
             ( p "(let %s = %s in %s)" a (arr c)
-                (slot env ~r a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
+                (slots env a steps ~inside:some ~outside:none),
               RVariant v )
-        | None, Some (arr, i, read, r) ->
+        | None, Some (arr, steps, r) ->
             let a = name "a" in
-            let some j = p "Rt.some %s" (box (elem r) (read (get_at r a j))) in
+            let some x = p "Rt.some %s" (box (elem r) x) in
             ( p "(let %s = %s in %s)" a (arr c)
-                (slot env ~r a i ~inside:some ~outside:(fun _ -> "Rt.none")),
+                (slots env a steps ~inside:some ~outside:(fun _ -> "Rt.none")),
               RValue )
         | None, None -> (p "(Value.get %s [ %s ])" (box h c) (steps path), RValue))
     | Set _ when List.length (snd (set_chain e)) >= 2 -> (
@@ -1827,14 +1828,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       when (not (List.mem_assoc "nth" env))
            &&
            match (element env e, optional (rep_e e)) with
-           | Some (_, _, _, r), Some (_, r') -> elem r = r'
+           | Some (_, _, r), Some (_, r') -> elem r = r'
            | _ -> false ->
-        let c, i, _, r = Option.get (element env e)
+        let c, steps, _ = Option.get (element env e)
         and v, _ = Option.get (optional (rep_e e)) in
         let a = name "a" in
-        let some j = construct v "Some" [ get_at r a j ] in
+        let some x = construct v "Some" [ x ] in
         ( p "(let %s = %s in %s)" a c
-            (slot env ~r a i ~inside:some ~outside:(fun _ -> construct v "None" [])),
+            (slots env a steps ~inside:some ~outside:(fun _ -> construct v "None" [])),
           RVariant v )
     | Match { scrutinee; clauses } ->
         let c, h = gen env scrutinee and r = rep_e e in
@@ -2169,9 +2170,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           (fun (code, r) -> ((fun c -> code (read i k c)), r))
           (keys_only (field_rep i k) rest)
     | _ -> None
-  (* A path of keys, an index into a typed vector, then keys into its element:
-     the vector's code from the target's, the index's code, the value's code
-     from the element's, and the value's rep. *)
+  (* A path of keys and indexes through typed records and vectors, with an
+     index: the first vector's code from the target's; for each index, the
+     index, its vector's rep and the next vector's code, or the value's, from
+     the element's; and the value's rep. *)
   and indexed h path =
     let rec split keys = function
       | At i :: after -> Some (List.rev keys, i, after)
@@ -2181,20 +2183,25 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match split [] path with
     | Some (keys, i, after) -> (
         match keys_only h keys with
-        | Some (code, RArray (r, _)) ->
-            Option.map (fun (read, r) -> (code, i, read, r)) (keys_only r after)
+        | Some (code, RArray (r, _)) -> (
+            match (keys_only r after, indexed r after) with
+            | Some (read, v), _ -> Some (code, [ (i, r, read) ], v)
+            | None, Some (inner, steps, v) -> Some (code, (i, r, inner) :: steps, v)
+            | None, None -> None)
         | _ -> None)
     | None -> None
   (* The element of a vector an expression reads by index, a path or nth: the
-     vector's code, the index, the value's code from the element's, and its rep. *)
+     vector's code, the steps to the value as [indexed] gives them, and its rep. *)
   and element env (o : expr) =
     match o.kind with
     | Read { target; path } ->
         let c, h = gen env target in
-        Option.map (fun (arr, i, read, r) -> (arr c, i, read, r)) (indexed h path)
+        Option.map (fun (arr, steps, r) -> (arr c, steps, r)) (indexed h path)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] }
       when not (List.mem_assoc "nth" env) -> (
-        match gen env xs with c, RArray (r, _) -> Some (c, i, Fun.id, r) | _ -> None)
+        match gen env xs with
+        | c, RArray (r, _) -> Some (c, [ (i, r, Fun.id) ], r)
+        | _ -> None)
     | _ -> None
   and element_clauses env (m : expr) scrutinee clauses =
     let clause c =
@@ -2206,18 +2213,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match (clause "Some", clause "None", clauses) with
     | Some ([ x ], some), Some ([], none), [ _; _ ] -> (
         match (element env scrutinee, x.pat) with
-        | Some (arr, i, read, er), ((PVar _ | PWild) as named) ->
+        | Some (arr, steps, er), ((PVar _ | PWild) as named) ->
             let a = name "a" and r = rep_e m in
-            let inside j =
+            let inside x =
               match named with
               | PVar n ->
-                  p "let %s = %s in %s" (local n)
-                    (read (get_at er a j))
+                  p "let %s = %s in %s" (local n) x
                     (want ((n, (local n, elem er)) :: env) r some)
               | _ -> want env r some
             in
             let outside _ = want env r none in
-            Some (p "(let %s = %s in %s)" a arr (slot env ~r:er a i ~inside ~outside), r)
+            Some (p "(let %s = %s in %s)" a arr (slots env a steps ~inside ~outside), r)
         | None, PVar n when divided env scrutinee <> None ->
             let code, h = Option.get (divided env scrutinee) and r = rep_e m in
             let some = want ((n, (local n, h)) :: env) r some in
@@ -2239,6 +2245,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           n (coerce h RInt c) n (length_of r a)
           (outside (fun length -> p "Z.equal %s (Z.of_int (%s))" n length))
           i (inside i)
+  (* The value at the end of [indexed]'s steps from vector [a]: [inside] given
+     it when every index is inside its vector, else [outside]. *)
+  and slots env a steps ~inside ~outside =
+    match steps with
+    | [ (i, r, read) ] ->
+        slot env ~r a i ~inside:(fun j -> inside (read (get_at r a j))) ~outside
+    | (i, r, read) :: rest ->
+        slot env ~r a i ~outside ~inside:(fun j ->
+            let b = name "a" in
+            p "let %s = %s in %s" b
+              (read (get_at r a j))
+              (slots env b rest ~inside ~outside))
+    | [] -> assert false
   and nonzero = function Some k -> not (Z.equal k Z.zero) | None -> false
   (* (mod a b) or (quot a b) by a number that isn't 0, which is always Some:
      what it holds, without the Option. *)
@@ -2286,23 +2305,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* (option/or o d) where o is a vector's element, or a remainder by a number
      that isn't 0: the element or d, without the Option between. *)
   and or_default env (o : expr) d =
-    let element arr i read r =
-      let a = name "a" in
-      let inside j = read (get_at r a j) in
-      Some
-        ( p "(let %s = %s in %s)" a arr
-            (slot env ~r a i ~inside ~outside:(fun _ -> want env (elem r) d)),
-          elem r )
-    in
-    match o.kind with
-    | Read { target; path } -> (
-        let c, h = gen env target in
-        match indexed h path with
-        | Some (arr, i, read, r) -> element (arr c) i read r
-        | None -> None)
-    | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] } -> (
-        match gen env xs with c, RArray (r, _) -> element c i Fun.id r | _ -> None)
-    | _ -> divided env o
+    match element env o with
+    | Some (arr, steps, r) ->
+        let a = name "a" in
+        Some
+          ( p "(let %s = %s in %s)" a arr
+              (slots env a steps ~inside:Fun.id ~outside:(fun _ -> want env (elem r) d)),
+            elem r )
+    | None -> divided env o
   (* A set or update along a path through typed records and vectors: what makes
      the new value, from the target's code; [leaf] makes what goes at the end.
      As Value.change: a buffer changes in place, a vector is copied, an index

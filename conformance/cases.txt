@@ -4540,3 +4540,22 @@ cell.vas
   (fn sum [i acc] (if (> i n) acc (sum (inc i) (+ acc (bit/shift-left i 60)))))
   (sum 0 0))
 (sums 10)
+
+;;; file: a-path-through-two-indexes-checks-each
+(fn at [rows::[[Float]] i j] (option/or (get rows i j) -1.0))
+(let rows [[1.0 2.0] [3.0] []])
+(at rows 0 1)
+(at rows 1 1)
+(at rows 2 0)
+(at rows 5 0)
+(at rows 1 (bit/shift-left 1 70))
+(fn cell [rows::[[Int]] i j] (get rows i j))
+(cell [[7 8] [9]] 1 0)
+(cell [[7 8] [9]] 1 1)
+(fn named [grid::[[{:name String}]] i j]
+  (match (get grid i j :name) [(Some n) (str n "!")] [None "none"]))
+(named [[{:name "a"} {:name "b"}]] 0 1)
+(named [[{:name "a"} {:name "b"}]] 1 0)
+(fn deep [cube::[[[Int]]] i j k] (option/or (get cube i j k) 0))
+(deep [[[1 2] [3]] [[4]]] 0 1 0)
+(deep [[[1 2] [3]] [[4]]] 1 0 3)
