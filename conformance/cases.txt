@@ -4522,3 +4522,21 @@ cell.vas
 (digits (bit/shift-left 1 70) [])
 (fn same [a::Int b c] (if (> a 3) (str a b c) (same (inc a) b c)))
 (same 0 "x" 2.5)
+
+;;; file: a-local-function-takes-the-ranges-of-its-calls
+(fn grid [n::Int]
+  (fn cell [i j] (+ (* i 100) j))
+  (for [i (range 0 n)] (for [j (range 0 n)] (cell i j))))
+(grid 3)
+(fn spread [k::Int]
+  (fn scaled [x] (* x k))
+  [(scaled 2) (scaled (bit/shift-left 1 70))])
+(spread 3)
+(fn passed [k::Int]
+  (fn twice [x] (* x 2))
+  [(twice k) (reduce + 0 (map twice [k (bit/shift-left k 70)]))])
+(passed 5)
+(fn sums [n::Int]
+  (fn sum [i acc] (if (> i n) acc (sum (inc i) (+ acc (bit/shift-left i 60)))))
+  (sum 0 0))
+(sums 10)

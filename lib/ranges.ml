@@ -220,6 +220,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   let gives = Hashtbl.create 64 and giving = Hashtbl.create 64 in
   let giving_lambdas = Nodes.create 64 in
   let stored = Hashtbl.create 32 and storing = Hashtbl.create 32 in
+  (* A function a let names and only calls: its parameters take the ranges
+     of its calls, as a top-level function's do. [locals] tells each such
+     name, as the env binds it, its function. *)
+  let local_assumed = Nodes.create 16 and local_seen = Nodes.create 16 in
+  let locals = ref [] in
   let gather table k r =
     Hashtbl.replace table k
       (match Hashtbl.find_opt table k with Some o -> union o r | None -> r)
@@ -397,6 +402,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | None when Hashtbl.mem writes k && not (Hashtbl.mem outside k) -> nothing
     | _ -> by_type e
   in
+  (* Whether every use of [n] in [e] calls it with [arity] arguments. *)
+  let rec only_called n arity (e : expr) =
+    match e.kind with
+    | Var m -> m <> n
+    | Call { func = { kind = Var m; _ }; args } when m = n ->
+        List.length args = arity && List.for_all (only_called n arity) args
+    | _ -> List.for_all (only_called n arity) (Ast.children e)
+  in
   let rec range env (e : expr) =
     let r = range_kind env e in
     Nodes.replace ranges e r;
@@ -461,14 +474,26 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           (range (facts env condition true) then_branch)
           (range (facts env condition false) else_branch)
     | Let { bindings; body; how = h } ->
-        let bind env ((b : binding), (v : expr)) =
-          match (v.kind, h) with
-          | Fn _, Recursive ->
-              ignore (range env v);
-              (b.name, any) :: env
-          | _ -> (b.name, range env v) :: env
+        let rec bind env = function
+          | [] -> range env body
+          | ((b : binding), (v : expr)) :: rest -> (
+              let after = List.map snd rest @ [ body ] in
+              let uses = if h = Recursive then v :: after else after in
+              match v.kind with
+              | Fn l when List.for_all (only_called b.name (List.length l.params)) uses ->
+                  let named = { any with nan = true } in
+                  locals := (named, v) :: !locals;
+                  let inner = if h = Recursive then (b.name, named) :: env else env in
+                  (match Nodes.find_opt local_assumed v with
+                  | Some rs -> ignore (called_with v l rs inner)
+                  | None -> Nodes.replace ranges v any);
+                  bind ((b.name, named) :: env) rest
+              | Fn _ when h = Recursive ->
+                  ignore (range env v);
+                  bind ((b.name, any) :: env) rest
+              | _ -> bind ((b.name, range env v) :: env) rest)
         in
-        range (List.fold_left bind env bindings) body
+        bind env bindings
     | Par_let { bindings; body } ->
         range env { e with kind = Let { bindings; body; how = Names } }
     | Match { scrutinee; clauses } -> (
@@ -514,6 +539,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         by_type e
     | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
         apply e n args (List.map r args)
+    | Call { func = { kind = Var n; _ }; args }
+      when List.mem_assq (List.assoc n env) !locals ->
+        let f = List.assq (List.assoc n env) !locals and rs = List.map r args in
+        Nodes.replace local_seen f
+          (match Nodes.find_opt local_seen f with
+          | Some old -> List.map2 union old rs
+          | None -> rs);
+        by_type e
     | _ ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
         by_type e
@@ -681,24 +714,23 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         Option.map (fun a -> if op = "inc" then a +. 1. else a -. 1.) (fixed_value a)
     | _ -> None
   in
+  let thresholds_of (l : lambda) =
+    let found = ref [] in
+    let rec walk (e : expr) =
+      (match e.kind with
+      | Call { func = { kind = Var ("=" | "<" | ">" | "<=" | ">="); _ }; args } ->
+          List.iter
+            (fun a -> Option.iter (fun v -> found := v :: !found) (fixed_value a))
+            args
+      | _ -> ());
+      List.iter walk (Ast.children e)
+    in
+    walk l.body;
+    List.sort_uniq compare !found
+  in
   let thresholds = Hashtbl.create 16 in
-  Hashtbl.iter
-    (fun n (l : lambda) ->
-      let found = ref [] in
-      let rec walk (e : expr) =
-        (match e.kind with
-        | Call { func = { kind = Var ("=" | "<" | ">" | "<=" | ">="); _ }; args } ->
-            List.iter
-              (fun a -> Option.iter (fun v -> found := v :: !found) (fixed_value a))
-              args
-        | _ -> ());
-        List.iter walk (Ast.children e)
-      in
-      walk l.body;
-      Hashtbl.replace thresholds n (List.sort_uniq compare !found))
-    fns;
-  let to_threshold n old r =
-    let ts = Option.value (Hashtbl.find_opt thresholds n) ~default:[] in
+  Hashtbl.iter (fun n l -> Hashtbl.replace thresholds n (thresholds_of l)) fns;
+  let to_threshold ts old r =
     let up = List.find_opt (fun t -> t >= r.hi) ts
     and down = List.find_opt (fun t -> t <= r.lo) (List.rev ts) in
     {
@@ -710,8 +742,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   in
   let narrowing = ref false in
   let given_rounds = Hashtbl.create 64 and stored_rounds = Hashtbl.create 32 in
+  let local_rounds = Nodes.create 16 in
   let pass () =
     Hashtbl.reset seen;
+    Nodes.reset local_seen;
+    locals := [];
     Hashtbl.reset giving;
     Hashtbl.reset storing;
     Nodes.reset giving_lambdas;
@@ -758,23 +793,30 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     in
     let gave = settled gives giving given_rounds in
     let held = settled stored storing stored_rounds in
+    (* A function's parameters after [k] rounds, from the last round's and this
+       round's calls; [ts], the numbers its body compares with. *)
+    let next_params k ts old rs =
+      if !narrowing then List.map2 meet old rs
+      else
+        List.map2
+          (fun o r ->
+            let j = union o r in
+            if k >= 3 && k < 9 then to_threshold ts o j
+            else if k >= 9 then widened o j
+            else j)
+          old rs
+    in
     let called =
       Hashtbl.fold
       (fun n rs changed ->
         let next =
           match Hashtbl.find_opt assumed n with
           | None -> rs
-          | Some old when !narrowing -> List.map2 meet old rs
           | Some old ->
               let k = Option.value (Hashtbl.find_opt rounds n) ~default:0 in
-              Hashtbl.replace rounds n (k + 1);
-              List.map2
-                (fun o r ->
-                  let j = union o r in
-                  if k >= 3 && k < 9 then to_threshold n o j
-                  else if k >= 9 then widened o j
-                  else j)
-                old rs
+              if not !narrowing then Hashtbl.replace rounds n (k + 1);
+              let ts = Option.value (Hashtbl.find_opt thresholds n) ~default:[] in
+              next_params k ts old rs
         in
         if Hashtbl.find_opt assumed n = Some next then changed
         else (
@@ -782,7 +824,24 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           true))
       seen false
     in
-    gave || held || called
+    let called_inside =
+      Nodes.fold
+        (fun f rs changed ->
+          let next =
+            match (Nodes.find_opt local_assumed f, f.kind) with
+            | Some old, Fn l ->
+                let k = Option.value (Nodes.find_opt local_rounds f) ~default:0 in
+                if not !narrowing then Nodes.replace local_rounds f (k + 1);
+                next_params k (thresholds_of l) old rs
+            | _ -> rs
+          in
+          if Nodes.find_opt local_assumed f = Some next then changed
+          else (
+            Nodes.replace local_assumed f next;
+            true))
+        local_seen false
+    in
+    gave || held || called || called_inside
     || Hashtbl.fold
          (fun _ ((_, _, _, a) as d) moved -> moved || offset d <> !a)
          derived false

@@ -503,6 +503,12 @@
     "stderr": "",
     "stdout": "scaled : (-> [number] number [number])\n[10 20 30] : [Int]\n[3.0 4.0] : [Float]\n"
   },
+  "a-local-function-takes-the-ranges-of-its-calls": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grid : (-> Int [[Int]])\n[[0 1 2] [100 101 102] [200 201 202]] : [[Int]]\nspread : (-> Int [Int])\n[6 3541774862152233910272] : [Int]\npassed : (-> Int [Int])\n[10 11805916207174113034250] : [Int]\nsums : (-> Int Int)\n63410682753376583680 : Int\n"
+  },
   "a-local-function-using-a-value-twice-is-not-given-a-buffer": {
     "exit": 1,
     "mode": "file",
