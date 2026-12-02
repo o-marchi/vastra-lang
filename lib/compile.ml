@@ -1087,7 +1087,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A byte vector is an int array to every native but these. *)
     let xs =
       let takes =
-        [ "count"; "empty?"; "buffer/from"; "buffer/freeze"; "buffer/to-vector" ]
+        [ "count"; "empty?"; "buffer/from"; "buffer/freeze"; "buffer/to-vector"; "take";
+          "drop"; "first" ]
       in
       if List.mem n takes then xs
       else
@@ -1199,6 +1200,28 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               RArray (RByte, true) ))
     | "buffer/repeat", [ RSmall; r ] ->
         both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
+    (* The part of a vector they keep, copied as one piece. *)
+    | ("take" | "drop"), [ ((RSmall | RInt) as kr); RArray (r, _) ] ->
+        both (fun k v ->
+            let k = if kr = RInt then p "(Builtins.small %s)" k else k in
+            let a = name "a" and m = name "n" in
+            let kept =
+              if n = "take" then p "0 %s" m else p "%s (%s - %s)" m (length_of r a) m
+            in
+            ( p "(let %s = %s in let %s = max 0 (min (%s) %s) in %s.sub %s %s)" a v m
+                (length_of r a) k
+                (if r = RByte then "Bytes" else "Array")
+                a kept,
+              RArray (r, false) ))
+    | "first", [ RArray (r, _) ]
+      when match optional result with Some (_, r') -> elem r = r' | None -> false ->
+        let v, _ = Option.get (optional result) and a = name "a" in
+        Some
+          ( p "(let %s = %s in if %s > 0 then %s else %s)" a (fst (List.hd xs))
+              (length_of r a)
+              (construct v "Some" [ get_at r a "0" ])
+              (construct v "None" []),
+            result )
     (* Anything else on a small Int takes it as a Z.t. *)
     | _ when small ->
         typed_native ~result n

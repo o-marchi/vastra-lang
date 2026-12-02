@@ -1379,6 +1379,12 @@
     "stderr": "",
     "stdout": "fast ended\n(Some \"fast\")\nnone at once: None\nthe message, handled at the first real wait\n(Some (Err \"failed first\"))\n"
   },
+  "first-take-and-drop-keep-a-vectors-values-whatever-it-holds": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "walk : (-> [number] number number)\nv : [Int]\n36 : Int\n[[5 7] [13] [5 7 11 13] [5 7 11 13] []] : [[Int]]\nNone : (Option Int)\nbig : [Int]\n(Some 100000000000000000000) : (Option Int)\n[[3] [100000000000000000000 3]] : [[Int]]\nbytes : [Int]\n(Some 1) : (Option Int)\n[[3 250] [1 2 3]] : [[Int]]\n"
+  },
   "fixed-width-edges-in-javascript": {
     "exit": 0,
     "mode": "file",

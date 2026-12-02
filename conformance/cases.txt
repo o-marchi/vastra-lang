@@ -4365,3 +4365,19 @@ cell.vas
 (soft 200)
 (hard 200)
 (blend 0 0)
+
+;;; file: first-take-and-drop-keep-a-vectors-values-whatever-it-holds
+(fn walk [path total]
+  (match (first path)
+    [None total]
+    [(Some c) (walk (drop 1 path) (+ total c))]))
+(let v [5 7 11 13])
+(walk v 0)
+[(take 2 v) (drop 3 v) (take 9 v) (drop -2 v) (take -1 v)]
+(first (filter #(> % 20) v))
+(let big [100000000000000000000 3])
+(first big)
+[(drop 1 big) (take (bit/shift-left 1 70) big)]
+(let bytes [1 2 3 250])
+(first bytes)
+[(drop 2 bytes) (take 3 bytes)]
