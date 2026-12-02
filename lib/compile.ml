@@ -2027,11 +2027,63 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | PVector ps -> p "Value.Vector [| %s |]" (each ps)
   in
   let say shown text = if show && shown then p "print_endline %S;\n" text else "" in
+  (* What a reference holds before the program sets it. *)
+  let start = function
+    | RValue -> "Value.Unit"
+    | RInt -> "Z.zero"
+    | RSmall -> "0"
+    | RFloat -> "0."
+    | RBool -> "false"
+    | RStr -> "\"\""
+    | RUnit -> "()"
+    | RFixed _ -> "0"
+    | RArray _ -> "[||]"
+    | RRecord _ | RVariant _ | RFn _ -> "(Obj.magic 0)"
+  in
+  (* Functions are printed at the top, outside the program's run, where OCaml
+     can inline them: a constant one reads is a reference there, set where
+     the program defines it, as a cell is. Order holds, since a function is
+     reached only after its own place. *)
+  let constant = Hashtbl.create 64 and held = Hashtbl.create 16 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = { kind = Fn _; _ }; _ } -> ()
+      | Def { name; _ } | Native { name; ocaml = Some _; _ } ->
+          Hashtbl.replace constant name.name ()
+      | Ns { name; imports; _ } ->
+          List.iter
+            (fun (i : Ast.import) -> Hashtbl.replace constant (name ^ "/" ^ i.local) ())
+            imports
+      | _ -> ())
+    entries;
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = { kind = Fn l; _ }; _ } ->
+          List.iter
+            (fun n ->
+              if Hashtbl.mem constant n && not (Hashtbl.mem literals n) then
+                Hashtbl.replace held n ())
+            (Ast.references l.body)
+      | _ -> ())
+    entries;
+  let tops = ref [] and early = ref [] in
   let define n code r =
     if is_cell n then p "g_%s := %s;\n" (mangle n) (coerce r (cell_rep n) code)
+    else if Hashtbl.mem held n then (
+      Hashtbl.replace reps n (p "!g_%s" (mangle n), r);
+      tops :=
+        p "let g_%s : %s ref = ref %s\n" (mangle n) (ocaml_type r) (start r) :: !tops;
+      p "g_%s := %s;\n" (mangle n) code)
     else (
       Hashtbl.replace reps n (p "g_%s" (mangle n), r);
       p "let g_%s = %s in\n" (mangle n) code)
+  in
+  (* A native's or a constructor's Value.t, which nothing can make fail. *)
+  let define_top n code =
+    Hashtbl.replace reps n (p "g_%s" (mangle n), RValue);
+    early := p "let g_%s = %s\n" (mangle n) code :: !early
   in
   (* A function defined once: [f] at its OCaml types, called directly, and [g]
      its Value.t, for the runtime. *)
@@ -2047,13 +2099,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let xs = List.map (fun _ -> name "a") ps in
     let self = List.mem fname (Ast.references l.body) in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
-    p "let %s%s %s : %s = %s %s\n"
+    p "let %s%s %s : %s = %s\n%s "
       (if self then "rec " else "")
       f (params args) (ocaml_type r) (want env r l.body)
-      (if self then "and" else "in let")
+      (if self then "and" else "let")
     ^ p
         "%s = Value.Builtin { builtin_name = %S; run = (function [ %s ] -> %s | _ -> \
-         Rt.internal \"wrong number of arguments\") } in\n"
+         Rt.internal \"wrong number of arguments\") }\n"
         g (unversioned fname) (String.concat "; " xs)
         (box r (call f (List.map2 unbox ps xs)))
   in
@@ -2066,7 +2118,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       String.concat " " (told @ if names = [] then [ "()" ] else List.map local names)
     in
     let f = direct name and g = "g_" ^ mangle name in
-    p "let rec %s %s = %s\nand %s = %s in\n" f ps (want env RValue l.body) g
+    p "let rec %s %s = %s\nand %s = %s\n" f ps (want env RValue l.body) g
       (generic value
          (p
             "Value.Builtin { builtin_name = %S; run = (function [ %s ] -> %s %s | _ -> \
@@ -2085,12 +2137,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match top with
     | Def { name; value = { kind = Run task; _ }; _ } ->
         incr waits;
-        p "Rt.now %s (fun v ->\n%s" (want [] RValue task) (define name.name "v" RValue)
-        ^ say shown text
-    | (Def { name; _ } | Native { name; _ }) when not (used name.name) -> say shown text
+        ( "",
+          p "Rt.now %s (fun v ->\n%s" (want [] RValue task) (define name.name "v" RValue)
+          ^ say shown text )
+    | (Def { name; _ } | Native { name; _ }) when not (used name.name) ->
+        ("", say shown text)
     | Def { name; value = { kind = Fn l; typed = Generic vars; _ } as value; _ }
       when not (is_cell name.name) ->
-        told_function name.name l (List.map told vars) value ^ say shown text
+        (told_function name.name l (List.map told vars) value, say shown text)
     | Def { name; value = { kind = Fn l; _ } as value; _ } when not (is_cell name.name) ->
         let sig_ = signature ~name:name.name value l in
         let f = direct name.name and g = "g_" ^ mangle name.name in
@@ -2104,7 +2158,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           if Hashtbl.mem forward name.name then p "c_%s := %s;\n" (mangle name.name) f
           else ""
         in
-        code ^ fill ^ say shown text
+        (code, fill ^ say shown text)
     | Def { name; value; _ } ->
         let code, r =
           match value.kind with
@@ -2119,7 +2173,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 RValue )
           | _ -> gen [] value
         in
-        define name.name code r ^ say shown text
+        ("", define name.name code r ^ say shown text)
     (* A program's own native: the OCaml value, called directly, so OCaml's
        compiler checks the type the program gives it. *)
     | Native { name; ty; ocaml = Some (path, _) } -> (
@@ -2146,7 +2200,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         match Ocaml_calls.signature ty with
         | None -> raise (Unsupported ("an OCaml value of this type", name.name_span))
-        | Some (_, r, false) -> define name.name (out r path) (rep r) ^ say shown text
+        | Some (_, r, false) ->
+            ("", define name.name (out r path) (rep r) ^ say shown text)
         | Some ((ps, r, true) as signature) ->
             let f = direct name.name and g = "g_" ^ mangle name.name in
             let args = List.mapi (fun i k -> (p "a%d" i, k)) ps in
@@ -2158,56 +2213,57 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             Hashtbl.replace reps name.name (f, RFn (List.map rep ps, rep r));
             Hashtbl.replace values name.name g;
-            p "let %s %s : %s = %s in\nlet %s = %s in\n" f (params typed)
-              (ocaml_type (rep r))
-              (out r (p "(try %s with e -> Rt.ocaml_raised %S e)" call path))
-              g (Ocaml_calls.value name.name path signature)
-            ^ say shown text)
+            ( p "let %s %s : %s = %s\nlet %s = %s\n" f (params typed)
+                (ocaml_type (rep r))
+                (out r (p "(try %s with e -> Rt.ocaml_raised %S e)" call path))
+                g (Ocaml_calls.value name.name path signature),
+              say shown text ))
     | Native { name; _ } ->
-        define name.name
-          (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" name.name)
-          RValue
-        ^ say shown text
+        define_top name.name
+          (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" name.name);
+        ("", say shown text)
     | Type { ctors; _ } ->
-        String.concat ""
-          (List.map
-             (fun (c : Ast.ctor) ->
-               define c.ctor_name
-                 (if c.fields = [] then p "(Value.Ctor (%S, []))" c.ctor_name
-                  else p "(Rt.constructor %S)" c.ctor_name)
-                 RValue
-               ^ Option.fold c.word ~none:"" ~some:(fun w ->
-                   p "Hashtbl.replace Value.words %S %S;\n" c.ctor_name w))
-             ctors)
-        ^ say shown text
+        let made (c : Ast.ctor) =
+          define_top c.ctor_name
+            (if c.fields = [] then p "(Value.Ctor (%S, []))" c.ctor_name
+             else p "(Rt.constructor %S)" c.ctor_name);
+          Option.fold c.word ~none:"" ~some:(fun w ->
+              p "Hashtbl.replace Value.words %S %S;\n" c.ctor_name w)
+        in
+        ("", String.concat "" (List.map made ctors) ^ say shown text)
     | Expr e ->
         let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
         let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
         if shown then (
           incr waits;
-          p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (want [] RValue e) ty)
-        else ""
+          ("", p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (want [] RValue e) ty))
+        else ("", "")
     (* Handlers and views go to the runtime as they come. *)
     | On { handler; window; _ } ->
-        p
+        ( "",
+          p
           "Value.handlers := !Value.handlers @ [ { Value.from = None; window = %b; \
            handle = %s } ];\n"
           window (want [] RValue handler)
-        ^ say shown text
+          ^ say shown text )
     | View { place; draw; _ } ->
-        p
+        ( "",
+          p
           "Value.views := !Value.views @ [ { Value.at = None; place = %s; draw = %s } \
            ];\n"
           (want [] RValue place) (want [] RValue draw)
-        ^ say shown text
+          ^ say shown text )
     | Ns { name; imports; _ } ->
-        String.concat ""
-          (List.map
-             (fun (i : Ast.import) ->
-               define (name ^ "/" ^ i.local) (p "(Vastra_web.imported %S)" i.spec) RValue)
-             imports)
-        ^ say shown text
-    | Macro _ -> say shown text
+        ( "",
+          String.concat ""
+            (List.map
+               (fun (i : Ast.import) ->
+                 define (name ^ "/" ^ i.local)
+                   (p "(Vastra_web.imported %S)" i.spec)
+                   RValue)
+               imports)
+          ^ say shown text )
+    | Macro _ -> ("", say shown text)
   in
   let references =
     List.filter_map
@@ -2220,7 +2276,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             Hashtbl.replace reps name.name (p "!c_%s" n, RFn (ps, r));
             let unset = if ps = [] then [ "()" ] else List.map (fun _ -> "_") ps in
             Some
-              (p "let c_%s : %s ref = ref (fun %s -> Rt.internal %S) in\n" n
+              (p "let c_%s : %s ref = ref (fun %s -> Rt.internal %S)\n" n
                  (ocaml_type (RFn (ps, r)))
                  (String.concat " " unset)
                  (name.name ^ " is used before its definition"))
@@ -2248,11 +2304,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Each function's copies come right after it, before anything uses them. *)
   let statements =
     List.map2
-      (fun (top, _, _) code ->
+      (fun (top, _, _) (code, inside) ->
         match top with
         | Def { name; _ } ->
-            code ^ String.concat "" (List.rev (Hashtbl.find_all made name.name))
-        | _ -> code)
+            (code ^ String.concat "" (List.rev (Hashtbl.find_all made name.name)), inside)
+        | _ -> (code, inside))
       entries statements
   in
   let cells =
@@ -2260,20 +2316,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       (fun n h acc ->
         if h = Cell && is_cell n && used n then
           let r = cell_rep n in
-          let start =
-            match r with
-            | RValue -> "Value.Unit"
-            | RInt -> "Z.zero"
-            | RSmall -> "0"
-            | RFloat -> "0."
-            | RBool -> "false"
-            | RStr -> "\"\""
-            | RUnit -> "()"
-            | RFixed _ -> "0"
-            | RArray _ -> "[||]"
-            | RRecord _ | RVariant _ | RFn _ -> "(Obj.magic 0)"
-          in
-          p "let g_%s : %s ref = ref %s in\n" (mangle n) (ocaml_type r) start :: acc
+          p "let g_%s : %s ref = ref %s\n" (mangle n) (ocaml_type r) (start r) :: acc
         else acc)
       how []
   in
@@ -2356,16 +2399,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints ^ declarations
   ^ String.concat "" order_lines
+  ^ (if window then "let () = Vastra_window.install ()\n" else "")
+  ^ (if desktop then "let () = Vastra_desktop.install ()\n" else "")
+  ^ String.concat "" (List.rev !early)
+  ^ String.concat "" cells
+  ^ String.concat "" references
+  ^ String.concat "" (List.rev !tops)
+  ^ String.concat "" (List.map fst statements)
   ^ "\nlet () =\n"
-  ^ (if window then "  Vastra_window.install ();\n" else "")
-  ^ (if desktop then "  Vastra_desktop.install ();\n" else "")
   ^ "  Rt.show_mode := " ^ string_of_bool show ^ ";\n"
   ^ p "  Rt.names := [ %s ];\n"
       (String.concat "; " (List.map (fun (n, m) -> p "(%S, %S)" n m) names))
   ^ "  Rt.main (fun () ->\n"
-  ^ String.concat "" cells
-  ^ String.concat "" references
-  ^ String.concat "" statements
+  ^ String.concat "" (List.map snd statements)
   (* What it sent is handled, and a window it opened runs its frames. *)
   ^ "Value.handle_sent ();\n!Value.loop ();\nRt.finish ()"
   ^ String.make !waits ')' ^ ")\n"

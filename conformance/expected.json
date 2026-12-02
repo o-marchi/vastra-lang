@@ -1469,6 +1469,12 @@
     "stderr": "",
     "stdout": "greet : (-> {:name a | r} String)\n#<fn greet> : (-> {:name a | r} String)\n#<fn +> : (-> Int Int Int)\n#<fn string-append> : (-> String String String)\n#<fn> : (-> a a)\n"
   },
+  "functions-read-constants-cells-and-tasks-as-they-are-set": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "31 8.0 true\n2\n"
+  },
   "functions-that-call-each-other": {
     "exit": 0,
     "mode": "file",
