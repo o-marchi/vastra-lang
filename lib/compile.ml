@@ -3589,7 +3589,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      parameter j takes as its own, where each end leaves what it gives. *)
   let rec looping ?inside ~f fname (l : lambda) (ps, r) =
     let refs = List.map (fun _ -> name "p") ps in
-    let again = name "again" and out = name "out" in
+    let again = name "again" and out = name "out" and stopped = ref false in
     (* A parameter every call to itself passes on as it is stays the one the
        function was given: a Float it passes to another function goes as it
        came, boxed once by its caller. *)
@@ -3732,6 +3732,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       p "(let %s = %s in %s := (%s).r%d'%s)" t (want env (RRecord ri) e) o t ri
         (String.concat "" (List.map set vars))
     and last env e =
+      stopped := true;
       match inside with
       | Some (_, _, _, fields) -> p "(%s; %s := false)" (fill fields env e) again
       | None -> p "(%s := %s; %s := false)" out (want env r e) again
@@ -3807,28 +3808,50 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         ([], given) (fixed_parts fixed l.body)
     in
     List.iter (fun (v, x, r, _) -> Ranges.Nodes.replace before_loop v (x, r)) lifted;
-    let body = tail given l.body in
+    (* A turn that first asks whether to stop, at an end that calls nothing,
+       asks it as the while's test: no flag set at one turn and read at the
+       next. The end is worked out after, from the last turn's values. *)
+    let body, stop =
+      match l.body.kind with
+      | If { condition; then_branch; else_branch }
+        when (ends then_branch = []) <> (ends else_branch = []) -> (
+          let first = ends then_branch = [] in
+          let go_on, stop =
+            if first then (else_branch, then_branch) else (then_branch, else_branch)
+          in
+          let test = want given RBool condition in
+          let go = tail given go_on in
+          let branches s g =
+            if first then p "(if %s then %s else %s)" test s g
+            else p "(if %s then %s else %s)" test g s
+          in
+          match inside with
+          | _ when !stopped -> (branches (last given stop) go, None)
+          | Some (_, _, _, fields) -> (go, Some (test, first, fill fields given stop))
+          | None -> (go, Some (test, first, want given r stop)))
+      | _ -> (tail given l.body, None)
+    in
     List.iter (fun (source, _) -> Hashtbl.remove lengths source) once;
     List.iter (fun (v, _, _, _) -> Ranges.Nodes.remove before_loop v) lifted;
     let once =
       String.concat "" (List.map snd once)
       ^ String.concat "" (List.map (fun (_, x, _, c) -> p "let %s = %s in " x c) lifted)
     in
+    let starts = each (fun x _ source part -> start x source part)
+    and turns = each (fun x b _ part -> turn x b part) in
     p "(%s%s)" (String.concat "" bufs)
     @@
-    match inside with
-    | Some _ ->
-        p "(%s%s%slet %s = ref true in while !%s do %s%s done)" named once
-          (each (fun x _ source part -> start x source part))
-          again again
-          (each (fun x b _ part -> turn x b part))
-          body
-    | None ->
+    match (inside, stop) with
+    | _, Some (test, first, last) ->
+        p "(%s%s%swhile (%s%s) do %s%s done; (%s%s))" named once starts turns
+          (if first then p "not (%s)" test else test)
+          turns body turns last
+    | Some _, None ->
+        p "(%s%s%slet %s = ref true in while !%s do %s%s done)" named once starts again
+          again turns body
+    | None, None ->
         p "(%s%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)" once
-          (each (fun x _ source part -> start x source part))
-          again out unset again
-          (each (fun x b _ part -> turn x b part))
-          body out
+          starts again out unset again turns body out
   in
   (* The functions a loop calls: each call is a turn's. *)
   let in_loops = Hashtbl.create 16 in

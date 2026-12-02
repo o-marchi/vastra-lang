@@ -671,6 +671,12 @@
     "stderr": "",
     "stdout": "walk : (-> [Float] Int Float Float)\nlean : (-> Float Float Float)\ntotal : (-> [Float] Float)\n6.25 : Float\n"
   },
+  "a-loop-that-first-asks-whether-to-stop-asks-it-as-its-test": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "count-up : (-> Int Int Int String)\n\"30/5\" : String\n\"0/7\" : String\nfar : (-> Float Float Float)\n2.314453125 : Float\nhalve : (-> Float Int String)\n\"0.9765625 after 10\" : String\n\"0.5 after 0\" : String\ntype Sum\nrun-of : (-> [Float] {:n Int, :total Float} Int Int {:n Int, :total Float})\nrows : (-> [Float] {:n Int, :total Float} Int {:n Int, :total Float})\n{:n 6, :total 21.0} : {:n Int, :total Float}\n{:n 11, :total 0.5} : {:n Int, :total Float}\n"
+  },
   "a-loop-works-out-once-what-each-turn-works-out-the-same": {
     "exit": 0,
     "mode": "file",

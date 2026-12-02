@@ -5297,3 +5297,28 @@ b
 (map at xs)
 (map past xs)
 (map named xs)
+
+;;; file: a-loop-that-first-asks-whether-to-stop-asks-it-as-its-test
+(fn count-up [i::Int n::Int acc]
+  (if (< i n) (count-up (inc i) n (+ acc (* i i))) (str acc "/" i)))
+(count-up 0 5 0)
+(count-up 7 5 0)
+(fn far [x::Float step::Float]
+  (if (> x 10.0) (- x 10.0) (far (+ x step) (* step 1.5))))
+(far 0.0 0.25)
+(fn halve [x n::Int]
+  (if (< x 1.0)
+    (str x " after " n)
+    (if (> n 100) "never" (halve (/ x 2) (inc n)))))
+(halve 1000.0 0)
+(halve 0.5 0)
+(type Sum {:n Int :total Float})
+(fn run-of [xs::[Float] s::Sum k end]
+  (if (>= k end)
+    s
+    (run-of xs {:n (inc (get s :n)) :total (+ (get s :total) (option/or (get xs k) 0.0))}
+            (inc k) end)))
+(fn rows [xs::[Float] s::Sum row]
+  (if (< row 3) (rows xs (run-of xs s (* row 2) (+ (* row 2) 2)) (inc row)) s))
+(rows [1.0 2.0 3.0 4.0 5.0 6.0] {:n 0 :total 0.0} 0)
+(rows [] {:n 5 :total 0.5} 0)
