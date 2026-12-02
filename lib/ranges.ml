@@ -105,6 +105,16 @@ let short s =
    every number the program makes it with. *)
 let slot c i = Printf.sprintf "%s#%d" (short c) i
 
+(* A key of a closed map type holds numbers of its own, apart from the same
+   key of other types: its name, then the type's keys. *)
+let key_of_type k (row : Types.t) =
+  let rec keys = function
+    | Types.Row_extend (k, _, r) -> Option.map (List.cons k) (keys r)
+    | Row_empty -> Some []
+    | _ -> None
+  in
+  Option.map (fun ks -> k ^ " of " ^ String.concat " " (List.sort compare ks)) (keys row)
+
 module Nodes = Hashtbl.Make (struct
   type t = expr
 
@@ -549,8 +559,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           look draw
       | _ -> ())
     entries;
-  let held_as k t =
-    match Hashtbl.find_opt stored k with
+  let held_as ?under k t =
+    match Hashtbl.find_opt stored (Option.value under ~default:k) with
     | Some r when not (Hashtbl.mem outside k) -> meet r t
     | None when Hashtbl.mem writes k && not (Hashtbl.mem outside k) -> nothing
     | _ -> t
@@ -563,7 +573,28 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         List.length args = arity && List.for_all (only_called n arity) args
     | _ -> List.for_all (only_called n arity) (Ast.children e)
   in
-  let held k e = held_as k (by_type e) in
+  (* Key [k] of [m]'s type, where it is closed. One stored where the type is
+     open may be in a map of any type, so each type's holds it too. *)
+  let typed k (m : expr option) =
+    match Option.bind m type_of with
+    | Some (Types.Record row) -> key_of_type k row
+    | _ -> None
+  in
+  let store k m r =
+    gather storing k r;
+    gather storing (Option.value (typed k m) ~default:(k ^ " of ?")) r
+  in
+  let held ?m k e =
+    match typed k m with
+    | Some under ->
+        let t = by_type e in
+        union (held_as ~under k t) (held_as ~under:(k ^ " of ?") k t)
+    | None -> held_as k (by_type e)
+  in
+  (* The map that holds the last key of [path]. *)
+  let holder path (target : expr) =
+    match path with [ Key _ ] -> Some target | _ -> None
+  in
   (* What a test found key [k] of name [n] holds, where [n] is still the name
      it read: a map never changes, so what was true of the key still is. *)
   let rec tested env n k =
@@ -597,13 +628,13 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | Read { target = { kind = Var n; _ } as record; path = [ Key (key, _) ] }
       when tested env n key <> None ->
         ignore (r record);
-        meet (held key e) (Option.get (tested env n key))
+        meet (held ~m:record key e) (Option.get (tested env n key))
     | Get { key; record } ->
         ignore (r record);
-        held key e
-    | Read { path; _ } when key_on path <> None ->
+        held ~m:record key e
+    | Read { target; path } when key_on path <> None ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
-        held (Option.get (key_on path)) e
+        held ?m:(holder path target) (Option.get (key_on path)) e
     (* An element of a vector is one of the numbers the vector holds. *)
     | Read { target; path } when indexes path ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
@@ -611,14 +642,14 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | Vector items -> List.fold_left (fun acc x -> union acc (r x)) nothing items
     | Record fs ->
         List.iter
-          (fun (k, v) -> if numberless v then ignore (r v) else gather storing k (r v))
+          (fun (k, v) -> if numberless v then ignore (r v) else store k (Some e) (r v))
           fs;
         by_type e
     | Set { target; path; value } | Update { target; path; func = value } ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
         let old () =
           match key_on path with
-          | Some k -> held k e
+          | Some k -> held ?m:(holder path target) k e
           | None -> range_of target
         in
         (* What an update stores is its function's, given what was there. *)
@@ -631,7 +662,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         in
         (* An update's value is its function: what it stores may be a number. *)
         let kept = match e.kind with Set _ -> not (numberless value) | _ -> true in
-        if kept then Option.iter (fun k -> gather storing k put) (key_on path);
+        if kept then
+          Option.iter (fun k -> store k (holder path target) put) (key_on path);
         if indexes path then union (range_of target) put else by_type e
     (* An Option's range is what its Some holds, as a match finds it: None
        holds nothing, and a Some made here what it was made with. *)
@@ -1180,6 +1212,13 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
       flows;
     (* What each key holds, for [keys]: a printer may give a field its type. *)
     Hashtbl.iter
-      (fun k r -> if not (Hashtbl.mem outside k) then Hashtbl.replace keys k r)
+      (fun n r ->
+        match String.index_opt n ' ' with
+        | Some i when not (Hashtbl.mem outside (String.sub n 0 i)) ->
+            let open_ = String.sub n 0 i ^ " of ?" in
+            Hashtbl.replace keys n
+              (union r (Option.value (Hashtbl.find_opt stored open_) ~default:nothing))
+        | None when not (Hashtbl.mem outside n) -> Hashtbl.replace keys n r
+        | _ -> ())
       stored);
   range_of

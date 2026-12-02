@@ -443,6 +443,12 @@
     "stderr": "",
     "stdout": "type Shade\nshade-at : (-> integer {:dark integer, :tick integer, :big integer1})\ndim : (-> {:dark Int, :tick Int, :big Int} Int Int)\nnext-tick : (-> {:dark Int, :tick Int, :big Int} {:dark Int, :tick Int, :big Int})\ndarker : (-> {:dark Int, :tick Int, :big Int} {:dark number, :tick Int, :big Int})\n155 : Int\n26 : Int\n123456789000000000000000000000000000 : Int\n1180591620717411303425 : Int\n"
   },
+  "a-key-of-one-map-type-holds-its-own-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Pile\ntype Tally\ngrow : (-> {:count Int, :items [Int]} number {:count Int, :items [Int]})\n{:count 3000000084000000882000004116000007203, :items [1 2]} : {:count Int, :items [Int]}\ntally : (-> [Float] {:count Int, :sum Float} Int {:count Int, :sum Float})\n{:count 2, :sum 3.0} : {:count Int, :sum Float}\ntype Box\ndoubled : (-> {:n number | r} {:n number | r})\n[{:n 55340232221128654848, :label \"a\"} {:n -92233720368547758080, :label \"b\"}] : [{:n Int, :label String}]\n30064771072 : Int\n"
+  },
   "a-key-set-to-the-value-it-holds-gives-the-same-map": {
     "exit": 0,
     "mode": "file",

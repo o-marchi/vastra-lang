@@ -863,8 +863,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let record_types = Hashtbl.create 16 in
   (* An Int every store keeps small is an int: a map's field, or what a
      constructor holds. *)
-  let small k r =
-    match (r, Hashtbl.find_opt keys k) with
+  let small ?row k r =
+    let typed =
+      Option.bind (Option.bind row (Ranges.key_of_type k)) (Hashtbl.find_opt keys)
+    in
+    match (r, if typed = None then Hashtbl.find_opt keys k else typed) with
     | RInt, Some range when Ranges.safe range -> RSmall
     | RArray (RInt, b), Some range when Ranges.safe range ->
         RArray ((if range.lo >= 0. && range.hi <= 255. then RByte else RSmall), b)
@@ -884,7 +887,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
         let fields =
           List.sort compare
-            (List.map (fun (k, t) -> (k, small k (rep_closed t))) (Types.fields row))
+            (List.map (fun (k, t) -> (k, small ~row k (rep_closed t))) (Types.fields row))
         in
         match Hashtbl.find_opt records fields with
         | Some i -> RRecord i

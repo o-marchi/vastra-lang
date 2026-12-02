@@ -4936,3 +4936,23 @@ seen
       t
       (grow {:hits (+ (get t :hits) 7) :sum (get t :sum)} (dec n)))))
 (grow {:hits 0 :sum 0.5} 50)
+
+;;; file: a-key-of-one-map-type-holds-its-own-numbers
+(type Pile {:count Int :items [Int]})
+(type Tally {:count Int :sum Float})
+(fn grow [p::Pile n]
+  (if (= n 0) p (grow {:count (* (get p :count) 1000000007) :items (get p :items)} (dec n))))
+(grow {:count 3 :items [1 2]} 4)
+(fn tally [xs::[Float] t::Tally i]
+  (if (>= i (count xs))
+    t
+    (tally xs
+           (if (< (get t :count) 2)
+             {:count (inc (get t :count)) :sum (+ (get t :sum) (option/or (get xs i) 0.0))}
+             t)
+           (inc i))))
+(tally [1.0 2.0 3.0] {:count 0 :sum 0.0} 0)
+(type Box {:n Int :label String})
+(fn doubled [m] (set m :n (* (get m :n) 4294967296)))
+(map doubled (map doubled [{:n 3 :label "a"} {:n -5 :label "b"}]))
+(get (doubled {:n 7 :label "c"}) :n)
