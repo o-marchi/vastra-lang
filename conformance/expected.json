@@ -527,6 +527,12 @@
     "stderr": "",
     "stdout": "\"123\" : String\n6 : Int\n"
   },
+  "a-loop-checks-once-the-vectors-it-reads-at-its-index": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "blend : (-> [Float] [Float] Float [Float])\n[6.0 12.0 18.0] : [Float]\n[6.0 1.5 2.5] : [Float]\npicks : (-> [Int] Int Int Int)\n10 : Int\n207 : Int\n201 : Int\nshadow : (-> [Float] [Float] [Float])\n[10.0 2.5] : [Float]\ntype V\nattr : (-> &(vector Float) Int Float)\nmixed : (-> {:az [Float], :iz Float} {:az [Float], :iz Float} Float [Float])\n[3.5 5.0] : [Float]\n[3.5 1.0] : [Float]\n"
+  },
   "a-loop-setting-a-vector-copies-it": {
     "exit": 0,
     "mode": "file",

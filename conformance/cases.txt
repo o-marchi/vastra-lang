@@ -4614,3 +4614,19 @@ ticks
 (fn grow [n::Int]
   (reduce (fn [b i] (set b i (to-float i))) (buffer/repeat 2 0.0) (range 0 n)))
 (buffer/freeze (grow 4))
+
+;;; file: a-loop-checks-once-the-vectors-it-reads-at-its-index
+(fn blend [a::[Float] b::[Float] t] (map-indexed (fn [j x] (+ x (* t (option/or (get b j) -1.0)))) a))
+(blend [1.0 2.0 3.0] [10.0 20.0 30.0] 0.5)
+(blend [1.0 2.0 3.0] [10.0] 0.5)
+(fn picks [v::[Int] lo hi] (reduce (fn [s i] (+ s (option/or (get v i) 100))) 0 (range lo hi)))
+(picks [1 2 3 4] 0 4)
+(picks [1 2 3 4] 2 6)
+(picks [1 2 3 4] -2 1)
+(fn shadow [a::[Float] b::[Float]] (map-indexed (fn [j x] (do (let b [9.0]) (+ x (option/or (get b j) 0.5)))) a))
+(shadow [1.0 2.0] [5.0 6.0])
+(type V {:az [Float] :iz Float})
+(fn attr [a k] (option/or (get a k) 0.0))
+(fn mixed [v0::V v1::V w] (map-indexed (fn [j az] (+ (* w az) (attr (:az v1) j))) (:az v0)))
+(mixed {:az [1.0 2.0] :iz 1.0} {:az [3.0 4.0] :iz 2.0} 0.5)
+(mixed {:az [1.0 2.0] :iz 1.0} {:az [3.0] :iz 2.0} 0.5)

@@ -1671,6 +1671,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ -> None
   in
   let loose = Ranges.Nodes.create 64 in
+  (* Indexes a loop has checked against their vectors before it starts, and
+     the names it gave those vectors there, by the reads. *)
+  let unchecked = Ranges.Nodes.create 8 and hoisted = Ranges.Nodes.create 8 in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
@@ -2173,6 +2176,82 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             p "for %s = 0 to %s - 1 do %s done" i (length_of r a)
               (k i (get_at r a i, elem r)) )
     in
+    (* Reads in the body at the loop's index, of a vector made outside the
+       loop: when each vector reaches as far as the index, checked once before
+       the loop, a second loop reads them without checking. *)
+    let index, reach =
+      match (n, counted env v, l.params) with
+      | "map-indexed", _, ix :: _ -> (Some ix.name, p "%s >= %s")
+      | _, Some _, ps ->
+          let x = List.nth ps (List.length ps - 1) in
+          (Some x.name, fun len _ -> p "%s >= 0 && %s >= %s" lo len hi)
+      | _ -> (None, fun _ _ -> "")
+    in
+    (* A vector made outside: through keys from names bound outside the loop,
+       or from a name the body binds once to one, as an inlined call does. *)
+    let rec outside aliases (x : expr) =
+      let keys = List.for_all (function Key _ -> true | At _ -> false) in
+      match x.kind with
+      | Var m when List.mem_assoc m aliases -> Some (List.assoc m aliases)
+      | Var m when not (Rewrite.rebinds m f) -> Some x
+      | Get { record; key } ->
+          let get r = { x with kind = Get { record = r; key } } in
+          Option.map get (outside aliases record)
+      | Read { target; path } when keys path ->
+          let read t = { x with kind = Read { target = t; path } } in
+          Option.map read (outside aliases target)
+      | _ -> None
+    in
+    let rec reads aliases (x : expr) =
+      match (x.kind, index) with
+      | Let { bindings = [ (b, v) ]; body; how = Names }, _
+        when outside aliases v <> None && not (Rewrite.rebinds b.name body) ->
+          reads ((b.name, Option.get (outside aliases v)) :: aliases) body
+      | Read { target; path = [ At ({ kind = Var j; _ } as at) ] }, Some ix
+        when j = ix -> (
+          match (outside aliases target, rep_e target) with
+          | Some t, (RArray (r, _) as rt) -> [ (t, rt, r, x, at) ]
+          | _ -> [])
+      | _ -> List.concat_map (reads aliases) (Ast.children x)
+    in
+    let found =
+      match index with
+      | Some ix when not (Rewrite.rebinds ix l.body) -> reads [] l.body
+      | _ -> []
+    in
+    let checked k =
+      let start, length, loop = over k in
+      let named = Hashtbl.create 4 in
+      let lets = Buffer.create 64 in
+      let vector (t, rt, r, read, at) =
+        let code = want env rt t in
+        let w =
+          match Hashtbl.find_opt named code with
+          | Some w -> w
+          | None ->
+              let w = name "w" in
+              Hashtbl.add named code w;
+              Buffer.add_string lets (p "let %s = %s in " w code);
+              w
+        in
+        Ranges.Nodes.replace hoisted read (w, rt);
+        Ranges.Nodes.replace unchecked at ();
+        reach (length_of r w) length
+      in
+      if found = [] then (start, length, loop)
+      else
+        let needs = List.sort_uniq compare (List.map vector found) in
+        let _, _, quick = over k in
+        List.iter
+          (fun (_, _, _, read, at) ->
+            Ranges.Nodes.remove hoisted read;
+            Ranges.Nodes.remove unchecked at)
+          found;
+        ( start,
+          length,
+          p "(%sif %s then (%s) else (%s))" (Buffer.contents lets)
+            (String.concat " && " needs) quick loop )
+    in
     let bind env names =
       List.fold_left2
         (fun (lets, env) (b : binding) (code, have, want) ->
@@ -2186,7 +2265,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let b = rep_e e and acc = name "acc" in
         let init = want env b (List.nth args 1) in
         let start, _, loop =
-          over (fun _ (x, h) ->
+          checked (fun _ (x, h) ->
               let lets, env = bind env [ (p "!%s" acc, b, ra); (x, h, rx) ] in
               p "%s%s := %s" lets acc (coerce rb b (want env rb l.body)))
         in
@@ -2196,7 +2275,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let r = match made with RArray (r, _) -> r | _ -> assert false in
         let out = name "r" in
         let start, length, loop =
-          over (fun j (x, h) ->
+          checked (fun j (x, h) ->
               let names =
                 match reps with
                 | [ ri; rx ] -> [ (j, RSmall, ri); (x, h, rx) ]
@@ -2287,7 +2366,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and element env (o : expr) =
     match o.kind with
     | Read { target; path } ->
-        let c, h = gen env target in
+        let c, h =
+          match Ranges.Nodes.find_opt hoisted o with Some w -> w | None -> gen env target
+        in
         Option.map (fun (arr, steps, r) -> (arr c, steps, r)) (indexed h path)
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] }
       when not (List.mem_assoc "nth" env) -> (
@@ -2328,6 +2409,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and slot env ?(r = RValue) a (index : expr) ~inside ~outside =
     let n = name "n" and i = name "i" in
     match gen env index with
+    | c, RSmall when Ranges.Nodes.mem unchecked index ->
+        p "(let %s = %s in %s)" n c (inside n)
     | c, RSmall ->
         p "(let %s = %s in if %s >= 0 && %s < %s then (%s) else (%s))" n c n n
           (length_of r a) (inside n)
