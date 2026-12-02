@@ -257,6 +257,12 @@
     "stderr": "",
     "stdout": "hello : (-> String)\ngreeting : (-> {:name a | r} String)\n\"Hi, Ana\" : String\n"
   },
+  "a-float-rounded-to-32-bits-keeps-its-range": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grow : (-> Float number Float)\nglow : (-> Float Int)\n[0 0 5 154] : [Int]\n154 : Int\n0 : Int\n0 : Int\n"
+  },
   "a-function-a-call-made-hands-back-its-last-call": {
     "exit": 0,
     "mode": "run",

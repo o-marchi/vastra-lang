@@ -878,6 +878,10 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let r = if b.nan then union r a else r in
         { r with nan = a.nan && b.nan }
     | "to-float", [ a ], _ -> a
+    (* Rounding to 32 bits never changes the order of two numbers. *)
+    | "float/single", [ a ], _ ->
+        let single x = Int32.float_of_bits (Int32.bits_of_float x) in
+        { a with lo = single a.lo; hi = single a.hi }
     | "Some", [ a ], _ -> a
     | "bit/shift-left", [ a; k ], _ when k.lo >= 0. && k.hi < 64. ->
         times a (within (Float.pow 2. k.lo) (Float.pow 2. k.hi))

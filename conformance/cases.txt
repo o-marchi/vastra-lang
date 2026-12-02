@@ -1365,6 +1365,16 @@ two
 (float/single -0.0)
 (float/single (/ 0.0 0.0))
 
+;;; file: a-float-rounded-to-32-bits-keeps-its-range
+;; A Float rounded to 32 bits stays in its range, rounded the same way: a sum
+;; that only grows from 0 is never below 0, so below 300 it is a small Int.
+(fn grow [x n] (if (= n 0) x (grow (float/single (+ (* x 0.998) 1.0)) (dec n))))
+(fn glow [s] (if (> s 300.0) 154 (to-int (* s (/ 154.0 300.0)))))
+(map #(glow (grow 0.0 %)) [0 1 10 1000])
+(glow (float/single 1000000000000000000000000000000000000000.0))
+(glow (float/single -1000000000000000000000000000000000000000.0))
+(glow (float/single -0.1))
+
 ;;; file: min-and-max-of-typed-floats-keep-the-signs-of-zeros
 (fn both [a::Float b::Float] [(max a b) (min a b) (max b a) (min b a)])
 (both -0.0 0.0)
