@@ -4580,3 +4580,23 @@ cell.vas
 (fn far [x::Int] (+ (abs x) 1))
 (far (- 0 (bit/shift-left 1 70)))
 (far -3)
+
+;;; file: a-let-that-one-branch-reads-is-made-in-that-branch
+(let ticks 0)
+(fn tick! [] (set! ticks (inc ticks)) ticks)
+(fn counted! [x]
+  (let t (tick!))
+  (if (> x 0.0) 0 t))
+(counted! 1.0)
+(counted! -1.0)
+ticks
+(fn cell [x y]
+  (let i (+ (* (to-int y) 640) (to-int x)))
+  (let near (* x 2.0))
+  (if (or (< x 0.0) (< y 0.0) (>= x 640.0) (>= y 360.0)) -1 (+ i (to-int near))))
+(cell 3.5 2.0)
+(cell -1.0 2.0)
+(cell 100000000000000000000.0 2.0)
+(fn both [x] (let d (* x x)) (if (> x 1.0) d (- d)))
+(both 3.0)
+(both 0.5)

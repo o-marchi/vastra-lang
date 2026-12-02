@@ -268,7 +268,60 @@ let rec written (e : expr) =
   | Record fs -> List.for_all (fun (_, v) -> written v) fs
   | _ -> false
 
-let rec plainer (e : expr) =
+(* Natives that give a value for any arguments, change nothing and never fail. *)
+let total_natives =
+  [ "+"; "-"; "*"; "/"; "inc"; "dec"; "macro/negate"; "abs"; "min"; "max"; "floor";
+    "ceil"; "round"; "truncate"; "sqrt"; "float/single"; "to-int"; "to-float"; "<";
+    ">"; "<="; ">="; "="; "not"; "bit/and"; "bit/or"; "bit/xor"; "to-u8"; "to-u16";
+    "to-u32"; "to-i8"; "to-i16"; "to-i32" ]
+
+(* What gives its value whenever it is made, changing nothing: names, literals,
+   keys and those natives, called by a program that doesn't define them. *)
+let rec total ~own (e : expr) =
+  (match e.kind with
+  | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Var _ | Get _ | Read _
+  | If _ ->
+      true
+  | Call { func = { kind = Var f; _ }; _ } -> List.mem f total_natives && not (own f)
+  | _ -> false)
+  && List.for_all
+       (fun (c : expr) -> match c.kind with Var _ -> true | _ -> total ~own c)
+       (Ast.children e)
+
+let mentions n e = List.mem n (Rewrite.free e)
+
+(* A let that only one branch of the if after it reads, through other lets,
+   moved into that branch: there, the ranges know what the if found. Only
+   what is [total] moves, past what is total. *)
+let rec sunk ~own ((b : binding), v) (body : expr) =
+  let place e =
+    match sunk ~own (b, v) e with
+    | Some e -> e
+    | None -> { e with kind = Let { bindings = [ (b, v) ]; body = e; how = Names } }
+  in
+  match body.kind with
+  | If { condition; then_branch; else_branch }
+    when total ~own condition && not (mentions b.name condition) -> (
+      match (mentions b.name then_branch, mentions b.name else_branch) with
+      | true, true -> None
+      | true, false ->
+          let then_branch = place then_branch in
+          Some { body with kind = If { condition; then_branch; else_branch } }
+      | false, _ ->
+          let else_branch = place else_branch in
+          Some { body with kind = If { condition; then_branch; else_branch } })
+  | Let { bindings = [ (c, w) ]; body = inner; how = Names }
+    when c.name <> b.name && total ~own w
+         && (not (mentions b.name w))
+         && not (mentions c.name v) ->
+      Option.map
+        (fun inner ->
+          { body with kind = Let { bindings = [ (c, w) ]; body = inner; how = Names } })
+        (sunk ~own (b, v) inner)
+  | _ -> None
+
+let rec plainer ~own (e : expr) =
+  let plainer = plainer ~own in
   let e = Rewrite.map_children plainer e in
   let let_ (b, v) body =
     { e with kind = Let { bindings = [ (b, v) ]; body; how = Names } }
@@ -334,6 +387,8 @@ let rec plainer (e : expr) =
         (fun (k, (v : expr)) body ->
           let_ (Rewrite.binding_of v (List.assoc k names), v) body)
         fields body
+  | Let { bindings = [ (b, v) ]; body; how = Names } when total ~own v -> (
+      match sunk ~own (b, v) body with Some e -> e | None -> e)
   | _ -> e
 
 (* An Int made from a Float the ranges can't bound is a Z.t, though the Float is
@@ -495,7 +550,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       Rewrite.small_functions entries ~eligible:(fun n ->
           Hashtbl.find_opt how n <> Some Cell && not (String.ends_with ~suffix:"!" n))
     in
-    let written scope e = plainer (Rewrite.inline small [] scope e) in
+    let defined = Hashtbl.create 64 in
+    List.iter
+      (function Def d, _, _ -> Hashtbl.replace defined d.name.name () | _ -> ())
+      entries;
+    let written scope e =
+      plainer ~own:(Hashtbl.mem defined) (Rewrite.inline small [] scope e)
+    in
     let go = function
       | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->
           let body = written (List.map (fun (b : binding) -> b.name) l.params) l.body in

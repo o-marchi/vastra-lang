@@ -449,6 +449,12 @@
     "stderr": "syntax error: a let is a name and a value, with no clauses\n --> a-let-takes-no-clause.vas:2:3\n  |\n2 |   (let n (string/to-int text)\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n3 |     [None \"none\"])\n  |     ^^^^^^^^^^^^^^\n  = a value that may fail is unwrapped with match, or with with for several steps: (match (parse-age text) [(Ok age) age] [(Err why) 0])\n",
     "stdout": ""
   },
+  "a-let-that-one-branch-reads-is-made-in-that-branch": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "ticks : Int\ntick! : (->! Int)\ncounted! : (->! Float Int)\n0 : Int\n2 : Int\n2 : Int\ncell : (-> Float Float Int)\n1290 : Int\n-1 : Int\n-1 : Int\nboth : (-> Float Float)\n9.0 : Float\n-0.25 : Float\n"
+  },
   "a-let-without-clauses-names-the-value-as-it-is": {
     "exit": 0,
     "mode": "file",
