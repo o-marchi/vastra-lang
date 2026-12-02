@@ -311,6 +311,12 @@
     "stderr": "type error: `mark` takes a [number], and this is a (Buffer number)\n --> a-function-on-vectors-is-not-given-a-buffer.vas:4:7\n  |\n4 | (mark (buffer/repeat 3 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `mark`\n",
     "stdout": ""
   },
+  "a-function-only-a-function-written-in-place-calls-goes-into-its-copy": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Best\nscan : (->? [Float] (->? a Int a) a Int a)\nbetter : (-> {:at Int, :score Float} [Float] Float Int {:at Int, :score Float})\nbest : (-> [Float] Float {:at Int, :score Float})\n{:at 1, :score 3.75} : {:at Int, :score Float}\n{:at -1, :score -1000.0} : {:at Int, :score Float}\n"
+  },
   "a-function-reads-a-let-below-it": {
     "exit": 0,
     "mode": "file",

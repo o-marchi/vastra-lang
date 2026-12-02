@@ -4772,3 +4772,13 @@ seen
 (fold-rows [1 2 3 4 5 6] (fn [a x] (+ a x acc)) 0 0 2)
 (fn keep [f] f)
 ((keep (fn [x] (* x 2))) 21)
+
+;;; file: a-function-only-a-function-written-in-place-calls-goes-into-its-copy
+(type Best {:at Int :score Float})
+(fn scan [xs::[Float] f acc i] (if (>= i (count xs)) acc (scan xs f (f acc i) (inc i))))
+(fn better [b::Best xs::[Float] bias i]
+  (let s (+ bias (option/or (get xs i) 0.0)))
+  (if (> s (get b :score)) {:at i :score s} b))
+(fn best [xs bias] (scan xs #(better %1 xs bias %2) {:at -1 :score -1000.0} 0))
+(best [1.0 3.5 2.0 3.5] 0.25)
+(best [] 0.0)

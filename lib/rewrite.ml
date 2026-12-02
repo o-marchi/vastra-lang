@@ -554,6 +554,22 @@ let written_in ~eligible entries =
       | _ -> ())
     entries;
   let lambda (e : expr) = match e.kind with Fn l -> l | _ -> assert false in
+  let calls, _ = uses entries in
+  (* A function nothing else calls, which the one written in place calls as
+     #(f ...) does, is written out in the copy too: a map it gives back can be
+     a loop's fields. *)
+  let whole (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var h; _ } as hf; args }
+      when Hashtbl.find_opt calls h = Some 1
+           && Hashtbl.mem fns h
+           && not (mentions h (lambda (Hashtbl.find fns h)).body) ->
+        let fn = Hashtbl.find fns h in
+        let ty = retyped (types_of ~result:e hf fn.typed (lambda fn) args) in
+        let bs, body = called ty (lambda fn) args in
+        let_ bs body
+    | _ -> e
+  in
   let call (e : expr) (func : expr) n args =
     { e with kind = Call { func = { func with kind = Var n; typed = Untyped }; args } }
   in
@@ -595,7 +611,7 @@ let written_in ~eligible entries =
               match e.kind with
               | Call { func = { kind = Var n; _ }; args } when n = x ->
                   let bs, body = called ~env Fun.id lam args in
-                  let_ bs body
+                  let_ bs (whole body)
               | Call { func = { kind = Var h; _ } as hf; args } -> (
                   match only_one (is_var x) args with
                   | Some j -> call e hf (copy e (h, j)) (without j args @ vars names)
