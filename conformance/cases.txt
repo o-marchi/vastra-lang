@@ -4862,3 +4862,7 @@ seen
 (fn times-small [k] (* (small-one) k))
 (scaled 3)
 (times-small 7)
+
+;;; file: a-buffer-of-zeros-that-holds-more-than-bytes
+(fn fill [px i] (if (= i 4) px (fill (set px i (* i 300)) (inc i))))
+(buffer/freeze (fill (buffer/repeat 4 0) 0))

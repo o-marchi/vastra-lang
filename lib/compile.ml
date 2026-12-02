@@ -2190,6 +2190,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      own, which prints with its name. *)
   and want env r (e : expr) =
     match (r, e.kind) with
+    (* A buffer of one small value, wanted as an int array, is made as one. *)
+    | ( RArray (RSmall, true),
+        Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] } )
+      when (not (List.mem_assoc "buffer/repeat" env)) && rep_e k = RSmall ->
+        p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env RSmall x)
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
         Hashtbl.find values n
     | RValue, Var n when Analyze.is_upper n && not (List.mem_assoc n env) ->
