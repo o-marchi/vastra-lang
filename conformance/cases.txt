@@ -4335,3 +4335,16 @@ grass.vas
 (= (counts 2) [255 255])
 (map inc (counts 2))
 (match (counts 2) [[a b] (+ a b)] [_ 0])
+
+;;; run: a-cell-holds-whatever-set-gives-it
+cell.vas
+;;;; file: cell.vas
+(ns cell (:require [vastra.console :as console]))
+(let n 0)
+(let log [0])
+(fn bump! [] (set! n (+ n 4611686018427387903)))
+(fn note! [i] (update! log #(conj % i)))
+(bump!)
+(bump!)
+(note! 300)
+@(console/print (str n " " log))

@@ -877,8 +877,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       match top with
       | Def { name; value; _ }
         when is_cell name.name && not (Hashtbl.mem cell_reps name.name) ->
+          (* Its type, not its first value's range: set! and update! change it. *)
           Hashtbl.replace cell_reps name.name
-            (match value.kind with Fn _ | Run _ -> RValue | _ -> rep_e value)
+            (match value.kind with
+            | Fn _ | Run _ -> RValue
+            | _ -> Option.fold (type_of value) ~none:RValue ~some:rep_of)
       | _ -> ())
     entries;
   let cell_rep n = Option.value (Hashtbl.find_opt cell_reps n) ~default:RValue in
