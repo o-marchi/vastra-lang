@@ -149,6 +149,65 @@ let now value next =
   | Task run -> run next
   | _ -> internal "running a definition's value that is not a task"
 
+(* Storage a call keeps for its next. A function that gives back nothing its
+   lets hold, as Compile finds from the types, is done with their values when
+   it returns: its next call makes them again in the same records and vectors.
+   Each place in the program that makes one keeps, in order, what it made while
+   a let's value was being made, each domain its own; a call marks where each
+   place is and goes back there when it returns, so a call inside it keeps its
+   own after them. *)
+type kept = { mutable made : Obj.t array array; mutable spot : int array; mutable taking : bool }
+
+let first = { made = [||]; spot = [||]; taking = false }
+
+(* The program's places, before it runs. *)
+let places n =
+  first.made <- Array.make n [||];
+  first.spot <- Array.make n 0
+
+let kept =
+  Domain.DLS.new_key (fun () ->
+      if Domain.is_main_domain () then first
+      else
+        let n = Array.length first.spot in
+        { made = Array.make n [||]; spot = Array.make n 0; taking = false })
+
+(* Parts of par/ calls running: until one does, only the main domain runs the
+   program, and takes its own without asking which domain it is on. *)
+let shared = Atomic.make 0
+let mine () = if Atomic.get shared = 0 then first else Domain.DLS.get kept
+let mark () = Array.copy (mine ()).spot
+let back m = Array.blit m 0 (mine ()).spot 0 (Array.length m)
+
+let taking now f =
+  let k = mine () in
+  let was = k.taking in
+  k.taking <- now;
+  let v = f () in
+  k.taking <- was;
+  v
+
+(* What place [i] made at this step the last time, or 0 for nothing. *)
+let take i =
+  let k = mine () in
+  if not k.taking then Obj.repr 0
+  else
+    let s = k.spot.(i) in
+    k.spot.(i) <- s + 1;
+    if s < Array.length k.made.(i) then k.made.(i).(s) else Obj.repr 0
+
+(* [v], made anew at place [i], kept for the next time. *)
+let keep i v =
+  let k = mine () in
+  if k.taking then (
+    let s = k.spot.(i) - 1 in
+    if s >= Array.length k.made.(i) then (
+      let more = Array.make (max 8 (2 * s)) (Obj.repr 0) in
+      Array.blit k.made.(i) 0 more 0 (Array.length k.made.(i));
+      k.made.(i) <- more);
+    k.made.(i).(s) <- Obj.repr v);
+  v
+
 (* par/ on every core. The domains live across calls, since starting them
    costs too much in a frame loop. A caller waiting for its parts runs queued
    ones meanwhile, so a par/ inside a part never waits for a free domain. *)
@@ -192,8 +251,11 @@ let parallel n f =
       Mutex.unlock lock
     in
     Mutex.lock lock;
+    (* A queued part may run where another call's let is being made: it takes
+       nothing that call kept. *)
+    Atomic.incr shared;
     for p = 1 to parts - 1 do
-      Queue.push (part p) jobs
+      Queue.push (fun () -> taking false (part p)) jobs
     done;
     Condition.broadcast changed;
     Mutex.unlock lock;
@@ -208,6 +270,7 @@ let parallel n f =
         Mutex.lock lock
     done;
     Mutex.unlock lock;
+    Atomic.decr shared;
     Array.iter (Option.iter raise) failures;
     results)
 

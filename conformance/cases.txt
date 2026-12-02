@@ -4976,3 +4976,42 @@ seen
   (if (< (:x v) 0.0) v (set (set v :z (:y v)) :y 1.0)))
 (placed -1.0)
 (placed 3.0)
+
+;;; file: what-a-function-keeps-to-itself-is-made-again-in-its-storage
+(fn grid [n k] (for [i (range 0 n)] {:at i :xs (for [j (range 0 n)] (* (+ i j) k))}))
+(fn sum [g] (reduce (fn [s row] (+ s (:at row) (reduce + 0 (:xs row)))) 0 g))
+(fn inner [n m] (if (> m 0) (inner n (dec m)) (outer (dec n))))
+(fn outer [n]
+  (let g (grid n 1))
+  (let deeper (if (> n 1) (inner n 1) 0))
+  (+ deeper (sum g)))
+(outer 3)
+(outer 2)
+(outer 4)
+
+;;; file: what-a-function-gives-back-is-not-made-again-in-its-storage
+(fn grid [n k] (for [i (range 0 n)] {:at i :xs (for [j (range 0 n)] (* (+ i j) k))}))
+(fn top-row [n k]
+  (let g (grid n k))
+  (let row (option/or (first g) {:at 0 :xs []}))
+  (let end (option/or (get g (dec n)) row))
+  (if (> (:at end) 100) (:xs end) (:xs row)))
+(let a (top-row 2 1000))
+(let b (top-row 2 3000))
+a
+b
+
+;;; file: a-function-that-keeps-its-storage-runs-par-parts-on-other-domains
+(fn row [i n] (if (< n 0) (row i 0) (for [j (range 0 n)] (* (+ i j) 1000))))
+(fn grid [n] {:a (for [i (range 0 n)] (row i n)) :b (par/map (fn [i] (row i n)) (range 0 n))})
+(fn sum-rows [rows] (reduce + 0 (map (fn [r] (reduce + 0 r)) rows)))
+(fn total [n]
+  (let g (grid n))
+  (let a (sum-rows (:a g)))
+  (let b (sum-rows (:b g)))
+  (let first-a (option/or (option/and-then (first (:a g)) first) -1))
+  (let first-b (option/or (option/and-then (first (:b g)) first) -1))
+  (+ a (* 1000000 b) (* 7 first-a) (* 11 first-b)))
+(total 40)
+(total 40)
+(total 3)

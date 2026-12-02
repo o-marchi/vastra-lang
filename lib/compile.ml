@@ -1449,6 +1449,139 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
     | _ -> List.exists acts (Ast.children e)
   in
+  (* Storage a call keeps for its next (Rt.take). A function that acts on
+     nothing, takes no function, calls itself nowhere and no function of the
+     program last holds its lets' values only until it returns, unless what it
+     gives back may hold them: no buffer, cell or task outlives it otherwise. A
+     let there whose value has a vector a loop makes is [kept]; what makes that
+     value, the records, vectors and loops at its ends through lets, branches and
+     the program's functions, is [made]; and its next call makes them again in
+     what they were made in. *)
+  let bodies = Hashtbl.create 64 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name; value = { kind = Fn l; _ }; _ } -> Hashtbl.replace bodies name.name l
+      | _ -> ())
+    entries;
+  let rec ends into seen scope (e : expr) =
+    let go = ends into seen scope and mark () = Ranges.Nodes.replace into e () in
+    match e.kind with
+    | Record fields -> mark (); List.iter (fun (_, v) -> go v) fields
+    | Vector items -> mark (); List.iter go items
+    | Call { func = { kind = Var ("map" | "map-indexed"); _ }; args = [ f; _ ] } -> (
+        mark ();
+        match f.kind with Fn l -> go l.body | _ -> ())
+    | Let { bindings; body; _ } ->
+        let named = List.map (fun ((b : binding), v) -> (b.name, v)) bindings in
+        ends into seen (named @ scope) body
+    | If { then_branch; else_branch; _ } -> go then_branch; go else_branch
+    | Match { clauses; _ } -> List.iter (fun (_, b) -> go b) clauses
+    | (Var f | Call { func = { kind = Var f; _ }; _ }) when not (List.mem f seen) -> (
+        let ends = ends into (f :: seen) in
+        match (e.kind, List.assoc_opt f scope, Hashtbl.find_opt bodies f) with
+        | Var _, Some v, _ -> ends scope v
+        | Call _, Some { kind = Fn l; _ }, _ -> ends scope l.body
+        | Call _, None, Some l -> ends [] l.body
+        | _ -> ())
+    | _ -> ()
+  in
+  (* Every rep a value held as [r] may hold, [r] too. *)
+  let rec held seen r =
+    if List.mem r seen then seen
+    else
+      let all = List.fold_left held (r :: seen) in
+      match r with
+      | RArray (h, _) -> all [ h ]
+      | RRecord i -> all (List.map snd (Dynarray.get record_fields i))
+      | RVariant i -> all (List.concat_map snd (Dynarray.get variant_ctors i))
+      | _ -> r :: seen
+  in
+  let rec calls_last bound (e : expr) =
+    match e.kind with
+    | Let { bindings; body; _ } ->
+        calls_last (List.map (fun ((b : binding), _) -> b.name) bindings @ bound) body
+    | If { then_branch; else_branch; _ } ->
+        calls_last bound then_branch || calls_last bound else_branch
+    | Match { clauses; _ } ->
+        List.exists (fun (q, b) -> calls_last (Rewrite.names q @ bound) b) clauses
+    | Call { func = { kind = Var f; _ }; _ } ->
+        List.mem f bound || not (Hashtbl.mem natives f)
+    | Call _ -> true
+    | _ -> false
+  in
+  let rec lets (e : expr) =
+    let inside = List.concat_map lets (Ast.children e) in
+    match e.kind with
+    | Fn _ | Par_let _ -> []
+    | Let { bindings; how = Names; _ } -> List.map snd bindings @ inside
+    | _ -> inside
+  in
+  (* A function given one may act through it, whatever its own type says. *)
+  let rec takes_fn : Types.t -> bool = function
+    | Fun _ -> true
+    | Con (_, ts) -> List.exists takes_fn ts
+    | Record r -> takes_fn r
+    | Row_extend (_, t, r) -> takes_fn t || takes_fn r
+    | _ -> false
+  in
+  let makes_vector v =
+    let found = Ranges.Nodes.create 8 in
+    ends found [] [] v;
+    Ranges.Nodes.fold
+      (fun (e : expr) () k -> k || match e.kind with Call _ -> true | _ -> false)
+      found false
+  in
+  let kept = Ranges.Nodes.create 8 and made = Ranges.Nodes.create 32 in
+  let regions = Hashtbl.create 8 and outlive = ref [] in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; typed = Type t; _ } as f; _ }
+        when (match close t with
+             (* An effect nothing fixed is plain: a call that acts would. *)
+             | Fun (ps, _, (Con ("plain", []) | Var _ | Gen _)) ->
+                 not (List.exists takes_fn ps)
+             | _ -> false)
+             && (not (Rewrite.has_var t))
+             && (not (List.mem n (Ast.references l.body)))
+             && not (calls_last [] l.body) ->
+          let given = held [] (snd (signature ~name:n f l)) in
+          let values = List.filter makes_vector (lets l.body) in
+          let any = List.exists (function RValue | RFn _ -> true | _ -> false) given in
+          if values <> [] && not any then (
+            Hashtbl.replace regions n ();
+            outlive := given @ !outlive;
+            List.iter (fun v -> Ranges.Nodes.replace kept v (); ends made [] [] v) values)
+      | _ -> ())
+    entries;
+  (* What may outlive a region's call is never made again in place. *)
+  let refilled = Hashtbl.create 8 and places = ref 0 in
+  let reused (e : expr) r =
+    Ranges.Nodes.mem made (Option.value (Ranges.Nodes.find_opt origins e) ~default:e)
+    && (match r with RRecord _ -> true | RArray (h, false) -> h <> RByte | _ -> false)
+    && not (List.mem r !outlive)
+  in
+  (* [fresh], made again in what this place made the last time, [b], where [fits b]:
+     [fill b] writes each part into it. *)
+  let refilled_code r ~fits ~fill fresh =
+    let i = !places and b = name "b" in
+    incr places;
+    (match r with RRecord k -> Hashtbl.replace refilled k () | _ -> ());
+    p "(let %s = Rt.take %d in if %s then (let %s : %s = Obj.obj %s in %s; %s) else \
+       Rt.keep %d (%s))"
+      b i (fits b) b (ocaml_type r) b (fill b) b i fresh
+  in
+  (* A part written into a value made before: a pointer only where it changed,
+     as writing one costs the collector. *)
+  let write r get set v =
+    match r with
+    | RFloat | RSmall | RFixed _ | RBool | RUnit | RByte -> set v
+    | _ ->
+        let x = name "x" in
+        p "(let %s = %s in if %s != %s then %s)" x v get x (set x)
+  in
+  let named xs = String.concat "" (List.map (fun (x, c) -> p "let %s = %s in " x c) xs) in
   (* A native called at OCaml types, as it behaves in Builtins; None leaves the
      call to the native, through Value.t. *)
   let rec typed_native ?(result = RValue) ?(ranges = []) ?(loose = false) n
@@ -1914,6 +2047,24 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 | _ -> global n)))
     | Vector items -> (
         match rep_e e with
+        | RArray (r, _) as a when reused e a && items <> [] ->
+            ordered items (fun xs ->
+                let xs = List.map (fun (c, h) -> (name "y", coerce h (elem r) c)) xs in
+                let at b j = p "Array.unsafe_get %s %d" b j in
+                let fill b =
+                  String.concat "; "
+                    (List.mapi
+                       (fun j (y, _) ->
+                         write r (at b j) (p "Array.unsafe_set %s %d %s" b j) y)
+                       xs)
+                in
+                ( p "(%s%s)" (named xs)
+                    (refilled_code a
+                       ~fits:(fun b ->
+                         p "Obj.is_block %s && Obj.size %s = %d" b b (List.length xs))
+                       ~fill
+                       (p "[| %s |]" (String.concat "; " (List.map fst xs)))),
+                  a ))
         | RArray (r, b) ->
             ordered items (fun xs ->
                 let item (c, h) = coerce h (elem r) c in
@@ -1923,6 +2074,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | _ -> ordered items (fun xs -> (p "(Value.Vector [| %s |])" (boxed xs), RValue)))
     | Record fields -> (
         match rep_e e with
+        | RRecord i as r when reused e r ->
+            let o = order i (List.map fst fields) in
+            ordered (List.map snd fields) (fun vs ->
+                let typed (k, _) (c, h) = (name "y", coerce h (field_rep i k) c) in
+                let xs = List.map2 typed fields vs in
+                let fill b =
+                  String.concat "; "
+                    (List.map2
+                       (fun (k, _) (y, _) ->
+                         write (field_rep i k) (read i k b) (p "%s <- %s" (read i k b)) y)
+                       fields xs)
+                in
+                ( p "(%s%s)" (named xs)
+                    (refilled_code r ~fits:(p "Obj.is_block %s") ~fill
+                       (built i o (List.map2 (fun (k, _) (y, _) -> (k, y)) fields xs))),
+                  r ))
         | RRecord i ->
             let o = order i (List.map fst fields) in
             ordered (List.map snd fields) (fun vs ->
@@ -2086,6 +2253,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | [] -> gen env body
           | (b, v) :: rest ->
               let c, r = gen env v in
+              let c =
+                if Ranges.Nodes.mem kept v then p "(Rt.taking true (fun () -> %s))" c
+                else c
+              in
               let bc, br = chain ((b.name, (local b.name, r)) :: env) rest in
               (p "(let %s = %s in %s)" (local b.name) c bc, br)
         in
@@ -2474,7 +2645,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ ->
         let made = rep_e e in
         let r = match made with RArray (r, _) -> r | _ -> assert false in
-        let out = name "r" in
+        let out = name "r" and again = reused e made in
         let start, length, loop =
           checked (fun j (x, h) ->
               let names =
@@ -2483,7 +2654,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 | rx -> [ (x, h, List.hd rx) ]
               in
               let lets, env = bind env names in
-              lets ^ set_at r out j (coerce rb (elem r) (want env rb l.body)))
+              let v = coerce rb (elem r) (want env rb l.body) in
+              lets
+              ^ if again then write r (get_at r out j) (set_at r out j) v
+                else set_at r out j v)
         in
         let array =
           match r with
@@ -2494,6 +2668,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | RStr -> p "Array.make (%s) \"\"" length
           | RUnit -> p "Array.make (%s) ()" length
           | _ -> p "Array.make (%s) (unset ())" length
+        in
+        let array =
+          if not again then array
+          else
+            refilled_code made ~fill:(fun _ -> "()") array
+              ~fits:(fun b -> p "Obj.is_block %s && Obj.size %s = %s" b b length)
         in
         (p "(%slet %s = %s in %s; %s)" start out array loop out, made)
   (* A chain of sets of one key each on a record that keeps its type, as
@@ -3160,6 +3340,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         looping ~f fname l (ps, r)
       else want env r l.body
     in
+    let body =
+      if not (Hashtbl.mem regions fname) then body
+      else
+        let m = name "m" and x = name "x" in
+        p "(let %s = Rt.mark () in let %s = %s in Rt.back %s; %s)" m x body m x
+    in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
     p "let%s %s%s %s : %s = %s\n%s "
       (if inline then "[@inline]" else "")
@@ -3421,7 +3607,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       let decl i =
         let fs = Dynarray.get record_fields i in
         let typed fs =
-          List.map (fun (k, r) -> p "%s : %s" (field i k) (ocaml_type r)) fs
+          let mut = if Hashtbl.mem refilled i then "mutable " else "" in
+          List.map (fun (k, r) -> p "%s%s : %s" mut (field i k) (ocaml_type r)) fs
         in
         let near, far = List.partition (fun (k, _) -> not (apart i k)) fs in
         let floats = if far = [] then [] else [ p "r%d'f : r%df" i i ] in
@@ -3460,7 +3647,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         :: acc)
       orders []
   in
-  "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints ^ declarations
+  "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
+  ^ p "let () = Rt.places %d\n" !places
+  ^ declarations
   ^ String.concat "" order_lines
   ^ (if window then "let () = Vastra_window.install ()\n" else "")
   ^ (if desktop then "let () = Vastra_desktop.install ()\n" else "")

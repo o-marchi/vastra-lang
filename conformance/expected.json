@@ -365,6 +365,12 @@
     "stderr": "type error: `hit` changes the file's names: name it `hit!`\n --> a-function-that-changes-names-ends-in-!.vas:3:3\n  |\n3 |   (set! score (+ score points)))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
+  "a-function-that-keeps-its-storage-runs-par-parts-on-other-domains": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "row : (-> Int Int [Int])\ngrid : (-> Int {:a [[Int]], :b [[Int]]})\nsum-rows : (-> [[number]] number)\ntotal : (-> Int Int)\n62400062400000 : Int\n62400062400000 : Int\n18000018000 : Int\n"
+  },
   "a-function-that-stops-a-task-ends-in-!": {
     "exit": 1,
     "mode": "file",
@@ -3833,11 +3839,23 @@
     "stderr": "",
     "stdout": "type Step\ntype Box\nnext : (-> Step Step)\nrun : (-> Step number Step)\ninside : (-> Box Int)\n[(Wait 1) (Go 3 3541774862152233910272) (Go 1 1180591620717411303424)] : [Step]\n[(Wait 7) (Wait 1208925819614629174706176)] : [Step]\n[7000000 1152921504606846979000000 0] : [Int]\n"
   },
+  "what-a-function-gives-back-is-not-made-again-in-its-storage": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grid : (-> Int Int [{:at Int, :xs [Int]}])\ntop-row : (-> Int Int [Int])\na : [Int]\nb : [Int]\n[0 1000] : [Int]\n[0 3000] : [Int]\n"
+  },
   "what-a-function-gives-by-calling-itself-last-adds-nothing": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "end-of : (-> [Int] Int Int)\nscaled : (-> Int Int)\n[3000000 5000000] : [Int]\nsearch : (-> Int Int Int Int)\npower : (-> Int Int)\nrows : (-> Int Int Int)\n120819373285142 : Int\n"
+  },
+  "what-a-function-keeps-to-itself-is-made-again-in-its-storage": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grid : (-> Int Int [{:at Int, :xs [Int]}])\nsum : (-> [{:at number, :xs [number] | r}] number)\nouter : (-> Int Int)\ninner : (-> Int Int Int)\n26 : Int\n5 : Int\n80 : Int\n"
   },
   "what-a-function-promises-about-the-functions-it-takes": {
     "exit": 0,
