@@ -1913,6 +1913,12 @@
     "stderr": "",
     "stdout": "greet : (-> {:name a | r} String)\n#<fn greet> : (-> {:name a | r} String)\n#<fn +> : (-> Int Int Int)\n#<fn string-append> : (-> String String String)\n#<fn> : (-> a a)\n"
   },
+  "functions-printed-where-they-are-called-read-maps-as-variables": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "tri : (-> integer Float Float)\ndot2 : (-> {:x number, :y number | r} {:x number, :y number | s} number)\nshade : (-> {:x Float, :y Float | r} Float Float)\naround : (-> {:x Float, :y Float, :n number | r} Float {:lo Float, :hi Float, :mid Float, :n number, :at {:x Float, :y Float}})\nspan : (-> {:n integer, :at {:x Float, :y Float | r}, :hi Float, :lo Float, :mid Float | s} Float Float)\ncenter : (-> {:x Float, :y Float | r} {:x Float, :y Float})\nmeasure : (-> Int [Float])\n[[1898.375 -6.4375 9.0 33.15595674116001 -30.058035714285715] [207.375 0.0 0.0 -0.4848214285714286 -1.6576280434204933] [39.13330078125 -2.0625 20.0625 -15.336160714285718 -82.69758610311703]] : [[Float]]\n"
+  },
   "functions-read-constants-cells-and-tasks-as-they-are-set": {
     "exit": 0,
     "mode": "run",

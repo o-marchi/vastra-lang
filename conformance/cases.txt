@@ -5509,3 +5509,41 @@ b
      [0.5 -0.5 -0.0 2.0 -2.5 3.0 1.9999999999999998 2.0000000000000004
       -3.0000000000000004 big (- big) (* big 4.0) (* big 16.0) (- (* big 16.0))
       (* big big) (- (* big big)) (/ 0.0 0.0) (/ 1.0 0.0) (- (/ 1.0 0.0))])
+
+;;; file: functions-printed-where-they-are-called-read-maps-as-variables
+(fn tri [n acc] (if (<= n 0) acc (tri (dec n) (+ acc (to-float n)))))
+(fn dot2 [a b] (+ (* (:x a) (:x b)) (* (:y a) (:y b))))
+(fn shade [p k]
+  (let q {:x k :y (* k 0.25)})
+  (let d (dot2 p q))
+  (if (> d 0.0) (+ d (* (:x p) 0.5) (:y p)) (- (* d d) (:x p) (* (:y p) 2.0))))
+(fn around [p r]
+  (let d (* r 0.5 (tri 3 0.0)))
+  (let lo (- (:x p) d))
+  (let hi (+ (:y p) d))
+  (let w (- hi lo))
+  (let m (/ (+ lo hi) 2.0))
+  (let e (* w w 0.125))
+  (let f (+ (* e e) (* m m) (* w 0.5) (* lo hi) (- hi lo) (/ m 4.0)))
+  (let g (- (* f 0.5) (* e 0.25) (* m 0.125) (/ w 8.0) (* lo 0.0625)))
+  (if (> hi lo)
+    {:lo lo :hi hi :mid (+ m e g) :n (:n p) :at {:x m :y w}}
+    {:lo hi :hi lo :mid (- m e f) :n (- (:n p)) :at {:x w :y m}}))
+(fn span [s w]
+  (let t (tri (:n s) 0.0))
+  (let a (:at s))
+  (if (> (:hi s) (:lo s))
+    (+ (* (- (:hi s) (:lo s)) w) t (:mid s) (:x a))
+    (- (:mid s) w t (:y a))))
+(fn center [p]
+  (let a (* (:x p) (tri 2 0.0)))
+  (let b (- (:y p) (tri 1 0.0)))
+  (let c (+ (* a a) (* b b) (* a b 0.5) (/ a 3.0) (/ b 5.0) (- a b) (* 0.25 (+ a b))))
+  (let d (- (* c 0.5) (* a 0.25) (* b 0.125) (/ c 8.0) (* a b 0.0625) (/ (+ a c) 7.0)))
+  (let e (+ (* d d 0.001) (* c 0.01) (- a d) (* b d 0.5) (/ d 9.0) (* a a a 0.001)))
+  (if (> e d) {:x (+ a e) :y (- b d)} {:x (- a d) :y (+ b e)}))
+(fn measure [i::Int]
+  (let p {:x (to-float i) :y (* -1.5 (to-float i)) :n (+ i 3)})
+  (let c (center p))
+  [(span (around p 2.0) 3.0) (shade p 0.5) (shade p -2.0) (:x c) (:y c)])
+(map measure [-4 0 3])

@@ -1760,6 +1760,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | _ -> ())
     entries;
   let copies = Hashtbl.create 16 and wanted = Queue.create () in
+  (* Each copy's lambda, by its name. *)
+  let copy_lambdas = Hashtbl.create 16 in
   let rec tails (t : Types.t) =
     match t with
     | Row_extend (_, t, Var v) -> v :: tails t
@@ -1871,6 +1873,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                       let i = Hashtbl.length copies + 1 in
                       let sig_ = signature ~name:n copy cl in
                       Queue.add (n, i, cl, sig_) wanted;
+                      Hashtbl.replace copy_lambdas (p "f%d_%s" i (mangle n)) cl;
                       Some
                         ( p "f%d_%s" i (mangle n),
                           p "g%d_%s" i (mangle n),
@@ -2628,16 +2631,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     go fixed body
   in
-  (* Whether [e] is a record made at each of its ends, through ifs and lets. *)
-  let rec made_at_ends (e : expr) =
-    match (e.kind, rep_e e) with
-    | Record _, RRecord _ -> true
-    | If { then_branch; else_branch; _ }, RRecord _ ->
-        made_at_ends then_branch && made_at_ends else_branch
-    | Let { bindings = [ (_, v) ]; body; how = Names | Changes }, _ ->
-        (not (Ranges.Nodes.mem kept v)) && made_at_ends body
-    | _ -> false
-  in
   (* Whether every call [e] makes to [fname] is the last thing it does, through
      ifs and lets, with all [arity] arguments. *)
   let rec last_only fname arity (e : expr) =
@@ -2674,18 +2667,80 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Some (l : lambda) -> passed_back ~into:refills g j (List.nth l.params j).name l.body
     | None -> false
   in
-  (* Where one of them only reads its parameter j by key, and passes it back as
-     itself, a record a caller holds as a variable for each field is given to
-     it as those: it is printed there, by [looping] below, which prints with
-     [gen]. *)
+  (* The functions OCaml writes out where they are called, as they are printed. *)
+  let inlined = Hashtbl.create 16 in
+  (* Those, and functions called from one place, generic ones too, not loops:
+     each can be printed where it is called, a generic one at the types of that
+     call. *)
+  let one_call = Hashtbl.create 8 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { name = { name = n; _ }; value = { kind = Fn l; _ }; _ }
+        when Hashtbl.find_opt how n = Some (Direct (List.length l.params))
+             && not (List.mem n (Ast.references l.body)) ->
+          Hashtbl.replace one_call n l
+      | _ -> ())
+    entries;
+  let at_calls g =
+    match Hashtbl.find_opt one_call g with
+    | Some (l : lambda) when Hashtbl.mem inlined g || Rewrite.called_once uses g l ->
+        Some l
+    | _ -> None
+  in
+  (* Where one of them only reads its parameter j by key, and a loop passes it
+     back as itself, a record a caller holds as a variable for each field is
+     given to it as those: it is printed there, by [looping] or [at_call]
+     below, which print with [gen]. *)
+  let loops g =
+    match Hashtbl.find_opt once g with
+    | Some l -> List.mem g (Ast.references l.body)
+    | None -> false
+  in
   let read_only g j =
-    match (Hashtbl.find_opt once g, Hashtbl.find_opt reps g) with
-    | Some (l : lambda), Some (_, RFn (ps, _))
-      when List.length ps = List.length l.params ->
+    let l = match Hashtbl.find_opt once g with None -> at_calls g | l -> l in
+    let typed (l : lambda) =
+      match Hashtbl.find_opt reps g with
+      | Some (_, RFn (ps, _)) -> List.length ps = List.length l.params
+      | _ -> not (loops g)
+    in
+    match l with
+    | Some (l : lambda) when j < List.length l.params && typed l ->
         let x = (List.nth l.params j).name in
-        List.mem g (Ast.references l.body)
-        && (not (Rewrite.rebinds x l.body))
+        (not (Rewrite.rebinds x l.body))
         && only_keys ~into:(fun h i -> h = g && i = j) x l.body
+    | _ -> false
+  in
+  (* What a call [e] to one not a loop runs, its copy at the call's types if it
+     is generic: its lambda and its parameters' and result's representations;
+     none for one being printed at a call already, which may call it again. *)
+  let printing = ref [] in
+  let callee (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var g; _ } as func; args }
+      when at_calls g <> None && not (List.mem g !printing) -> (
+        match (copy_of func g (Some args), Hashtbl.find_opt reps g) with
+        | Some (f, _, RFn (ps, r)), _ ->
+            Option.map (fun l -> (g, l, ps, r)) (Hashtbl.find_opt copy_lambdas f)
+        | None, Some (_, RFn (ps, r)) when List.length ps = List.length args ->
+            Some (g, Option.get (at_calls g), ps, r)
+        | _ -> None)
+    | _ -> None
+  in
+  (* Whether [e] is a record made at each of its ends, through ifs, lets and
+     calls to those functions that can be printed there. *)
+  let rec made_at_ends ?(seen = []) (e : expr) =
+    match (e.kind, rep_e e) with
+    | Record _, RRecord _ -> true
+    | If { then_branch; else_branch; _ }, RRecord _ ->
+        made_at_ends ~seen then_branch && made_at_ends ~seen else_branch
+    | Let { bindings = [ (_, v) ]; body; how = Names | Changes }, _ ->
+        (not (Ranges.Nodes.mem kept v)) && made_at_ends ~seen body
+    | Call _, RRecord _ -> (
+        match callee e with
+        | Some (g, l, _, _) ->
+            (not (List.mem g seen)) && made_at_ends ~seen:(g :: seen) l.body
+        | None -> false)
     | _ -> false
   in
   let fielded env (a : expr) =
@@ -2696,7 +2751,69 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | None -> false)
     | _ -> false
   in
-  let written_out = ref (fun _ _ _ -> assert false) in
+  (* Whether a call to [g] gives a map it only reads by key as variables for its
+     fields: those its caller holds, or, but to a loop, new ones the map is
+     worked out into where it is made. *)
+  let fields_given env g args (e : expr) =
+    let given j (q, a) =
+      (match q with RRecord _ -> q = rep_e a | _ -> false)
+      && read_only g j
+      && (fielded env a || made_at_ends a)
+    in
+    if loops g then
+      Option.fold ~none:false ~some:(read_only g) (Rewrite.only_one (fielded env) args)
+    else
+      match callee e with
+      | Some (_, _, ps, _) -> List.exists Fun.id (List.mapi given (List.combine ps args))
+      | None -> false
+  in
+  (* A record [ri] held as a variable for its order and one for each field,
+     references each end that makes it sets: its code, its variables and the
+     references. *)
+  let held ri =
+    let o = name "p" and fields = Dynarray.get record_fields ri in
+    let vars = List.map (fun (k, _) -> (k, name "p")) fields in
+    let unset k = if field_rep ri k = RFloat then "0." else "(unset ())" in
+    let start (k, x) = p "let %s = ref %s in " x (unset k) in
+    let code = itself (ri, o, vars) in
+    Hashtbl.replace scalars code (List.map (fun (k, x) -> (k, "!" ^ x)) vars);
+    ( code,
+      (ri, o, vars),
+      p "let %s = ref %s in %s" o
+        (if all_floats ri then "0." else "(unset ())")
+        (String.concat "" (List.map start vars)) )
+  in
+  let written_out = ref (fun _ _ _ _ -> assert false) in
+  (* A function whose every end makes its record again in place: that record's
+     type and keys. *)
+  let root_of fname r =
+    match (Hashtbl.find_opt roots fname, r) with
+    | Some keys, RRecord i when not (List.mem r !outlive) -> Some (i, keys)
+    | _ -> None
+  in
+  (* Its body, which first takes the record it made the last time, as [old]. *)
+  let take_old rooted old r body =
+    match rooted with
+    | None -> body
+    | Some (i, keys) ->
+        let k = !places in
+        let unset k = if field_rep i k = RFloat then "0." else "unset ()" in
+        incr places;
+        Hashtbl.replace refilled i ();
+        p "(let %s = let b = Rt.take %d in if Obj.is_block b then (Obj.obj b : %s) else \
+           Rt.keep %d %s in %s)"
+          old k (ocaml_type r) k
+          (built i (order i keys) (List.map (fun k -> (k, unset k)) keys))
+          body
+  in
+  (* A body whose lets' values its function is done with when it returns: it
+     marks where each place is as it starts and goes back there as it ends. *)
+  let marked fname body =
+    if not (Hashtbl.mem regions fname) then body
+    else
+      let m = name "m" and x = name "x" in
+      p "(let %s = Rt.mark () in let %s = %s in Rt.back %s; %s)" m x body m x
+  in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
@@ -2991,20 +3108,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A let whose map an if makes, read only by its keys: a variable for each
        field and one for its order, which each end of the if sets. *)
     | Let { bindings = [ (b, ({ kind = If _; _ } as v)) ]; body; how = Names | Changes }
-      when made_at_ends v && only_keys b.name body ->
+      when made_at_ends v && only_keys ~into:read_only b.name body ->
         let ri = match rep_e v with RRecord ri -> ri | _ -> assert false in
-        let o = name "p" and fields = Dynarray.get record_fields ri in
-        let vars = List.map (fun (k, _) -> (k, name "p")) fields in
-        let unset k = if field_rep ri k = RFloat then "0." else "(unset ())" in
-        let start (k, x) = p "let %s = ref %s in " x (unset k) in
-        let code = itself (ri, o, vars) in
-        Hashtbl.replace scalars code (List.map (fun (k, x) -> (k, "!" ^ x)) vars);
+        let code, fields, start = held ri in
         let bc, br = gen ((b.name, (code, RRecord ri)) :: env) body in
-        ( p "(let %s = ref %s in %s%s; %s)" o
-            (if all_floats ri then "0." else "(unset ())")
-            (String.concat "" (List.map start vars))
-            (into (ri, o, vars) env v) bc,
-          br )
+        (p "(%s%s; %s)" start (into fields env v) bc, br)
     (* A let whose map is written out, read only by its keys and by loops that
        only read it: a variable for each field, worked out in order. *)
     | Let { bindings = [ (b, ({ kind = Record fs; _ } as v)) ]; body; how = Names }
@@ -3021,8 +3129,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         (* What such a loop works out from the map alone before its first turn
            is worked out here, once, not at each of its starts. *)
-        let loops = ref [] in
-        let taken g j = read_only g j && (loops := (g, j) :: !loops; true) in
+        let looping = ref [] in
+        let taken g j =
+          read_only g j && ((if loops g then looping := (g, j) :: !looping); true)
+        in
         ignore (only_keys ~into:taken b.name body);
         let lifted (g, j) =
           let l = Hashtbl.find once g in
@@ -3035,7 +3145,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           let env = (x, (code, RRecord ri)) :: env in
           snd (List.fold_left each (env, []) (fixed_parts [ x ] l.body))
         in
-        let parts = List.concat_map lifted !loops in
+        let parts = List.concat_map lifted !looping in
         List.iter (fun (v, y, r, _) -> Ranges.Nodes.replace before_loop v (y, r)) parts;
         let bc, br = gen ((b.name, (code, RRecord ri)) :: env) body in
         List.iter (fun (v, _, _, _) -> Ranges.Nodes.remove before_loop v) parts;
@@ -3238,10 +3348,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       when (not (List.mem_assoc "option/or" env)) && or_default env o d <> None ->
         Option.get (or_default env o d)
     | Call { func = { kind = Var g; _ }; args }
-      when (not (List.mem_assoc g env))
-           && Option.fold ~none:false ~some:(read_only g)
-                (Rewrite.only_one (fielded env) args) ->
-        !written_out env g args
+      when (not (List.mem_assoc g env)) && fields_given env g args e ->
+        !written_out env g args e
     | Call { func = { kind = Var n; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.find_opt how n = Some (Direct (List.length args)) -> (
@@ -3293,7 +3401,37 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         let keys = List.map fst fs in
         p "(%s := %s%s)" o (order ri keys) (String.concat "" (List.map set fs))
+    | Call { args; _ } ->
+        let h, l, ps, _ = Option.get (callee e) in
+        let named, env = given env h l ps args in
+        let codes =
+          List.map (fun (b : binding) -> fst (List.assoc b.name env)) l.params
+        in
+        printing := h :: !printing;
+        let body = given_lengths h l codes (fun () -> into fields env l.body) in
+        printing := List.tl !printing;
+        p "(%s%s)" named (marked h body)
     | _ -> assert false
+  (* The arguments of a call to [g] printed where it is made, each named first,
+     in order, but for a map [g] only reads by key, given as variables for its
+     fields: those the caller holds, or new ones it is worked out into. *)
+  and given env g (l : lambda) ps args =
+    let each (named, bound) (j, ((b : binding), q, (a : expr))) =
+      match rep_e a with
+      | r when r = q && read_only g j && fielded env a ->
+          (named, (b.name, gen env a) :: bound)
+      | RRecord ri when RRecord ri = q && read_only g j && made_at_ends a ->
+          let code, fields, start = held ri in
+          (p "%s%s%s; " named start (into fields env a), (b.name, (code, q)) :: bound)
+      | _ ->
+          let x = name "a" in
+          (p "%slet %s = %s in " named x (want env q a), (b.name, (x, q)) :: bound)
+    in
+    let xs = List.combine l.params (List.combine ps args) in
+    let named, bound =
+      List.fold_left each ("", []) (List.mapi (fun j (b, (q, a)) -> (j, (b, q, a))) xs)
+    in
+    (named, List.rev bound)
   (* [e]'s code as [r] holds it. A typed function wanted as a Value.t is its
      own, which prints with its name. *)
   and want env r (e : expr) =
@@ -4245,12 +4383,31 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         p "(%s%s%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)"
           named once starts again out unset again turns body out
   in
+  (* One not a loop, printed where it is called with [given]'s names for its
+     parameters, as [typed_function] prints its body. *)
+  let at_call env (e : expr) =
+    let g, l, ps, r = Option.get (callee e) in
+    let args = match e.kind with Call { args; _ } -> args | _ -> assert false in
+    let named, env = given env g l ps args in
+    let rooted = root_of g r and old = name "old" and was = !root in
+    let codes = List.map (fun (b : binding) -> fst (List.assoc b.name env)) l.params in
+    let body =
+      given_lengths g l codes @@ fun () ->
+      root := Option.map (fun (i, _) -> (g, i, old)) rooted;
+      printing := g :: !printing;
+      let body = want env r l.body in
+      printing := List.tl !printing;
+      root := was;
+      body
+    in
+    (p "(%s%s)" named (marked g (take_old rooted old r body)), r)
+  in
   (written_out :=
-     fun env g args ->
-       match Hashtbl.find reps g with
-       | f, RFn (ps, r) ->
+     fun env g args e ->
+       match Hashtbl.find_opt reps g with
+       | Some (f, RFn (ps, r)) when loops g ->
            (looping ~call:(env, args) ~f g (Hashtbl.find once g) (ps, r), r)
-       | _ -> assert false);
+       | _ -> at_call env e);
   (* The functions a loop calls: each call is a turn's. *)
   let in_loops = Hashtbl.create 16 in
   List.iter
@@ -4264,7 +4421,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     entries;
   (* A function defined once: [f] at its OCaml types, called directly, and [g]
      its Value.t, for the runtime. *)
-  let inlined = Hashtbl.create 16 in
   let typed_function ~f ~g fname (l : lambda) (ps, r) =
     let env =
       List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params ps
@@ -4314,26 +4470,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     if inline then Option.iter (Hashtbl.replace inlined fname) written;
     let loops = self && last_only fname (List.length ps) l.body in
-    let rooted =
-      match (Hashtbl.find_opt roots fname, r) with
-      | Some keys, RRecord i when not (List.mem r !outlive) -> Some (i, keys)
-      | _ -> None
-    in
+    let rooted = root_of fname r in
     let old = name "old" in
-    let taken body =
-      match rooted with
-      | None -> body
-      | Some (i, keys) ->
-          let k = !places in
-          let unset k = if field_rep i k = RFloat then "0." else "unset ()" in
-          incr places;
-          Hashtbl.replace refilled i ();
-          p "(let %s = let b = Rt.take %d in if Obj.is_block b then (Obj.obj b : %s) \
-             else Rt.keep %d %s in %s)"
-            old k (ocaml_type r) k
-            (built i (order i keys) (List.map (fun k -> (k, unset k)) keys))
-            body
-    in
+    let taken body = take_old rooted old r body in
     let wide, body =
       given_lengths fname l (List.map (fun (b : binding) -> local b.name) l.params)
       @@ fun () ->
@@ -4363,12 +4502,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       try Str.search_forward named body 0 >= 0 with Not_found -> false
     in
     let self = self && ((not loops) || calls_itself ()) in
-    let body =
-      if not (Hashtbl.mem regions fname) then body
-      else
-        let m = name "m" and x = name "x" in
-        p "(let %s = Rt.mark () in let %s = %s in Rt.back %s; %s)" m x body m x
-    in
+    let body = marked fname body in
     (* One that calls itself is defined with its Value.t, which it may pass on. *)
     p "%slet%s %s%s %s : %s = %s\n%s " wide
       (if inline then "[@inline]" else "")
