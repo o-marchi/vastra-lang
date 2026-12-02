@@ -4665,3 +4665,17 @@ seen
 (fn sq [o] (match o [(Some n) (+ (* n n) 1)] [None 0]))
 [(sq (third 999)) (sq (third 0)) (sq (third (bit/shift-left 1 70)))]
 [(sq (cube 3)) (sq (cube (bit/shift-left 1 20))) (sq (cube -1))]
+
+;;; file: what-a-constructor-holds-has-the-range-of-what-it-is-made-with
+(type Step (Wait Int) (Go Int Int) Done)
+(type Box (Box Step Int))
+(fn next [s]
+  (match s
+    [(Wait n) (if (> n 0) (Wait (dec n)) (Go 0 (* n n)))]
+    [(Go a b) (if (< a 3) (Go (inc a) (+ b (bit/shift-left 1 70))) Done)]
+    [Done Done]))
+(fn run [s k] (if (= k 0) s (run (next s) (dec k))))
+(fn inside [b] (match b [(Box (Wait n) m) (* (+ n m) 1000000)] [_ 0]))
+[(run (Wait 5) 4) (run (Wait 2) 6) (run (Wait 1) 3)]
+(map Wait [7 (bit/shift-left 1 80)])
+[(inside (Box (Wait 3) 4)) (inside (Box (Wait 3) (bit/shift-left 1 60))) (inside (Box Done 1))]

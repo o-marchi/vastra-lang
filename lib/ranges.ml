@@ -96,6 +96,15 @@ let numberless e =
   | Some (Types.Record _ | Types.Fun _) -> true
   | t -> List.mem (named t) [ "String"; "Bool"; "Unit" ]
 
+let short s =
+  match String.rindex_opt s '/' with
+  | Some i -> String.sub s (i + 1) (String.length s - i - 1)
+  | None -> s
+
+(* What a constructor holds at position i is a key of its own, as a map's is:
+   every number the program makes it with. *)
+let slot c i = Printf.sprintf "%s#%d" (short c) i
+
 module Nodes = Hashtbl.Make (struct
   type t = expr
 
@@ -232,46 +241,67 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   (* Keys a value from outside may hold, as a native gives it or a decoder
      reads it: the program's own stores are not all such a key holds. *)
   let outside = Hashtbl.create 16 in
-  let short s =
-    match String.rindex_opt s '/' with
-    | Some i -> String.sub s (i + 1) (String.length s - i - 1)
-    | None -> s
-  in
-  let shapes = Hashtbl.create 16 in
+  (* The program's constructors and how much each holds, by type and by name;
+     an Option's and a Result's are not among them, as natives make them too. *)
+  let shapes = Hashtbl.create 16 and holds = Hashtbl.create 16 in
+  let arity = Hashtbl.create 16 in
   List.iter
     (fun (top, _, _) ->
       match top with
       | Type { name; shape; ctors; _ } ->
           Hashtbl.add shapes (short name.name)
-            (Option.to_list shape @ List.concat_map (fun (c : ctor) -> c.fields) ctors)
+            (Option.to_list shape @ List.concat_map (fun (c : ctor) -> c.fields) ctors);
+          List.iter
+            (fun (c : ctor) ->
+              if not (List.mem (short name.name) [ "Option"; "Result" ]) then (
+                Hashtbl.add holds (short name.name) (c.ctor_name, List.length c.fields);
+                Hashtbl.replace arity (short c.ctor_name) (List.length c.fields)))
+            ctors
       | _ -> ())
     entries;
+  let slotted c = Hashtbl.mem arity (short c) in
+  let made_outside c n =
+    List.iter (fun i -> Hashtbl.replace outside (slot c i) ()) (List.init n Fun.id)
+  in
   let looked = Hashtbl.create 16 in
   let rec written (n : Reader.node) =
     match n.form with
     | Keyword k -> Hashtbl.replace outside k ()
-    | Symbol s when not (Hashtbl.mem looked (short s)) ->
-        Hashtbl.add looked (short s) ();
-        List.iter (List.iter written) (Hashtbl.find_all shapes (short s))
+    | Symbol s -> type_outside s
     | List ns | Vector ns -> List.iter written ns
     | Map kvs -> List.iter (fun (k, v) -> written k; written v) kvs
     | _ -> ()
+  (* A value of this type from outside: what its fields and constructors hold
+     may be anything. *)
+  and type_outside s =
+    if not (Hashtbl.mem looked (short s)) then (
+      Hashtbl.add looked (short s) ();
+      List.iter (fun (c, n) -> made_outside c n) (Hashtbl.find_all holds (short s));
+      List.iter (List.iter written) (Hashtbl.find_all shapes (short s)))
   in
   let rec told (s : Shape.t) =
     match s with
     | Record fs -> List.iter (fun (k, t) -> Hashtbl.replace outside k (); told t) fs
     | Vector t | Option t | Named (_, t) -> told t
-    | Message cs -> List.iter (fun (_, ts) -> List.iter told ts) cs
+    | Message cs ->
+        List.iter (fun (c, ts) -> made_outside c (List.length ts); List.iter told ts) cs
     | _ -> ()
   in
   let rec decoded (e : expr) =
     (match e.typed with Told_type s -> told s | _ -> ());
     List.iter decoded (Ast.children e)
   in
+  let rec event (t : Types.t) =
+    match t with Con (c, ts) -> type_outside c; List.iter event ts | _ -> ()
+  in
   List.iter
     (fun (top, _, _) ->
       match top with
       | Native { ty; _ } -> written ty
+      (* A handler's event comes from outside. *)
+      | On { handler = { typed = Type (Fun (ts, _, _)); _ } as e; _ } ->
+          List.iter event ts;
+          decoded e
       | Def { value = e; _ } | Expr e | On { handler = e; _ } -> decoded e
       | View { place; draw; _ } ->
           decoded place;
@@ -380,12 +410,20 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
      no round has found a number stored under yet holds nothing so far. *)
   let writes = Hashtbl.create 32 in
   let rec look (e : expr) =
-    (match e.kind with
-    | Record fs -> List.iter (fun (k, _) -> Hashtbl.replace writes k ()) fs
-    | Set { path; _ } | Update { path; _ } ->
-        List.iter (function Key (k, _) -> Hashtbl.replace writes k () | At _ -> ()) path
-    | _ -> ());
-    List.iter look (Ast.children e)
+    match e.kind with
+    | Call { func = { kind = Var c; _ }; args } when slotted c ->
+        List.iteri (fun i a -> Hashtbl.replace writes (slot c i) (); look a) args
+    (* A constructor passed as a function may be given anything. *)
+    | Var c when slotted c -> made_outside c (Hashtbl.find arity (short c))
+    | _ ->
+        (match e.kind with
+        | Record fs -> List.iter (fun (k, _) -> Hashtbl.replace writes k ()) fs
+        | Set { path; _ } | Update { path; _ } ->
+            List.iter
+              (function Key (k, _) -> Hashtbl.replace writes k () | At _ -> ())
+              path
+        | _ -> ());
+        List.iter look (Ast.children e)
   in
   List.iter
     (fun (top, _, _) ->
@@ -396,11 +434,11 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           look draw
       | _ -> ())
     entries;
-  let held k e =
+  let held_as k t =
     match Hashtbl.find_opt stored k with
-    | Some r when not (Hashtbl.mem outside k) -> meet r (by_type e)
+    | Some r when not (Hashtbl.mem outside k) -> meet r t
     | None when Hashtbl.mem writes k && not (Hashtbl.mem outside k) -> nothing
-    | _ -> by_type e
+    | _ -> t
   in
   (* Whether every use of [n] in [e] calls it with [arity] arguments. *)
   let rec only_called n arity (e : expr) =
@@ -410,6 +448,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         List.length args = arity && List.for_all (only_called n arity) args
     | _ -> List.for_all (only_called n arity) (Ast.children e)
   in
+  let held k e = held_as k (by_type e) in
   let rec range env (e : expr) =
     let r = range_kind env e in
     Nodes.replace ranges e r;
@@ -501,16 +540,17 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         range env { e with kind = Let { bindings; body; how = Names } }
     | Match { scrutinee; clauses } -> (
         ignore (r scrutinee);
-        let arm ((pat : pattern), b) =
-          let bound =
-            match (pat.pat, quotient scrutinee) with
-            | PCtor ("Some", [ { pat = PVar x; _ } ]), Some q -> [ (x, q) ]
-            (* What an Option's Some holds is the Option's range. *)
-            | PCtor ("Some", [ { pat = PVar x; _ } ]), None -> [ (x, range_of scrutinee) ]
-            | _ -> List.map (fun n -> (n, any)) (names pat)
-          in
-          range (bound @ env) b
+        let rec bound (q : pattern) r =
+          match q.pat with
+          | PVar x -> [ (x, r) ]
+          (* What an Option's Some holds is the Option's range. *)
+          | PCtor ("Some", [ q ]) -> bound q r
+          | PCtor (c, qs) when slotted c ->
+              List.concat (List.mapi (fun i q -> bound q (held_as (slot c i) any)) qs)
+          | _ -> List.map (fun n -> (n, any)) (names q)
         in
+        let whole = Option.value (quotient scrutinee) ~default:(range_of scrutinee) in
+        let arm ((pat : pattern), b) = range (bound pat whole @ env) b in
         match List.map arm clauses with [] -> any | r :: rs -> List.fold_left union r rs)
     | Fn l ->
         ignore (called_with e l (List.map (fun _ -> any) l.params) env);
@@ -539,6 +579,9 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
       when not (List.mem_assoc n env) ->
         ignore (r init);
         ignore (called_with f l [ any; r v ] env);
+        by_type e
+    | Call { func = { kind = Var c; _ }; args } when slotted c ->
+        List.iteri (fun i a -> gather storing (slot c i) (r a)) args;
         by_type e
     | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
         apply e n args (List.map r args)

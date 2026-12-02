@@ -804,6 +804,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* The types with constructors, at their arguments: each constructor's fields. *)
   let variants = Hashtbl.create 8 and variant_ctors = Dynarray.create () in
   let record_types = Hashtbl.create 16 in
+  (* An Int every store keeps small is an int: a map's field, or what a
+     constructor holds. *)
+  let small k r =
+    match (r, Hashtbl.find_opt keys k) with
+    | RInt, Some range when Ranges.safe range -> RSmall
+    | RArray (RInt, b), Some range when Ranges.safe range ->
+        RArray ((if range.lo >= 0. && range.hi <= 255. then RByte else RSmall), b)
+    | _ -> r
+  in
   let rec rep_of t = rep_closed (close t)
   and rep_closed (t : Types.t) =
     match t with
@@ -816,14 +825,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Record row
       when closed row
            && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
-        (* An Int field every store keeps small is an int. *)
-        let small k r =
-          match (r, Hashtbl.find_opt keys k) with
-          | RInt, Some range when Ranges.safe range -> RSmall
-          | RArray (RInt, b), Some range when Ranges.safe range ->
-              RArray ((if range.lo >= 0. && range.hi <= 255. then RByte else RSmall), b)
-          | _ -> r
-        in
         let fields =
           List.sort compare
             (List.map (fun (k, t) -> (k, small k (rep_closed t))) (Types.fields row))
@@ -852,10 +853,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let i = Dynarray.length variant_ctors in
         Dynarray.add_last variant_ctors [];
         Hashtbl.add variants (key, args) i;
-        let fields ts =
-          List.map (fun t -> rep_closed (close (Rewrite.given args t))) ts
+        let fields c ts =
+          List.mapi
+            (fun k t ->
+              small (Ranges.slot c k) (rep_closed (close (Rewrite.given args t))))
+            ts
         in
-        Dynarray.set variant_ctors i (List.map (fun (c, ts) -> (c, fields ts)) d.ctors);
+        Dynarray.set variant_ctors i (List.map (fun (c, ts) -> (c, fields c ts)) d.ctors);
         RVariant i
   in
   let constructor i c = p "V%d_%s" i (mangle c) in
