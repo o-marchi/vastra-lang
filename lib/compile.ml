@@ -2521,6 +2521,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             Some (wrap f value, RFixed f)
         | _ -> None)
+    (* By an int the ranges keep from 0, and from -1, whose quotient may not fit. *)
+    | Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; b ] }
+      when (let k = range b in (not k.nan) && (k.lo >= 1. || k.hi <= -2.)) -> (
+        match (gen env a, gen env b) with
+        | (a, RSmall), (b, RSmall) ->
+            let x = name "x" and d = name "d" and m = name "m" in
+            let value =
+              if op = "mod" then
+                p "let %s = %s mod %s in if %s < 0 then %s + abs %s else %s" m x d m m d m
+              else p "%s / %s" x d
+            in
+            Some (p "(let %s = %s in let %s = %s in %s)" x a d b value, RSmall)
+        | _ -> None)
     | _ -> None
   (* A whole number written, or a name defined once as one. *)
   and divisor env (b : expr) =

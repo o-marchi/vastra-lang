@@ -4737,3 +4737,13 @@ seen
 (fn power [b::Int] (* b b b b b b b b))
 (fn rows [k::Int m::Int] (if (>= k m) 0 (+ (power (search 0 k 0)) (rows (inc k) m))))
 (rows 0 50)
+
+;;; file: quot-and-mod-by-an-int-kept-from-zero-divide-as-ints
+(fn cells [n]
+  (let step (to-int (/ 15.0 2.5)))
+  (let back (- 0 step))
+  (for [i (range -7 n)]
+    [(option/or (mod i step) 0) (option/or (quot i step) 0)
+     (option/or (mod i back) 0) (option/or (quot i back) 0)
+     (option/or (mod i (- i 3)) 99)]))
+(cells 8)
