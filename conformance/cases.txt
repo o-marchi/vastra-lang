@@ -4270,3 +4270,11 @@ steps.vas
 (tag (hatch 3))
 (speeds [(hatch 4) (slow (hatch 5))])
 (get (slow (hatch 6)) :y)
+
+;;; file: a-chain-of-sets-makes-each-value-in-order-and-keeps-the-last
+(type Bird {:x Float :y Float :vx Float :id Int :hidden Bool})
+(fn hatch [id] {:x 1.0 :y 2.0 :vx 0.5 :id id :hidden false})
+(fn fly [b::Bird] (-> b (set :x (+ (get b :x) (get b :vx))) (set :hidden true)))
+(fn twice [b::Bird] (-> b (set :x 9.0) (set :id 3) (set :x 4.0) (set :vx (get b :x))))
+(fly (hatch 7))
+(twice (hatch 8))

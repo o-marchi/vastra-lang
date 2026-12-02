@@ -95,6 +95,12 @@
     "stderr": "type error: `apply-to!` changes nothing here: write `apply-to`\n --> a-call-through-a-parameter-needs-no-!.vas:2:17\n  |\n2 | (fn twice [f x] (apply-to! f (apply-to f x)))\n  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it acts only when the function it is given does, and the call that gives one shows the !\n  try: (fn twice [f x] (apply-to f (apply-to f x)))\n",
     "stdout": ""
   },
+  "a-chain-of-sets-makes-each-value-in-order-and-keeps-the-last": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Bird\nhatch : (-> a {:x Float, :y Float, :vx Float, :id a, :hidden Bool})\nfly : (-> {:x Float, :y Float, :vx Float, :id Int, :hidden Bool} {:x Float, :y Float, :vx Float, :id Int, :hidden Bool})\ntwice : (-> {:x Float, :y Float, :vx Float, :id Int, :hidden Bool} {:x Float, :y Float, :vx Float, :id number, :hidden Bool})\n{:x 1.5, :y 2.0, :vx 0.5, :id 7, :hidden true} : {:x Float, :y Float, :vx Float, :id Int, :hidden Bool}\n{:x 4.0, :y 2.0, :vx 1.0, :id 3, :hidden false} : {:x Float, :y Float, :vx Float, :id Int, :hidden Bool}\n"
+  },
   "a-change-nothing-reads": {
     "exit": 1,
     "mode": "file",

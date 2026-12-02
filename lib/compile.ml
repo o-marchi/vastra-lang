@@ -1456,6 +1456,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (slot env a i ~inside:some ~outside:(fun _ -> "Rt.none")),
               RValue )
         | None, None -> (p "(Value.get %s [ %s ])" (box h c) (steps path), RValue))
+    | Set _ when List.length (snd (set_chain e)) >= 2 -> (
+        let base, sets = set_chain e in
+        match rep_e e with
+        | RRecord i ->
+            let x = name "r" and vs = List.map (fun _ -> name "v") sets in
+            let value v (k, x) = p "let %s = %s in " v (want env (field_rep i k) x) in
+            (* A key set twice keeps the last value; each is still made, in order. *)
+            let fields =
+              List.fold_left2
+                (fun acc v (k, _) -> (k, v) :: List.remove_assoc k acc)
+                [] vs sets
+            in
+            ( p "(let %s = %s in %s%s)" x (want env (RRecord i) base)
+                (String.concat "" (List.map2 value vs sets))
+                (with_fields i x (List.rev fields)),
+              RRecord i )
+        | _ -> assert false)
     | Set { target; path; value } -> (
         let c, h = gen env target in
         (* A set may give the value another type: a map's one key, or else a
@@ -1731,6 +1748,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ ->
         let c, h = gen env e in
         coerce h r c
+  (* A chain of sets of one key each on a record that keeps its type, as
+     (-> g (set :a x) (set :b y)): the record it starts from and each key's
+     value, in order, so one copy makes them all. *)
+  and set_chain (e : expr) =
+    match (e.kind, rep_e e) with
+    | Set { target; path = [ Key (k, _) ]; value }, (RRecord _ as r)
+      when (not (Util.may_miss k)) && rep_e target = r ->
+        let base, sets = set_chain target in
+        (base, sets @ [ (k, value) ])
+    | _ -> (e, [])
   (* A set or update of a map's one key that gives the map another type: a new
      map of that type, its other keys carried over. [leaf] makes the key's new
      value from its old one and the old and new reps. *)
