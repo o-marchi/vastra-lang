@@ -5235,3 +5235,14 @@ b
       (update :small buffer/freeze)))
 (slots 7)
 (slots 0)
+
+;;; file: a-map-an-if-makes-read-only-by-its-keys-is-its-fields
+(fn shade [k x]
+  (let c {:x x :y (* x 2.0) :z 1.0})
+  (set c (cond [(> k 1) (set c :z 0.5)]
+               [(> k 0) {:z (+ (:z c) 1.0) :x (:y c) :y (:x c)}]
+               [_ c]))
+  (+ (:x c) (* 10.0 (:y c)) (* 100.0 (:z c))))
+(shade 0 1.0)
+(shade 1 1.0)
+(shade 2 1.0)

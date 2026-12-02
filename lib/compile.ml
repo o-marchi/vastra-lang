@@ -301,12 +301,15 @@ let rec sets_on x (e : expr) =
   | _ -> None
 
 (* Whether [x] is read in [e] only by its keys, and given whole only at [e]'s
-   ends, as itself or with some of [keys] set: (if c x (set x :k v)). *)
+   ends, as itself or with some of [keys] set: (if c x (set x :k v)), or at
+   the ends of a let's value whose name is only read by its keys. *)
 let rec at_ends x keys (e : expr) =
   match (e.kind, sets_on x e) with
   | _, Some s -> List.for_all (fun (k, v) -> List.mem k keys && only_keys x v) s
-  | Let { bindings = [ (b, v) ]; body; how = Names }, _ ->
-      b.name <> x && only_keys x v && at_ends x keys body
+  | Let { bindings = [ (b, v) ]; body; how = Names | Changes }, _ ->
+      b.name <> x
+      && (only_keys x v || (only_keys b.name body && at_ends x keys v))
+      && at_ends x keys body
   | If { condition; then_branch; else_branch }, _ ->
       only_keys x condition && at_ends x keys then_branch && at_ends x keys else_branch
   | _ -> only_keys x e
@@ -326,8 +329,9 @@ let rec ended x names fields (e : expr) =
       Rewrite.let_
         (List.map (fun (_, n, v) -> (Rewrite.binding_of v n, v)) s)
         { e with kind = Record (List.map field fields) }
-  | Let { bindings = [ (b, v) ]; body; how = Names }, _ ->
-      { e with kind = Let { bindings = [ (b, keys v) ]; body = go body; how = Names } }
+  | Let { bindings = [ (b, v) ]; body; how = (Names | Changes) as how }, _ ->
+      let v = if only_keys x v then keys v else go v in
+      { e with kind = Let { bindings = [ (b, v) ]; body = go body; how } }
   | If { condition; then_branch; else_branch }, _ ->
       let then_branch = go then_branch and else_branch = go else_branch in
       { e with kind = If { condition = keys condition; then_branch; else_branch } }
@@ -444,6 +448,13 @@ let rec plainer ~own (e : expr) =
     { e with kind = Let { bindings = [ (b, v) ]; body; how = Names } }
   in
   match e.kind with
+  (* A set binds its name again: a new name tells the two apart, so the map
+     it replaces can be its fields. *)
+  | Let { bindings = [ (b, v) ]; body; how = Changes } when b.name.[0] <> '#' ->
+      let n = Rewrite.made_name b.name in
+      let renamed = [ (b.name, fun (x : expr) -> { x with kind = Var n }) ] in
+      let body = Rewrite.renamed Fun.id renamed body and b = { b with name = n } in
+      plainer { e with kind = Let { bindings = [ (b, v) ]; body; how = Changes } }
   | Let { bindings = first :: (_ :: _ as rest); body; how = Names } ->
       plainer (let_ first { e with kind = Let { bindings = rest; body; how = Names } })
   | Let
@@ -1250,6 +1261,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       if far = [] then [] else [ p "r%d'f = { %s }" i (String.concat "; " far) ]
     in
     p "{ r%d' = %s; %s }" i o (String.concat "; " (near @ far))
+  in
+  (* A record kept as a variable for its order and one for each field. *)
+  let itself (ri, o, vars) =
+    built ri ("!" ^ o) (List.map (fun (k, x) -> (k, "!" ^ x)) vars)
   in
   (* [x], a record [i], with new code for some fields. *)
   let with_fields i x fields =
@@ -2224,6 +2239,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Indexes a loop has checked against their vectors before it starts, and
      the names it gave those vectors there, by the reads. *)
   let unchecked = Ranges.Nodes.create 8 and hoisted = Ranges.Nodes.create 8 in
+  (* Whether [e] is a record made at each of its ends, through ifs and lets. *)
+  let rec made_at_ends (e : expr) =
+    match (e.kind, rep_e e) with
+    | Record _, RRecord _ -> true
+    | If { then_branch; else_branch; _ }, RRecord _ ->
+        made_at_ends then_branch && made_at_ends else_branch
+    | Let { bindings = [ (_, v) ]; body; how = Names | Changes }, _ ->
+        (not (Ranges.Nodes.mem kept v)) && made_at_ends body
+    | _ -> false
+  in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, each is named
@@ -2498,6 +2523,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                   self b.name (lambda env l) self))
             bc,
           br )
+    (* A let whose map an if makes, read only by its keys: a variable for each
+       field and one for its order, which each end of the if sets. *)
+    | Let { bindings = [ (b, ({ kind = If _; _ } as v)) ]; body; how = Names | Changes }
+      when made_at_ends v && only_keys b.name body ->
+        let ri = match rep_e v with RRecord ri -> ri | _ -> assert false in
+        let o = name "p" and fields = Dynarray.get record_fields ri in
+        let vars = List.map (fun (k, _) -> (k, name "p")) fields in
+        let unset k = if field_rep ri k = RFloat then "0." else "(unset ())" in
+        let start (k, x) = p "let %s = ref %s in " x (unset k) in
+        let code = itself (ri, o, vars) in
+        Hashtbl.replace scalars code (List.map (fun (k, x) -> (k, "!" ^ x)) vars);
+        let bc, br = gen ((b.name, (code, RRecord ri)) :: env) body in
+        ( p "(let %s = ref %s in %s%s; %s)" o
+            (if all_floats ri then "0." else "(unset ())")
+            (String.concat "" (List.map start vars))
+            (into (ri, o, vars) env v) bc,
+          br )
     | Let { bindings; body; _ } ->
         let rec chain env = function
           | [] -> gen env body
@@ -2529,12 +2571,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           br )
     | If { condition; then_branch; else_branch } ->
         let r = rep_e e in
-        let test =
-          match within_test condition with
-          | Some xs -> within_code (want env RFloat) xs
-          | None -> want env RBool condition
-        in
-        ( p "(if %s then %s else %s)" test (want env r then_branch)
+        ( p "(if %s then %s else %s)" (test env condition) (want env r then_branch)
             (want env r else_branch),
           r )
     (* A match on a vector's element, by Some and None, checks the index. *)
@@ -2725,6 +2762,28 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Task_of x -> (want env RValue x, RValue)
     (* Lift puts Run only at a definition's top, which [statement] compiles. *)
     | Run _ -> raise (Unsupported ("a task run inside a value", e.span))
+  and test env condition =
+    match within_test condition with
+    | Some xs -> within_code (want env RFloat) xs
+    | None -> want env RBool condition
+  (* [e], a record made at each of its ends through ifs and lets, into the
+     variables of one kept as [fields]. *)
+  and into ((ri, o, vars) as fields) env (e : expr) =
+    match e.kind with
+    | If { condition; then_branch; else_branch } ->
+        p "(if %s then %s else %s)" (test env condition) (into fields env then_branch)
+          (into fields env else_branch)
+    | Let { bindings = [ (b, v) ]; body; how = Names | Changes } ->
+        let c, r = gen env v in
+        p "(let %s = %s in %s)" (local b.name) c
+          (into fields ((b.name, (local b.name, r)) :: env) body)
+    | Record fs ->
+        let set (k, v) =
+          p "; %s := %s" (List.assoc k vars) (want env (field_rep ri k) v)
+        in
+        let keys = List.map fst fs in
+        p "(%s := %s%s)" o (order ri keys) (String.concat "" (List.map set fs))
+    | _ -> assert false
   (* [e]'s code as [r] holds it. A typed function wanted as a Value.t is its
      own, which prints with its name. *)
   and want env r (e : expr) =
@@ -3391,10 +3450,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match Hashtbl.find_opt once g with
     | Some (l : lambda) -> passed_back ~into g j (List.nth l.params j).name l.body
     | None -> false
-  in
-  (* A record kept as a variable for its order and one for each field. *)
-  let itself (ri, o, vars) =
-    built ri ("!" ^ o) (List.map (fun (k, x) -> (k, "!" ^ x)) vars)
   in
   (* A function whose calls to itself are each the last thing it does: a loop
      that changes its parameters in place, so OCaml boxes no Float it passes

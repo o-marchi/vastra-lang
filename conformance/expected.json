@@ -677,6 +677,12 @@
     "stderr": "type error: a macro cannot change the file's names\n --> a-macro-cannot-change-names.vas:1:18\n  |\n1 | (macro reset [x] (set! score 0) x)\n  |                  ^^^^^^^^^^^^^^\n  = a macro runs while code is read, before the program does\n",
     "stdout": ""
   },
+  "a-map-an-if-makes-read-only-by-its-keys-is-its-fields": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "shade : (-> number Float Float)\n121.0 : Float\n212.0 : Float\n71.0 : Float\n"
+  },
   "a-map-given-whole-at-its-ends-is-made-once-there": {
     "exit": 0,
     "mode": "file",
