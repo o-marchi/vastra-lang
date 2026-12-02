@@ -791,6 +791,12 @@
     "stderr": "type error: a vector cannot hold a buffer\n --> a-vector-holds-no-buffer.vas:2:7\n  |\n2 | (wrap (buffer/repeat 2 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `wrap`\n",
     "stdout": ""
   },
+  "a-vector-of-small-ints-holds-what-is-stored-in-it": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[2 2 1 2 2] 1 2 18\n[2 2 1 2 2 7] [2 3 4 5] 0\n[1 2 1180591620717411303424]\n"
+  },
   "a-vector-or-buffer-used-twice-is-a-vector": {
     "exit": 0,
     "mode": "file",

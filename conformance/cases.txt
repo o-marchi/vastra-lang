@@ -4301,3 +4301,24 @@ order.vas
 (bump!)
 (bump!)
 @(console/print (str counter))
+
+;;; run: a-vector-of-small-ints-holds-what-is-stored-in-it
+grass.vas
+;;;; file: grass.vas
+(ns grass (:require [vastra.console :as console]))
+(let full 3)
+(fn left-at [cells::[Int] i] (option/or (get cells i) 0))
+(fn grow [cells::(Buffer Int) i size]
+  (if (>= i size) cells
+    (do (let n (option/or (get cells i) 0))
+        (grow (if (< n full) (set cells i (inc n)) cells) (inc i) size))))
+(fn pull [cells::(Buffer Int) i]
+  (let n (option/or (get cells i) 0))
+  (if (> n 0) (set cells i (dec n)) cells))
+(fn first-left [cells::[Int]] (match (get cells 0) [(Some n) n] [None -1]))
+(fn total [cells::[Int]] (reduce + 0 (map #(* % 2) cells)))
+(let start (buffer/freeze (grow (pull (buffer/repeat 5 1) 2) 0 5)))
+@(console/print (str start " " (left-at start 2) " " (first-left start) " " (total start)))
+@(console/print (str (conj start 7) " " (range 2 6) " " (count (range 0 0))))
+(fn big [v::[Int]] (conj v (bit/shift-left 1 70)))
+@(console/print (str (big [1 2])))

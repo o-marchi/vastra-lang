@@ -584,6 +584,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let small k r =
           match (r, Hashtbl.find_opt keys k) with
           | RInt, Some range when Ranges.safe range -> RSmall
+          | RArray (RInt, b), Some range when Ranges.safe range -> RArray (RSmall, b)
           | _ -> r
         in
         let fields =
@@ -669,10 +670,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | _ -> None)
     | RValue -> None
   in
-  let small t node = t = Types.int && Ranges.safe (range node) in
+  (* An Int the ranges keep small, or a vector of them: an int, or an int array. *)
+  let small_rep t r =
+    if not (Ranges.safe r) then None
+    else if t = Types.int then Some RSmall
+    else
+      match close t with
+      | Con ("Vector", [ a; Con (("unique" | "shared") as m, []) ]) when a = Types.int ->
+          Some (RArray (RSmall, m = "unique"))
+      | _ -> None
+  in
+  let small t node = small_rep t (range node) <> None in
   let rep_e e =
     match type_of e with
-    | Some t when small t e -> RSmall
+    | Some t when small t e -> Option.get (small_rep t (range e))
     | t -> Option.fold t ~none:RValue ~some:rep_of
   in
   let rec ocaml_type = function
@@ -864,12 +875,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let calls = Option.bind name (Hashtbl.find_opt assumed) in
     let param i t =
       match (t, calls) with
-      | Some t, Some rs when t = Types.int && Ranges.safe (List.nth rs i) -> RSmall
+      | Some t, Some rs when small_rep t (List.nth rs i) <> None ->
+          Option.get (small_rep t (List.nth rs i))
       | t, _ -> Option.fold t ~none:RValue ~some:rep_of
     in
     let result =
       match r with
-      | Some t when small t l.body -> RSmall
+      | Some t when small t l.body -> Option.get (small_rep t (range l.body))
       | t -> Option.fold t ~none:RValue ~some:rep_of
     in
     (List.mapi param ps, result)
@@ -1308,6 +1320,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             Some
               (p "(Array.fold_left %s %s %s)" (coerce fr (RFn ([ b; a ], b)) f) init v, b)
         | _ -> None)
+    | "range", [ RSmall; RSmall ] when result = RArray (RSmall, false) ->
+        both (fun a b ->
+            let x = name "a" in
+            ( p "(let %s = %s in Array.init (max 0 (%s - %s)) (fun i -> %s + i))"
+                x a b x x,
+              RArray (RSmall, false) ))
     | "range", [ RInt; RInt ] ->
         both (fun a b -> (p "(Rt.range %s %s)" a b, RArray (RInt, false)))
     | "buffer/repeat", [ RInt; r ] ->

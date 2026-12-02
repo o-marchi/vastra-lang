@@ -13,6 +13,9 @@ let any = { lo = Float.neg_infinity; hi = Float.infinity; nan = true }
 let exact x = if Float.is_nan x then any else { lo = x; hi = x; nan = false }
 let within lo hi = { lo; hi; nan = false }
 
+(* What an empty vector holds: nothing. *)
+let nothing = { lo = Float.infinity; hi = Float.neg_infinity; nan = false }
+
 let union a b =
   { lo = Float.min a.lo b.lo; hi = Float.max a.hi b.hi; nan = a.nan || b.nan }
 
@@ -291,10 +294,38 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
       { lo = Float.infinity; hi = Float.neg_infinity; nan = false }
       starts
   in
-  let last_key path = match List.rev path with Key (k, _) :: _ -> Some k | _ -> None in
+  (* The last key on a path, past which only indexes step: a value set there
+     is one of what that key holds. *)
+  let key_on path =
+    List.fold_left (fun k s -> match s with Key (k, _) -> Some k | At _ -> k) None path
+  in
+  let indexes path =
+    path <> [] && List.for_all (function At _ -> true | _ -> false) path
+  in
+  (* Keys the program itself writes, in a map it makes or a set or update: one
+     no round has found a number stored under yet holds nothing so far. *)
+  let writes = Hashtbl.create 32 in
+  let rec look (e : expr) =
+    (match e.kind with
+    | Record fs -> List.iter (fun (k, _) -> Hashtbl.replace writes k ()) fs
+    | Set { path; _ } | Update { path; _ } ->
+        List.iter (function Key (k, _) -> Hashtbl.replace writes k () | At _ -> ()) path
+    | _ -> ());
+    List.iter look (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> look e
+      | View { place; draw; _ } ->
+          look place;
+          look draw
+      | _ -> ())
+    entries;
   let held k e =
     match Hashtbl.find_opt stored k with
     | Some r when not (Hashtbl.mem outside k) -> meet r (by_type e)
+    | None when Hashtbl.mem writes k && not (Hashtbl.mem outside k) -> nothing
     | _ -> by_type e
   in
   let rec range env (e : expr) =
@@ -318,18 +349,34 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
     | Get { key; record } ->
         ignore (r record);
         held key e
-    | Read { path; _ } when last_key path <> None ->
+    | Read { path; _ } when key_on path <> None ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
-        held (Option.get (last_key path)) e
+        held (Option.get (key_on path)) e
+    (* An element of a vector is one of the numbers the vector holds. *)
+    | Read { target; path } when indexes path ->
+        List.iter (fun c -> ignore (r c)) (Ast.children e);
+        range_of target
+    | Vector items -> List.fold_left (fun acc x -> union acc (r x)) nothing items
     | Record fs ->
         List.iter (fun (k, v) -> gather storing k (r v)) fs;
         by_type e
-    | Set { path; value; _ } | Update { path; func = value; _ } ->
+    | Set { target; path; value } | Update { target; path; func = value } ->
         List.iter (fun c -> ignore (r c)) (Ast.children e);
-        (* What an update stores is its function's, which is not looked into. *)
-        let put = match e.kind with Set _ -> range_of value | _ -> any in
-        Option.iter (fun k -> gather storing k put) (last_key path);
-        by_type e
+        let old () =
+          match key_on path with
+          | Some k -> held k e
+          | None -> range_of target
+        in
+        (* What an update stores is its function's, given what was there. *)
+        let put =
+          match (e.kind, value.kind) with
+          | Set _, _ -> range_of value
+          | _, Fn { params = [ b ]; body } -> range ((b.name, old ()) :: env) body
+          | _, Var n when not (List.mem_assoc n env) -> apply e n [] [ old () ]
+          | _ -> any
+        in
+        Option.iter (fun k -> gather storing k put) (key_on path);
+        if indexes path then union (range_of target) put else by_type e
     | Var n when Hashtbl.mem constants n -> Hashtbl.find constants n
     | Var n when Hashtbl.mem fns n ->
         (* A function as a value may be called with anything. *)
@@ -357,6 +404,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
           let bound =
             match (pat.pat, quotient scrutinee) with
             | PCtor ("Some", [ { pat = PVar x; _ } ]), Some q -> [ (x, q) ]
+            (* What an Option's Some holds is the Option's range. *)
+            | PCtor ("Some", [ { pat = PVar x; _ } ]), None -> [ (x, range_of scrutinee) ]
             | _ -> List.map (fun n -> (n, any)) (names pat)
           in
           range (bound @ env) b
@@ -366,6 +415,15 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
         ignore
           (range (List.map (fun (b : binding) -> (b.name, any)) l.params @ env) l.body);
         any
+    (* A function written in place, that map calls with the vector's numbers. *)
+    | Call
+        {
+          func = { kind = Var (("map" | "par/map") as n); _ };
+          args = [ ({ kind = Fn { params = [ b ]; body }; _ } as f); v ];
+        }
+      when not (List.mem_assoc n env) ->
+        ignore (r f);
+        range ((b.name, r v) :: env) body
     | Call { func = { kind = Var n; _ }; args } when not (List.mem_assoc n env) ->
         apply e n args (List.map r args)
     | _ ->
@@ -421,11 +479,25 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1) ~cell ~pla
         else t
     | "to-int", [ a ], _ -> a
     | "count", _, _ -> within 0. 4294967295.
+    (* A vector's numbers: what each of these makes holds. *)
+    | ("buffer/from" | "buffer/freeze"), [ v ], _ -> v
+    | "buffer/repeat", [ _; x ], _ -> x
+    | ("conj" | "cons" | "vector/concat"), [ a; b ], _ -> union a b
+    | ("take" | "drop" | "filter" | "remove" | "rest" | "reverse" | "sort"), xs, _ ->
+        List.nth xs (List.length xs - 1)
+    | "range", [ n ], _ -> within 0. (n.hi -. 1.)
+    | "range", [ a; b ], _ -> within a.lo (b.hi -. 1.)
+    | ("first" | "last"), [ v ], _ -> v
     | "option/or", [ _; d ], [ o; _ ] when quotient o <> None ->
         union (Option.get (quotient o)) d
-    | "option/or", [ _; d ], _ -> union (by_type e) d
+    | "option/or", [ o; d ], _ -> union (meet o (by_type e)) d
     | _ when Hashtbl.mem fns n && Hashtbl.mem gives n ->
         meet (Hashtbl.find gives n) (by_type e)
+    (* A call before any round has found what the function gives: nothing yet,
+       as its body is looked at with this call's numbers in the next round. *)
+    | _ when match Hashtbl.find_opt fns n with
+             | Some l -> List.length l.params = List.length xs
+             | None -> false -> nothing
     | _ -> by_type e
   (* What [env] knows where [c] is [truth]. *)
   and facts env (c : expr) truth =
