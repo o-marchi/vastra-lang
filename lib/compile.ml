@@ -3451,6 +3451,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   (* A function defined once: [f] at its OCaml types, called directly, and [g]
      its Value.t, for the runtime. *)
+  let inlined = Hashtbl.create 16 in
   let typed_function ~f ~g fname (l : lambda) (ps, r) =
     let env =
       List.map2 (fun (b : binding) r -> (b.name, (local b.name, r))) l.params ps
@@ -3463,13 +3464,36 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let xs = List.map (fun _ -> name "a") ps in
     let called = Ast.references l.body in
     let self = List.mem fname called in
-    (* One that takes or gives a Float and calls none of the program's functions
-       OCaml writes out where it is called, keeping its Floats unboxed, as
-       bench.ml's noise does by hand. *)
+    (* One that takes or gives a Float OCaml writes out where it is called,
+       keeping its Floats unboxed, as bench.ml's noise and ground are by hand:
+       one that calls of the program's functions only those written out so, of
+       at most 3000 nodes with them written out in it, not counting a half past
+       2^31 (below). *)
     let ours n = match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false in
+    let rec calls (e : expr) =
+      match e.kind with
+      | Call { func = { kind = Var n; _ }; args } when ours n ->
+          Hashtbl.find_opt inlined n :: List.concat_map calls args
+      | Var n when ours n -> [ None ]
+      | _ -> List.concat_map calls (Ast.children e)
+    in
+    let own =
+      match l.body.kind with
+      | If { condition = c; then_branch = t; _ } when within_test c ->
+          Rewrite.size c + Rewrite.size t
+      | _ -> Rewrite.size l.body
+    in
+    let written =
+      List.fold_left (fun s k -> Option.bind s (fun s -> Option.map (( + ) s) k))
+        (Some own) (calls l.body)
+    in
     (* So does one called from one place only: nothing is written twice. *)
     let once = Rewrite.called_once uses fname l in
-    let inline = List.mem RFloat (r :: ps) && (once || not (List.exists ours called)) in
+    let inline =
+      List.mem RFloat (r :: ps)
+      && (once || Option.fold ~none:false ~some:(fun k -> k <= 3000) written)
+    in
+    if inline then Option.iter (Hashtbl.replace inlined fname) written;
     let loops = self && last_only fname (List.length ps) l.body in
     let wide, body =
       match l.body.kind with

@@ -257,6 +257,12 @@
     "stderr": "",
     "stdout": "hello : (-> String)\ngreeting : (-> {:name a | r} String)\n\"Hi, Ana\" : String\n"
   },
+  "a-float-function-calling-ones-written-out-is-written-out-too": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "hash : (-> number number1 U32)\nnoise : (-> Float Float Float)\nheight : (-> Float Float Float)\nshade : (-> Float Float Int)\n[37 24 28 15 19 9 35 49] : [Int]\n-0.8192902059135037 : Float\n0 : Int\n"
+  },
   "a-float-function-written-out-keeps-its-wide-half-apart": {
     "exit": 0,
     "mode": "file",

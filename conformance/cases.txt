@@ -1761,6 +1761,34 @@ cond
 (fn signed [x] (* (+ (to-i16 x) 30000) 3))
 (map signed [-1 5000 -40000])
 
+;;; file: a-float-function-calling-ones-written-out-is-written-out-too
+;; A function that takes or gives a Float and calls only functions written out
+;; where they are called is written out too, up to a size: value noise, a
+;; height made of two noises, and a shade from the height.
+(fn hash [x y]
+  (let h (+ (* (to-u32 x) 374761393) (* (to-u32 y) 668265263)))
+  (bit/xor h (bit/shift-right h 13)))
+(fn noise [x y]
+  (let ix (to-int (floor x)))
+  (let iy (to-int (floor y)))
+  (let u (- x (to-float ix)))
+  (let v (- y (to-float iy)))
+  (let a (to-float (hash ix iy)))
+  (let b (to-float (hash (inc ix) iy)))
+  (let c (to-float (hash ix (inc iy))))
+  (let d (to-float (hash (inc ix) (inc iy))))
+  (- (* (+ a (* (- b a) u) (* (- c a) v) (* (+ (- a b c) d) u v)) (/ 1.0 2147483647.5))
+     1.0))
+(fn height [x z]
+  (+ (* -0.3 z) (* 30.0 (noise (/ z 250.0) 2.0)) (* 20.0 (noise (/ x 30.0) (/ z 30.0)))
+     (* 8.0 (noise (+ (/ x 9.0) 0.37) (+ (/ z 9.0) 0.61)))))
+(fn shade [x z]
+  (let h (height x z))
+  (if (> h 0.0) (to-int (* h 10.0)) (to-int (* h -1.0))))
+(map #(shade (* (to-float %) 37.5) (* (to-float %) 11.25)) (range 8))
+(height 1000000000000.0 -3.5)
+(shade (/ 1.0 0.0) 2.0)
+
 ;;; file: a-float-function-written-out-keeps-its-wide-half-apart
 ;; A function written out where it is called, whose body is written twice for
 ;; the sizes of its Floats, keeps the half past 2^31 in a function of its own:
