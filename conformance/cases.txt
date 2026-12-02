@@ -4888,3 +4888,9 @@ seen
         [_ (last-seen (inc i) n found)]))
 (fn rows [k::Int m::Int] (if (>= k m) 0 (+ (last-seen 0 k 0) (rows (inc k) m))))
 (rows 0 50)
+
+;;; file: a-shift-right-of-a-call-not-yet-looked-at-finds-its-numbers-later
+(fn wide [] (bit/shift-left 1 80))
+(fn halved [k] (bit/shift-right (wide) k))
+(halved 4)
+(halved 90)

@@ -851,6 +851,12 @@
     "stderr": "",
     "stdout": "quarter : (-> integer Int integer)\n[18014398509481985 4503599627370497 -19] : [Int]\n[-3 1208925819614629174706177 1] : [Int]\ncube : (-> U32 Int)\n[4722365638444765413375 0 1] : [Int]\n"
   },
+  "a-shift-right-of-a-call-not-yet-looked-at-finds-its-numbers-later": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "wide : (-> integer)\nhalved : (-> Int integer)\n75557863725914323419136 : Int\n0 : Int\n"
+  },
   "a-sleep-of-zero-or-less-returns-at-once": {
     "exit": 0,
     "mode": "run",

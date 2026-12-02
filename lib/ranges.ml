@@ -784,7 +784,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     match (n, xs, args) with
     (* Shifted right by k or more, a number is at most 2^k times smaller, but
        never past -1 if it is negative; nothing of a fixed type wraps. *)
-    | "bit/shift-right", [ a; k ], _ when k.lo >= 0. ->
+    | "bit/shift-right", [ a; k ], _ when k.lo >= 0. && a.lo <= a.hi ->
         let by = Float.pow 2. k.lo in
         let lo = if a.lo < 0. then Float.min (-1.) (Float.floor (a.lo /. by)) else 0. in
         meet (by_type e) (within lo (Float.floor (Float.max a.hi 0. /. by)))
