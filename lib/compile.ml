@@ -302,6 +302,91 @@ let rec plainer (e : expr) =
         fields body
   | _ -> e
 
+(* An Int made from a Float the ranges can't bound is a Z.t, though the Float is
+   nearly always within 2^31, where the Int fits an int. A let whose value turns
+   such a Float into an Int is written twice: under the test that the Floats
+   named there, and in the lets and body after it, are each within 2^31 either
+   way, where the ranges then bound the Ints, and as it was for the rest. The
+   entries so written, if any let is. *)
+let within_int range_of entries =
+  let float : typed = Type (Types.con "Float") in
+  let placed = ref false in
+  let rec converted (e : expr) =
+    match e.kind with
+    | Fn _ -> []
+    | Call { func = { kind = Var "to-int"; _ }; args = [ a ] }
+      when a.typed = float && not (Ranges.safe (range_of e)) ->
+        let rec floats (x : expr) =
+          match x.kind with
+          | Var n when x.typed = float && List.mem n (Rewrite.free a) -> [ (n, x) ]
+          | Fn _ -> []
+          | _ -> List.concat_map floats (Ast.children x)
+        in
+        floats a
+    | _ -> List.concat_map converted (Ast.children e)
+  in
+  (* Those named outside [e], where a test can go before it. *)
+  let outside e = List.filter (fun (n, _) -> List.mem n (Rewrite.free e)) (converted e) in
+  let rec chain (e : expr) =
+    match e.kind with
+    | Let { bindings = [ (b, v) ]; body; how = Names } ->
+        let names, uses = chain body in
+        (b.name :: names, outside v @ uses)
+    | _ -> ([], outside e)
+  in
+  let rec go guarded (e : expr) =
+    let node kind typed = { e with kind; typed; origin = None } in
+    let within (n, (x : expr)) =
+      let compare op bound =
+        let args = [ { x with kind = Var n }; node (Float bound) float ] in
+        node
+          (Call { func = node (Var op) (Use [ Known Num.Float ]); args })
+          (Type (Types.con "Bool") : typed)
+      in
+      [ compare "<" 0x1p31; compare ">" (-0x1p31) ]
+    in
+    let rec all = function
+      | [ c ] -> c
+      | c :: cs ->
+          let no = node (Bool false) c.typed in
+          node (If { condition = c; then_branch = all cs; else_branch = no }) c.typed
+      | [] -> assert false
+    in
+    let fresh (n, _) = not (List.mem n guarded) in
+    match e.kind with
+    | Let { bindings = [ (_, v) ]; how = Names; _ } when List.exists fresh (outside v) ->
+        let names, uses = chain e in
+        let tested =
+          List.sort_uniq
+            (fun (a, _) (b, _) -> compare a b)
+            (List.filter (fun (n, x) -> fresh (n, x) && not (List.mem n names)) uses)
+        in
+        let guarded = List.map fst tested @ guarded in
+        placed := true;
+        node
+          (If
+             {
+               condition = all (List.concat_map within tested);
+               then_branch = Rewrite.map_children (go guarded) e;
+               else_branch = Rewrite.renamed Fun.id [] e;
+             })
+          e.typed
+    | _ -> Rewrite.map_children (go guarded) e
+  in
+  let each (top, outcome, shown) =
+    let top =
+      match top with
+      | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->
+          Def { d with value = { v with kind = Fn { l with body = go [] l.body } } }
+      | Def d -> Def { d with value = go [] d.value }
+      | Expr e -> Expr (go [] e)
+      | t -> t
+    in
+    (top, outcome, shown)
+  in
+  let entries = List.map each entries in
+  if !placed then Some entries else None
+
 (* Each form's type variables are numbered from zero by its own check: shifted
    apart, a number names one variable across the program, as the analyses of
    which variables are generic need. *)
@@ -561,14 +646,24 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
   (* What each number may be; a copy's nodes take their original's. *)
-  let assumed = Hashtbl.create 64 and origins = Ranges.Nodes.create 256 in
-  let keys = Hashtbl.create 32 and lambdas = Ranges.Nodes.create 64 in
-  let range_of =
-    Ranges.analyse ~assumed ~keys ~lambdas
-      ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
-      ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
-      entries
+  let analyse entries =
+    let assumed = Hashtbl.create 64 and keys = Hashtbl.create 32 in
+    let lambdas = Ranges.Nodes.create 64 in
+    ( Ranges.analyse ~assumed ~keys ~lambdas
+        ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
+        ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
+        entries,
+      assumed,
+      keys,
+      lambdas )
   in
+  let ((range_of, _, _, _) as first) = analyse entries in
+  let entries, (range_of, assumed, keys, lambdas) =
+    match within_int range_of entries with
+    | Some guarded -> (guarded, analyse guarded)
+    | None -> (entries, first)
+  in
+  let origins = Ranges.Nodes.create 256 in
   let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
   (* The program's record types, numbered as they are met: their fields,
      sorted by key. A map with a key that may be missing stays a Value.t. *)

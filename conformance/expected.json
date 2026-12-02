@@ -1817,6 +1817,12 @@
     "stderr": "",
     "stdout": "-9223372036854775807 : Int\n-9223372036854775807 : Int\n9223372030926249001 : Int\n"
   },
+  "ints-from-floats-near-and-far": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "cell : (-> Float Float Int)\n[2000003 2147487941967294 2147490090450945 -2147483647 123457159382712714914753230214791168 1] : [Int]\nshade : (-> Bool Float Int)\n[2 81 801 1761 1 1599999999841] : [Int]\n"
+  },
   "ints-past-a-machine-word-stay-exact": {
     "exit": 0,
     "mode": "file",
