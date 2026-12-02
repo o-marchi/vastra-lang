@@ -1175,7 +1175,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     if r = RByte then p "Bytes.unsafe_set %s %s (Char.unsafe_chr %s)" a j v
     else p "Array.unsafe_set %s %s %s" a j v
   in
-  let length_of r a = p "%s.length %s" (if r = RByte then "Bytes" else "Array") a in
+  (* The lengths a loop works out once, of the vectors it passes on as they are,
+     by the code of each and of a name given it to read. *)
+  let lengths = Hashtbl.create 16 in
+  let length_of r a =
+    match Hashtbl.find_opt lengths a with
+    | Some n -> n
+    | None -> p "%s.length %s" (if r = RByte then "Bytes" else "Array") a
+  in
+  (* A fresh name for vector [c], to read it by, with its length if known. *)
+  let vector c =
+    let a = name "a" in
+    Option.iter (Hashtbl.replace lengths a) (Hashtbl.find_opt lengths c);
+    a
+  in
   let copied r a = p "(%s.copy %s)" (if r = RByte then "Bytes" else "Array") a in
   let field i k = p "r%d_%s" i (mangle k) in
   let field_rep i k = List.assoc k (Dynarray.get record_fields i) in
@@ -2337,14 +2350,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           when match optional (rep_e e) with
                | Some (_, r') -> elem r = r'
                | None -> false ->
-            let v, _ = Option.get (optional (rep_e e)) and a = name "a" in
+            let v, _ = Option.get (optional (rep_e e)) and a = vector (arr c) in
             let some x = construct v "Some" [ x ] in
             let none _ = construct v "None" [] in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slots env a steps ~inside:some ~outside:none),
               RVariant v )
         | None, Some (arr, steps, r) ->
-            let a = name "a" in
+            let a = vector (arr c) in
             let some x = p "Rt.some %s" (box (elem r) x) in
             ( p "(let %s = %s in %s)" a (arr c)
                 (slots env a steps ~inside:some ~outside:(fun _ -> "Rt.none")),
@@ -2542,7 +2555,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            | _ -> false ->
         let c, steps, _ = Option.get (element env e)
         and v, _ = Option.get (optional (rep_e e)) in
-        let a = name "a" in
+        let a = vector c in
         let some x = construct v "Some" [ x ] in
         ( p "(let %s = %s in %s)" a c
             (slots env a steps ~inside:some ~outside:(fun _ -> construct v "None" [])),
@@ -3022,7 +3035,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Some ([ x ], some), Some ([], none), [ _; _ ] -> (
         match (element env scrutinee, x.pat) with
         | Some (arr, steps, er), ((PVar _ | PWild) as named) ->
-            let a = name "a" and r = rep_e m in
+            let a = vector arr and r = rep_e m in
             let inside x =
               match named with
               | PVar n ->
@@ -3130,7 +3143,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and or_default env (o : expr) d =
     match element env o with
     | Some (arr, steps, r) ->
-        let a = name "a" in
+        let a = vector arr in
         Some
           ( p "(let %s = %s in %s)" a arr
               (slots env a steps ~inside:Fun.id ~outside:(fun _ -> want env (elem r) d)),
@@ -3165,7 +3178,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RArray (r, buffer), At index :: rest ->
         Option.map
           (fun inner c ->
-            let a = name "a" and b = name "b" in
+            let a = vector c and b = name "b" in
             let outside past =
               if adds && rest = [] then
                 let added = leaf "(assert false)" (elem r) in
@@ -3189,7 +3202,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* A set at the last index of its path, into vector [c] of [r]: [value] is
      made once, for the element there or for the end, where it adds. *)
   and set_last env r buffer c index value =
-    let a = name "a" and b = name "b" and v = name "v" and n = name "n" in
+    let a = vector c and b = name "b" and v = name "v" and n = name "n" in
     let length = length_of r a in
     let put i =
       p "let %s = %s in %s; %s" b (if buffer then a else copied r a) (set_at r b i v) b
@@ -3564,21 +3577,38 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           p "let %s = ref [||] in " buf)
         (turns fname l.body)
     in
+    (* The length of a vector it passes on as it is, worked out once. *)
+    let once =
+      List.concat
+        (List.map2
+           (fun q (source, kept) ->
+             match q with
+             | RArray (r, _) when kept && not (Hashtbl.mem lengths source) ->
+                 let n = name "len" in
+                 let code = p "let %s = %s in " n (length_of r source) in
+                 Hashtbl.add lengths source n;
+                 [ (source, code) ]
+             | _ -> [])
+           ps (List.combine sources kept))
+    in
+    let body = tail given l.body in
+    List.iter (fun (source, _) -> Hashtbl.remove lengths source) once;
+    let once = String.concat "" (List.map snd once) in
     p "(%s%s)" (String.concat "" bufs)
     @@
     match inside with
     | Some _ ->
-        p "(%s%slet %s = ref true in while !%s do %s%s done)" named
+        p "(%s%s%slet %s = ref true in while !%s do %s%s done)" named once
           (each (fun x _ source part -> start x source part))
           again again
           (each (fun x b _ part -> turn x b part))
-          (tail given l.body)
+          body
     | None ->
-        p "(%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)"
+        p "(%s%slet %s = ref true in let %s = ref %s in while !%s do %s%s done; !%s)" once
           (each (fun x _ source part -> start x source part))
           again out unset again
           (each (fun x b _ part -> turn x b part))
-          (tail given l.body) out
+          body out
   in
   (* The functions a loop calls: each call is a turn's. *)
   let in_loops = Hashtbl.create 16 in

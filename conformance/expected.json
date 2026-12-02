@@ -641,6 +641,12 @@
     "stderr": "",
     "stdout": "scaled : (-> [Float] Float Int Float Float)\nrows : (-> [Float] Float Int Float Float)\n4.875 : Float\nladder : (-> Float Int Float Float)\n1.0000000000000002 : Float\n"
   },
+  "a-loop-reads-a-vector-it-passes-on-by-its-length-worked-out-once": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "around : (-> [number] Int number number)\n612405 : Int\n9 : Int\n"
+  },
   "a-loop-setting-a-vector-copies-it": {
     "exit": 0,
     "mode": "file",

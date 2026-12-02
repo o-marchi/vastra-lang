@@ -5202,3 +5202,12 @@ b
   (if (= i (count xs)) acc (total xs (inc i) (+ acc (weight xs i)))))
 (total [3 4 5 9 1 2 8 8] 0 0)
 (total [] 0 7)
+
+;;; file: a-loop-reads-a-vector-it-passes-on-by-its-length-worked-out-once
+(fn around [v i acc]
+  (if (= i (count v))
+    acc
+    (around v (inc i) (+ acc (* 1000 (option/or (get v (dec i)) -1))
+                         (option/or (get v (inc i)) -2)))))
+(around [5 600 7 800] 0 0)
+(around [] 0 9)
