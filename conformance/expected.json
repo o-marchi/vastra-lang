@@ -1517,6 +1517,12 @@
     "stderr": "",
     "stdout": "status : (-> number number1)\n[500 404 200] : [Int]\n\"only\" : String\nsign : (-> number String)\n\"below\" : String\n\"a keyword elsewhere\" : String\n"
   },
+  "conj-and-cons-of-small-ints-onto-vectors-of-them": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Picks\npicked : (-> {:early [Int], :late [Int]} Int {:early [Int], :late [Int]})\n{:early [0 100 200 300 400 500 600 700], :late [11000 10000 9000 8000]} : {:early [Int], :late [Int]}\n"
+  },
   "constructor-arity": {
     "exit": 1,
     "mode": "file",

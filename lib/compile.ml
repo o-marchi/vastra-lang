@@ -1957,6 +1957,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               (construct v "Some" [ get_at r a "0" ])
               (construct v "None" []),
             result )
+    | "conj", [ RArray (r, _); r' ] when r = r' ->
+        both (fun v x -> (p "(Array.append %s [| %s |])" v x, RArray (r, false)))
+    | "cons", [ r'; RArray (r, _) ] when r = r' ->
+        both (fun x v -> (p "(Array.append [| %s |] %s)" x v, RArray (r, false)))
     (* Anything else on a small Int takes it as a Z.t. *)
     | _ when small ->
         typed_native ~result n
@@ -2109,10 +2113,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         Some (p "(Z.of_int (%s))" (length_of r (fst (List.hd xs))), RInt)
     | "empty?", [ RArray (r, _) ] ->
         Some (p "(%s = 0)" (length_of r (fst (List.hd xs))), RBool)
-    | "conj", [ RArray (r, _); r' ] when r = r' ->
-        both (fun v x -> (p "(Array.append %s [| %s |])" v x, RArray (r, false)))
-    | "cons", [ r'; RArray (r, _) ] when r = r' ->
-        both (fun x v -> (p "(Array.append [| %s |] %s)" x v, RArray (r, false)))
     | "vector/concat", [ RArray (r, _); RArray (r', _) ] when r = r' ->
         both (fun a b -> (p "(Array.append %s %s)" a b, RArray (r, false)))
     | "nth", [ RArray (r, _); RInt ] ->

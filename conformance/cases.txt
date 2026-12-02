@@ -5179,3 +5179,11 @@ b
 (pairs 3 true)
 (pairs 3 false)
 (pairs 4 true)
+
+;;; file: conj-and-cons-of-small-ints-onto-vectors-of-them
+(type Picks {:early [Int] :late [Int]})
+(fn picked [p::Picks i]
+  (cond [(= i 12) p]
+        [(< (* i i) 50) (picked (set p :early (conj (get p :early) (* i 100))) (inc i))]
+        [_ (picked (set p :late (cons (* i 1000) (get p :late))) (inc i))]))
+(picked {:early [] :late []} 0)
