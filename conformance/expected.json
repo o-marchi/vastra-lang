@@ -605,6 +605,12 @@
     "stderr": "",
     "stdout": "paint : (-> (vector Float) Int Int (vector Float))\nbase : [Float]\n[[1.0 1.0 1.0] [0.0 0.0 0.0]] : [[Float]]\n"
   },
+  "a-loop-taking-floats-called-from-one-place-is-written-out-there": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "walk : (-> [Float] Int Float Float)\nlean : (-> Float Float Float)\ntotal : (-> [Float] Float)\n6.25 : Float\n"
+  },
   "a-loop-written-out-in-a-branch-ends": {
     "exit": 0,
     "mode": "file",

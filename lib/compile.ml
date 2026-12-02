@@ -3334,12 +3334,18 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
        OCaml writes out where it is called, keeping its Floats unboxed, as
        bench.ml's noise does by hand. *)
     let ours n = match Hashtbl.find_opt how n with Some (Direct _) -> true | _ -> false in
-    let inline = List.mem RFloat (r :: ps) && not (List.exists ours called) in
-    let body =
-      if self && last_only fname (List.length ps) l.body then
-        looping ~f fname l (ps, r)
-      else want env r l.body
+    (* So does one called from one place only: nothing is written twice. *)
+    let once = Rewrite.called_once uses fname l in
+    let inline = List.mem RFloat (r :: ps) && (once || not (List.exists ours called)) in
+    let loops = self && last_only fname (List.length ps) l.body in
+    let body = if loops then looping ~f fname l (ps, r) else want env r l.body in
+    (* A loop that no longer calls itself is not recursive, so OCaml can write
+       it out too. *)
+    let calls_itself () =
+      let named = Str.regexp (Str.quote f ^ "[^A-Za-z0-9_']") in
+      try Str.search_forward named body 0 >= 0 with Not_found -> false
     in
+    let self = self && ((not loops) || calls_itself ()) in
     let body =
       if not (Hashtbl.mem regions fname) then body
       else

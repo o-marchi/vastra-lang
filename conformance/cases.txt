@@ -5015,3 +5015,10 @@ b
 (total 40)
 (total 40)
 (total 3)
+
+;;; file: a-loop-taking-floats-called-from-one-place-is-written-out-there
+(fn walk [xs::[Float] i acc]
+  (if (>= i (count xs)) acc (walk xs (inc i) (+ acc (* 0.5 (option/or (get xs i) 0.0))))))
+(fn lean [x::Float y::Float] (if (> x y) (- x y) (* 0.25 (+ x y))))
+(fn total [xs] (+ (walk xs 0 0.0) (lean 3.0 1.0) (lean 1.0 3.0)))
+(total [1.0 2.0 3.5])
