@@ -1001,7 +1001,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       (function Def d, _, _ -> Hashtbl.replace defined d.name.name () | _ -> ())
       entries;
     let written scope e =
-      plainer ~own:(Hashtbl.mem defined) (Rewrite.inline small [] scope e)
+      plainer ~own:(Hashtbl.mem defined)
+        (Rewrite.locals_written (Rewrite.inline small [] scope e))
     in
     let go = function
       | Def ({ value = { kind = Fn l; _ } as v; _ } as d) ->

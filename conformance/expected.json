@@ -1025,6 +1025,12 @@
     "stderr": "",
     "stdout": "blend : (-> integer integer integer)\nsoft : (-> integer integer)\nhard : (-> integer integer)\n0 : Int\n253642731013506334720 : Int\n0 : Int\n"
   },
+  "a-small-local-function-is-written-out-where-it-is-called": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "height : (-> [[Float]] Float Float Float)\nrows : [[Float]]\n[27.75 35.25 15.0 19.75] : [Float]\n"
+  },
   "a-stopwatch-ticks-until-paused": {
     "exit": 0,
     "mode": "run",

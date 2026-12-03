@@ -482,6 +482,58 @@ let rec inline small stack scope (e : expr) =
   | Par_let _ | Quasi _ | Task_of _ | Await _ | Run _ | Update _ | Change _ | Send _ -> e
   | _ -> map_children (go scope) e
 
+(* A call to local function [f] is its body, written out there, where each name
+   the body uses means what it did where [f] was defined: [scope] holds the
+   names bound since. *)
+let rec local_calls f typed (l : lambda) scope (e : expr) =
+  let go = local_calls f typed l in
+  let param n = List.exists (fun (b : binding) -> b.name = n) l.params in
+  let same n = (not (List.mem n scope)) || param n in
+  match e.kind with
+  | Call { func = { kind = Var g; _ } as func; args }
+    when g = f && (not (List.mem f scope))
+         && List.length args = List.length l.params
+         && List.for_all same (free l.body) ->
+      let args = List.map (go scope) args in
+      let bs, body = called (retyped (types_of ~result:e func typed l args)) l args in
+      let_ bs body
+  | Let { bindings; body; how } ->
+      let scope, bindings =
+        List.fold_left
+          (fun (scope, bs) ((b : binding), v) ->
+            let inner = b.name :: scope in
+            (inner, bs @ [ (b, go (if how = Recursive then inner else scope) v) ]))
+          (scope, []) bindings
+      in
+      { e with kind = Let { bindings; body = go scope body; how } }
+  | Fn l' ->
+      let scope = List.map (fun (b : binding) -> b.name) l'.params @ scope in
+      { e with kind = Fn { l' with body = go scope l'.body } }
+  | Match { scrutinee; clauses } ->
+      let clauses = List.map (fun (q, b) -> (q, go (names q @ scope) b)) clauses in
+      { e with kind = Match { scrutinee = go scope scrutinee; clauses } }
+  | Par_let _ | Quasi _ | Task_of _ | Await _ | Run _ | Update _ | Change _ | Send _ -> e
+  | _ -> map_children (go scope) e
+
+let rec makes_fn (e : expr) =
+  (match e.kind with Fn _ -> true | _ -> false) || List.exists makes_fn (Ast.children e)
+
+(* A local function that does not call itself, of at most 30 nodes and making
+   no function, is written out where it is called, as a small top-level one is:
+   OCaml writes out no function that defines one, so the one holding it boxed
+   the Floats it took and gave (rattan's drawn-height). *)
+let rec locals_written (e : expr) =
+  let e = map_children locals_written e in
+  match e.kind with
+  | Let { bindings = [ (b, ({ kind = Fn l; typed = Type _; _ } as fn)) ]; body; how }
+    when how = Recursive && (not (mentions b.name l.body)) && plain l.body
+         && size l.body <= 30 && not (makes_fn l.body) ->
+      let body = local_calls b.name fn.typed l [] body in
+      if mentions b.name body then
+        { e with kind = Let { bindings = [ (b, fn) ]; body; how } }
+      else body
+  | _ -> e
+
 (* The functions small enough to write out where they are called: those that
    run no loop, of at most 30 nodes and calling none that does; those that call
    only natives and functions such as these, of at most 60 with those written

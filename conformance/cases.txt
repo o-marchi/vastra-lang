@@ -5612,3 +5612,15 @@ b
 [(last-of [3 4 5]) (last-of [])]
 [(ones ["a" "b" "c"]) (places [0.5 1.5 2.5])]
 (halves [0.5 -3.0])
+
+;;; file: a-small-local-function-is-written-out-where-it-is-called
+(fn height [rows::[[Float]] x::Float z::Float]
+  (let i (to-int (floor x)))
+  (let j (to-int (floor z)))
+  (let k 0.5)
+  (fn at [a b] (+ k (option/or (get (option/or (get rows a) []) b) 0.0)))
+  (fn twice [k] (* k (at (inc i) j)))
+  (+ (at i j) (* (- x (to-float i)) (- (at (inc i) j) (at i j))) (twice 2.0)
+     (reduce + 0.0 (map #(at % 0) [0 1 2]))))
+(let rows [[1.0 2.0 3.0] [4.0 5.0 6.0] [7.0 8.0 9.5]])
+[(height rows 0.25 1.5) (height rows 1.75 0.0) (height rows -3.0 9.0) (height rows 2.5 2.5)]
