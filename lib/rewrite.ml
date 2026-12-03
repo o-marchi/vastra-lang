@@ -525,8 +525,8 @@ let rec calls_of f (e : expr) =
 (* A local function that does not call itself, of at most 30 nodes and making
    no function, or called from one place, is written out where it is called, as
    a small top-level one is: OCaml writes out no function that defines one, so
-   the one holding it boxed the Floats it took and gave (rattan's drawn-height),
-   and the maps it gives back can be variables (the ball's shade). *)
+   the one holding it boxed the Floats it took and gave, and the maps it gives
+   back can be variables. *)
 let rec locals_written (e : expr) =
   let e = map_children locals_written e in
   match e.kind with
@@ -561,7 +561,7 @@ let small_functions entries ~eligible =
   let fits n (l : lambda) = eligible n && plain l.body && not (Hashtbl.mem loops n) in
   (* Each such function's size once those it calls are written out in it; not
      one that takes or gives Floats, which each call's ranges do little for:
-     written out, rattan's vector functions only made its code longer. *)
+     written out, a game's vector functions only made its code longer. *)
   let rec floats (t : Types.t) =
     match t with
     | Con ("Float", _) -> true

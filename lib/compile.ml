@@ -2705,8 +2705,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | Some (_, RFn (ps, _)) -> List.length ps = List.length l.params
       | _ -> not (loops g)
     in
-    (* It may give it to one that only reads it by key, too, as rattan's
-       rotate gives its vector to cross. *)
+    (* It may give it to one that only reads it by key, too, as a rotation
+       gives its vector to a cross product. *)
     let into h i =
       (h = g && i = j) || ((not (List.mem h seen)) && read_only ~seen:(g :: seen) h i)
     in
@@ -2735,7 +2735,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Whether [e] is a record made at each of its ends, through ifs, lets and
      calls to those functions that can be printed there; or, at one end of an
      if whose other end makes it, a name for such a record, whose fields are
-     read there, as rattan's to-screen gives zero behind the camera. *)
+     read there, as a projection gives a zero point behind the camera. *)
   let rec made_at_ends ?(seen = []) (e : expr) =
     match (e.kind, rep_e e) with
     | Record _, RRecord _ -> true
@@ -3641,7 +3641,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             (String.concat " && " needs) quick loop )
     in
     (* A parameter the body never reads is not bound: OCaml keeps even an
-       unused Value.t it boxes, as rattan's pow32 did each turn. *)
+       unused Value.t it boxes, at every turn of a loop. *)
     let bind env names =
       List.fold_left2
         (fun (lets, env) (b : binding) (code, have, want) ->
@@ -4502,7 +4502,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
        written out: the loop keeps what it holds in registers across it. So
        does a small one that takes or gives a map of Floats only: written out,
        the maps it is given and gives back can be its caller's variables
-       (below). Up to 3000 nodes, rattan built 40% slower for no gain. *)
+       (below). Up to 3000 nodes, a game took 40% longer to build, no faster. *)
     let once = Rewrite.called_once uses fname l in
     let within k = Option.fold ~none:false ~some:(fun n -> n <= k) written in
     let floats = function RFloat -> true | RRecord i -> all_floats i | _ -> false in
