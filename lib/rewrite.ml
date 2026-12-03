@@ -518,16 +518,21 @@ let rec local_calls f typed (l : lambda) scope (e : expr) =
 let rec makes_fn (e : expr) =
   (match e.kind with Fn _ -> true | _ -> false) || List.exists makes_fn (Ast.children e)
 
+let rec calls_of f (e : expr) =
+  (match e.kind with Call { func = { kind = Var g; _ }; _ } when g = f -> 1 | _ -> 0)
+  + List.fold_left (fun n c -> n + calls_of f c) 0 (Ast.children e)
+
 (* A local function that does not call itself, of at most 30 nodes and making
-   no function, is written out where it is called, as a small top-level one is:
-   OCaml writes out no function that defines one, so the one holding it boxed
-   the Floats it took and gave (rattan's drawn-height). *)
+   no function, or called from one place, is written out where it is called, as
+   a small top-level one is: OCaml writes out no function that defines one, so
+   the one holding it boxed the Floats it took and gave (rattan's drawn-height),
+   and the maps it gives back can be variables (the ball's shade). *)
 let rec locals_written (e : expr) =
   let e = map_children locals_written e in
   match e.kind with
   | Let { bindings = [ (b, ({ kind = Fn l; typed = Type _; _ } as fn)) ]; body; how }
     when how = Recursive && (not (mentions b.name l.body)) && plain l.body
-         && size l.body <= 30 && not (makes_fn l.body) ->
+         && ((size l.body <= 30 && not (makes_fn l.body)) || calls_of b.name body = 1) ->
       let body = local_calls b.name fn.typed l [] body in
       if mentions b.name body then
         { e with kind = Let { bindings = [ (b, fn) ]; body; how } }

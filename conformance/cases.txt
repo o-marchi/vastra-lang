@@ -5624,3 +5624,31 @@ b
      (reduce + 0.0 (map #(at % 0) [0 1 2]))))
 (let rows [[1.0 2.0 3.0] [4.0 5.0 6.0] [7.0 8.0 9.5]])
 [(height rows 0.25 1.5) (height rows 1.75 0.0) (height rows -3.0 9.0) (height rows 2.5 2.5)]
+
+;;; file: a-local-function-called-from-one-place-is-written-out-there
+(type V3 {:x Float :y Float :z Float})
+(fn v3 [x::Float y::Float z::Float] {:x x :y y :z z})
+(fn cross [a::V3 b::V3]
+  (v3 (- (* (:y a) (:z b)) (* (:z a) (:y b))) (- (* (:z a) (:x b)) (* (:x a) (:z b)))
+      (- (* (:x a) (:y b)) (* (:y a) (:x b)))))
+(fn turn [q::{:w Float :x Float :y Float :z Float} v::V3]
+  (let u (v3 (:x q) (:y q) (:z q)))
+  (let t (cross u v))
+  (v3 (+ (:x v) (* (:x t) (:w q))) (+ (:y v) (:y (cross u t))) (- (:z v) (:z t))))
+(fn band [p::V3]
+  (let f (- (* 4.0 (:y p)) (floor (* 4.0 (:y p)))))
+  (if (< f 0.5) (v3 f (:x p) 1.0) (v3 (- 1.0 f) (:z p) 0.25)))
+(fn paint [q i::Int]
+  (let d (v3 (to-float i) 0.5 -1.0))
+  (fn shade [ray t]
+    (let n (v3 (- (* (:x ray) t) (:x d)) (- (* (:y ray) t) (:y d)) (- (* (:z ray) t) (:z d))))
+    (let c (band (turn q n)))
+    (let rim (+ 1.0 (* (:x n) (:x ray)) (* (:y n) (:y ray))))
+    (v3 (* (:x c) rim) (+ (:y c) (:y n)) (* (:z c) rim)))
+  (reduce (fn [total k]
+            (let ray (v3 (* 0.25 (to-float k)) 1.0 (- 2.0 (to-float k))))
+            (let s (shade ray (+ 0.5 (to-float k))))
+            (+ total (:x s) (* 2.0 (:y s)) (* 3.0 (:z s))))
+          0.0 (range 0 4)))
+(let q {:w 0.5 :x 0.25 :y -0.75 :z 1.5})
+[(paint q 0) (paint q 3) (paint {:w -1.0 :x 0.0 :y 0.0 :z 0.0} -2)]

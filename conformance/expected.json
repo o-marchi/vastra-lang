@@ -617,6 +617,12 @@
     "stderr": "type error: redefining `f` breaks `g`\n  | (fn f [x] (+ x 300))\n  | ^^^^^^^^^^^^^^^^^^^^\n  = in `g`: `f` needs a number type that holds 300\n  = redefine `g` in the same submission to change both\n",
     "stdout": "vastra> f : (-> number number)\nvastra> g : (-> number U8)\nvastra> vastra> f : (-> number number)\nvastra> 5 : U8\nvastra> vastra> \n"
   },
+  "a-local-function-called-from-one-place-is-written-out-there": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type V3\nv3 : (-> Float Float Float {:x Float, :y Float, :z Float})\ncross : (-> {:x Float, :y Float, :z Float} {:x Float, :y Float, :z Float} {:x Float, :y Float, :z Float})\nturn : (-> {:w Float, :x Float, :y Float, :z Float} {:x Float, :y Float, :z Float} {:x Float, :y Float, :z Float})\nband : (-> {:x Float, :y Float, :z Float} {:x Float, :y Float, :z Float})\npaint : (-> {:w Float, :x Float, :y Float, :z Float} Int Float)\nq : {:w Float, :x Float, :y Float, :z Float}\n[24.302734375 1.240234375 83.5625] : [Float]\n"
+  },
   "a-local-function-calls-itself": {
     "exit": 0,
     "mode": "file",

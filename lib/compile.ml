@@ -2698,18 +2698,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Some l -> List.mem g (Ast.references l.body)
     | None -> false
   in
-  let read_only g j =
+  let rec read_only ?(seen = []) g j =
     let l = match Hashtbl.find_opt once g with None -> at_calls g | l -> l in
     let typed (l : lambda) =
       match Hashtbl.find_opt reps g with
       | Some (_, RFn (ps, _)) -> List.length ps = List.length l.params
       | _ -> not (loops g)
     in
+    (* It may give it to one that only reads it by key, too, as rattan's
+       rotate gives its vector to cross. *)
+    let into h i =
+      (h = g && i = j) || ((not (List.mem h seen)) && read_only ~seen:(g :: seen) h i)
+    in
     match l with
     | Some (l : lambda) when j < List.length l.params && typed l ->
         let x = (List.nth l.params j).name in
-        (not (Rewrite.rebinds x l.body))
-        && only_keys ~into:(fun h i -> h = g && i = j) x l.body
+        (not (Rewrite.rebinds x l.body)) && only_keys ~into x l.body
     | _ -> false
   in
   (* What a call [e] to one not a loop runs, its copy at the call's types if it
@@ -3403,6 +3407,19 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | If { condition; then_branch; else_branch } ->
         p "(if %s then %s else %s)" (test env condition) (into fields env then_branch)
           (into fields env else_branch)
+    (* A let on the way to an end, whose map such ends make, read only by its
+       keys, is worked out into variables too, as a let printed by [gen] is. *)
+    | Let { bindings = [ (b, v) ]; body; how = Names | Changes }
+      when (match (v.kind, rep_e v) with
+            | (If _ | Let _ | Call _ | Record _), RRecord _ -> true
+            | _ -> false)
+           && made_at_ends v
+           && (not (Ranges.Nodes.mem kept v))
+           && only_keys ~into:read_only b.name body ->
+        let ri' = match rep_e v with RRecord i -> i | _ -> assert false in
+        let code, held_fields, start = held ri' in
+        p "(%s%s; %s)" start (into held_fields env v)
+          (into fields ((b.name, (code, RRecord ri')) :: env) body)
     | Let { bindings = [ (b, v) ]; body; how = Names | Changes } ->
         let c, r = gen env v in
         p "(let %s = %s in %s)" (local b.name) c
