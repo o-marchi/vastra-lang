@@ -4475,7 +4475,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let called = Ast.references l.body in
     let self = List.mem fname called in
     (* One that takes or gives a Float OCaml writes out where it is called,
-       keeping its Floats unboxed, as bench.ml's noise and ground are by hand:
+       keeping its Floats unboxed, as [@inline] does in OCaml written by hand:
        one that calls of the program's functions only those written out so, of
        at most 3000 nodes with them written out in it, not counting a half past
        2^31 (below). *)
@@ -4502,7 +4502,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
        written out: the loop keeps what it holds in registers across it. So
        does a small one that takes or gives a map of Floats only: written out,
        the maps it is given and gives back can be its caller's variables
-       (below). Up to 3000 nodes, a game took 40% longer to build, no faster. *)
+       (below). Up to 3000 nodes, builds took 40% longer and ran no faster. *)
     let once = Rewrite.called_once uses fname l in
     let within k = Option.fold ~none:false ~some:(fun n -> n <= k) written in
     let floats = function RFloat -> true | RRecord i -> all_floats i | _ -> false in

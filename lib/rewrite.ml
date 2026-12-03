@@ -561,7 +561,7 @@ let small_functions entries ~eligible =
   let fits n (l : lambda) = eligible n && plain l.body && not (Hashtbl.mem loops n) in
   (* Each such function's size once those it calls are written out in it; not
      one that takes or gives Floats, which each call's ranges do little for:
-     written out, a game's vector functions only made its code longer. *)
+     written out, small vector functions only made the code longer. *)
   let rec floats (t : Types.t) =
     match t with
     | Con ("Float", _) -> true
