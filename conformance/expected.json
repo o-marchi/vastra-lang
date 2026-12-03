@@ -317,6 +317,12 @@
     "stderr": "type error: `twice` changes the file's names: name it `twice!`\n --> a-function-calling-a-!-function-ends-in-!.vas:4:3\n  |\n4 |   (hit! points)\n  |   ^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
+  "a-function-calling-itself-under-a-float-to-int-test-builds": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "fill : (-> Int Float number Int)\nenergy : Float\nunit : Unit\n190 : Int\n"
+  },
   "a-function-calling-only-small-ones-is-written-out-at-each-call": {
     "exit": 0,
     "mode": "file",

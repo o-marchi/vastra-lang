@@ -673,7 +673,13 @@ let with_copies copies entries =
             let value = named f c (Rewrite.renamed Fun.id [] value) in
             [ (Def { d with name = { name with name = c }; value }, outcome, false) ]
         in
-        (top, outcome, shown) :: List.concat_map copy copies
+        (* A copy the function itself calls, from under a test, comes before it,
+           as OCaml needs. *)
+        let before, after =
+          List.partition (fun (c, _) -> List.mem c (Rewrite.free value)) copies
+        in
+        List.concat_map copy before
+        @ ((top, outcome, shown) :: List.concat_map copy after)
     | _ -> [ (top, outcome, shown) ]
   in
   List.concat_map copied entries

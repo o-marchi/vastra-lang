@@ -5652,3 +5652,11 @@ b
           0.0 (range 0 4)))
 (let q {:w 0.5 :x 0.25 :y -0.75 :z 1.5})
 [(paint q 0) (paint q 3) (paint {:w -1.0 :x 0.0 :y 0.0 :z 0.0} -2)]
+
+;;; file: a-function-calling-itself-under-a-float-to-int-test-builds
+(fn fill [total energy x]
+  (let filled (to-int (* energy 78.0)))
+  (if (> x 9) total (fill (+ total filled) energy (inc x))))
+(let energy 0.5)
+(set! energy 0.25)
+(fill 0 energy 0)
