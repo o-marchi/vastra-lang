@@ -3622,11 +3622,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           p "(%sif %s then (%s) else (%s))" (Buffer.contents lets)
             (String.concat " && " needs) quick loop )
     in
+    (* A parameter the body never reads is not bound: OCaml keeps even an
+       unused Value.t it boxes, as rattan's pow32 did each turn. *)
     let bind env names =
       List.fold_left2
         (fun (lets, env) (b : binding) (code, have, want) ->
-          ( lets ^ p "let %s = %s in " (local b.name) (coerce have want code),
-            (b.name, (local b.name, want)) :: env ))
+          if not (List.mem b.name (Ast.references l.body)) then (lets, env)
+          else
+            ( lets ^ p "let %s = %s in " (local b.name) (coerce have want code),
+              (b.name, (local b.name, want)) :: env ))
         ("", env) l.params names
     in
     match (n, reps) with

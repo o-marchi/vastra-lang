@@ -677,6 +677,12 @@
     "stderr": "",
     "stdout": "type Tally\ntally : (-> [Int] {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:sum 12.0, :last 5, :n 3} : {:n Int, :sum Float, :last Int}\n{:n 0, :sum 0.0, :last 0} : {:n Int, :sum Float, :last Int}\n{:sum 4.5, :last 4, :n 1180591620717411303425} : {:n Int, :sum Float, :last Int}\ngrow : (-> {:n Int, :sum Float, :last Int} Int {:n Int, :sum Float, :last Int})\n{:n 3000000084000000882000004116000007203, :sum 1.0, :last 1} : {:n Int, :sum Float, :last Int}\ntype Pair\nswaps : (-> {:a Int, :b Int} number {:a Int, :b Int})\n{:a 11, :b 3} : {:a Int, :b Int}\n"
   },
+  "a-loop-parameter-the-body-never-reads-is-not-bound": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "pow32 : (-> Float Float)\nlast-of : (-> [Int] Int)\nones : (-> [String] [number])\nplaces : (-> [Float] [Int])\nhalves : (-> [Float] [Float])\n[6.958666757218808 2.3283064365386963e-10] : [Float]\n[10 -1] : [Int]\n[[1 1 1] [0 1 4]] : [[Int]]\n[0.25 -1.5] : [Float]\n"
+  },
   "a-loop-passes-on-a-parameter-it-never-changes-as-it-came": {
     "exit": 0,
     "mode": "file",
