@@ -1946,16 +1946,32 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | RVariant i -> all (List.concat_map snd (Dynarray.get variant_ctors i))
       | _ -> r :: seen
   in
-  let rec calls_last bound (e : expr) =
+  (* Whether calling [f] may call [n] again. *)
+  let reaches f n =
+    let seen = Hashtbl.create 16 in
+    let rec go f =
+      f = n
+      || (not (Hashtbl.mem seen f))
+         && (Hashtbl.replace seen f ();
+             match Hashtbl.find_opt bodies f with
+             | Some (l : lambda) -> List.exists go (Ast.references l.body)
+             | None -> false)
+    in
+    go f
+  in
+  (* Whether [n]'s body calls last a function that may call [n] again: marking
+     the body would make that call no longer the last, and such a loop needs it
+     to be. *)
+  let rec calls_last n bound (e : expr) =
     match e.kind with
     | Let { bindings; body; _ } ->
-        calls_last (List.map (fun ((b : binding), _) -> b.name) bindings @ bound) body
+        calls_last n (List.map (fun ((b : binding), _) -> b.name) bindings @ bound) body
     | If { then_branch; else_branch; _ } ->
-        calls_last bound then_branch || calls_last bound else_branch
+        calls_last n bound then_branch || calls_last n bound else_branch
     | Match { clauses; _ } ->
-        List.exists (fun (q, b) -> calls_last (Rewrite.names q @ bound) b) clauses
+        List.exists (fun (q, b) -> calls_last n (Rewrite.names q @ bound) b) clauses
     | Call { func = { kind = Var f; _ }; _ } ->
-        List.mem f bound || not (Hashtbl.mem natives f)
+        List.mem f bound || ((not (Hashtbl.mem natives f)) && reaches f n)
     | Call _ -> true
     | _ -> false
   in
@@ -2034,7 +2050,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
              | _ -> false)
              && (not (Rewrite.has_var t))
              && (not (List.mem n (Ast.references l.body)))
-             && not (calls_last [] l.body) ->
+             && not (calls_last n [] l.body) ->
           let given = held [] (snd (signature ~name:n f l)) in
           let values = List.filter makes_vector (lets l.body) in
           let any = List.exists (function RValue | RFn _ -> true | _ -> false) given in

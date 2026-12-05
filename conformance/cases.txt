@@ -5300,6 +5300,20 @@ seen
 (outer 2)
 (outer 4)
 
+;;; file: a-function-ending-in-a-call-keeps-its-storage
+(fn grid [n k] (for [i (range 0 n)] (* i k)))
+(fn total [xs] (reduce + 0 xs))
+(fn ends [xs] (option/or (get xs (dec (count xs))) 0))
+(fn summed [n k] (let g (grid n k)) (total g))
+(fn kept [n k] (let g (grid n k)) (if (> (ends g) 100) (grid 1 (ends g)) g))
+(fn ping [n acc] (let g (grid 2 n)) (if (> n 0) (pong (dec n) (+ acc (total g))) acc))
+(fn pong [n acc] (ping n acc))
+[(summed 3 1) (summed 3 10)]
+(let a (kept 3 1))
+(let b (kept 3 10))
+[a b]
+(ping 100000 0)
+
 ;;; file: what-a-function-gives-back-is-not-made-again-in-its-storage
 (fn grid [n k] (for [i (range 0 n)] {:at i :xs (for [j (range 0 n)] (* (+ i j) k))}))
 (fn top-row [n k]

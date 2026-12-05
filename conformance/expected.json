@@ -359,6 +359,12 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n --> a-function-changing-a-name-is-not-generic-in-it.vas:3:19\n  |\n3 | [(add! \"a\") (add! 1)]\n  |        ---        ^ a number\n  |        a String\n  = in argument 1 of `add!`\n",
     "stdout": ""
   },
+  "a-function-ending-in-a-call-keeps-its-storage": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "grid : (-> Int Int [Int])\ntotal : (-> [number] number)\nends : (-> [number] number)\nsummed : (-> Int Int Int)\nkept : (-> Int Int [Int])\npong : (-> Int Int Int)\nping : (-> Int Int Int)\n[3 30] : [Int]\na : [Int]\nb : [Int]\n[[0 1 2] [0 10 20]] : [[Int]]\n5000050000 : Int\n"
+  },
   "a-function-generic-over-number-used-at-one-type-has-that-types-numbers": {
     "exit": 0,
     "mode": "file",
