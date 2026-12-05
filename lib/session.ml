@@ -693,7 +693,7 @@ and run_top s st text node top =
       | st, [ outcome ] -> (st, outcome)
       | _ -> assert false)
   | Native { name; ty; ocaml } ->
-      let scheme = Infer.native_scheme st.env ty in
+      let scheme = Infer.native_scheme ~name:name.name st.env ty in
       let value =
         match (ocaml, List.assoc_opt name.name (Builtins.all @ !Builtins.extra)) with
         | Some _, _ when Ocaml_calls.signature ty = None ->

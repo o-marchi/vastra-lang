@@ -178,6 +178,7 @@ let written n name args =
   | "Vector", [ a; Con _ ] -> ("Vector", [ a ])
   | "Vector", [ a; _ ] when n.plain -> ("Vector", [ a ])
   | "Vector", [ a; kind ] -> (var_name ~kind:"vector" n kind false, [ a ])
+  | "Task", [ a; _ ] -> ("Task", [ a ])
   | _ -> (name, args)
 
 (* A map written out shows as written: the keys that may be missing it could

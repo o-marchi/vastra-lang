@@ -27,6 +27,9 @@ type found = {
   pattern : pattern -> Types.t; (* a pattern variable's *)
   got : expr -> Types.t; (* what a get gives, what a vector holds *)
   gives_fn : expr -> bool; (* a call's value may hold a function: a function or a task *)
+  hold_task : expr -> unit; (* the task a call makes holds a buffer *)
+  same_kind : Types.t -> expr -> unit; (* ... if a task of this type does *)
+  task_of : Types.t -> Types.t option; (* what a task gives *)
   held : Types.t -> held;
   no_buffer : Types.t -> string -> unit; (* a type holds no buffer, and why *)
   fn : string -> fn; (* a global function's *)
@@ -100,8 +103,10 @@ let rec root (e : expr) =
    if it can call itself. *)
 let check found ?self (e : expr) =
   let types = Hashtbl.create 16 and names = Hashtbl.create 16 in
-  (* The buffers from outside the functions being checked that they read. *)
-  let reading = ref [] in
+  (* The buffers from outside the functions being checked that they read;
+     those named in the code after an @; where the function being checked
+     starts, its ids being from there on. *)
+  let reading = ref [] and touched = ref [] and start = ref 0 in
   let bind (scope, st) name ty =
     if found.held ty = Never then ((name, Plain) :: scope, st)
     else
@@ -117,18 +122,22 @@ let check found ?self (e : expr) =
     match List.assoc_opt name scope with
     | Some (Held id) when found.held (Hashtbl.find types id) <> Never -> (
         let ty = Hashtbl.find types id in
+        touched := id :: !touched;
         match (Ids.find id st, by) with
         | Some (who, (first : Reader.span)), _ ->
             if found.held ty = Surely then
               Diagnostic.fail
                 (Diagnostic.make Type span
-                   (Printf.sprintf "`%s` is a buffer, and %s used it up before this" name
+                   (Printf.sprintf "`%s` is %s, and %s used it up before this" name
+                      (if found.task_of ty <> None then "a task holding a buffer" else "a buffer")
                       who)
                 |> Diagnostic.mark first "used up here"
                 |> Diagnostic.why "buffer-used-up"
                 |> Diagnostic.note
-                     "a buffer changes in place, so one place holds it: buffer/freeze \
-                      makes a vector to share");
+                     (if found.task_of ty <> None then "a task holding a buffer runs once"
+                      else
+                        "a buffer changes in place, so one place holds it: buffer/freeze \
+                         makes a vector to share"));
             found.no_buffer ty
               (Printf.sprintf "`%s` is used twice, at line %d, so it cannot be a buffer"
                  name (found.line span.start));
@@ -213,6 +222,23 @@ let check found ?self (e : expr) =
         List.fold_left (Ids.union first_use) first rest
     | [] -> invalid_arg "either"
   in
+  (* The type of a task given to task/map or task/and-then, where known. *)
+  let type_of scope (e : expr) =
+    match e.kind with
+    | Var x -> (
+        match List.assoc_opt x scope with
+        | Some (Held id) -> Some (Hashtbl.find types id)
+        | _ -> None)
+    | Call _ | Task_of _ -> Some (found.got e)
+    | _ -> None
+  in
+  (* The task the call [e] makes holds what the task [t] it is given holds. *)
+  let holds_too scope e t =
+    match type_of scope t with
+    | Some ty when found.held ty = Surely -> found.hold_task e
+    | Some ty when found.held ty = Either -> found.same_kind ty e
+    | _ -> ()
+  in
   let rec vars acc (p : pattern) =
     match p.pat with
     | PVar x -> bind acc x (found.pattern p)
@@ -294,6 +320,16 @@ let check found ?self (e : expr) =
                let scope, st = vars (scope, st) p in
                walk ~origin scope st who body)
              clauses)
+    | Call
+        {
+          func = { kind = Var "task/and-then"; _ };
+          args = [ task; { kind = Fn l; origin = Some "@"; _ } ];
+        }
+      when e.origin = Some "@" ->
+        let st = walk' st "`@`" task in
+        let st, held = after ~origin scope st who e l in
+        if held then found.hold_task e else holds_too scope e task;
+        st
     | Call { func; args } ->
         let callee, fn =
           match func.kind with
@@ -312,7 +348,22 @@ let check found ?self (e : expr) =
           | _ -> ("a call", takes)
         in
         let st = match func.kind with Var _ | Fn _ -> st | _ -> walk' st "a call" func in
-        together ~origin ~fn ~call:e scope st callee args
+        let st = together ~origin ~fn ~call:e scope st callee args in
+        (match (func.kind, args) with
+        | Var ("task/map" | "task/and-then"), t :: _ -> holds_too scope e t
+        | Var "task/succeed", [ x ] -> (
+            (* The task holds what it gives. *)
+            let gives = Option.get (found.task_of (found.got e)) in
+            match found.held gives with
+            | Surely -> found.hold_task e
+            | Never -> ()
+            | _ ->
+                found.no_buffer gives
+                  (Printf.sprintf "a task holds what task/succeed gives it, at line %d, so it \
+                                   cannot be a buffer"
+                     (found.line x.span.start)))
+        | _ -> ());
+        st
     | Quasi q ->
         let rec template st = function
           | Unquote x -> walk' st "`~`" x
@@ -391,6 +442,48 @@ let check found ?self (e : expr) =
                   "%s may give back the function it is given, which reads `%s`" who
                   (Hashtbl.find names (List.hd !lent)))));
     st
+  (* The code after an @, the function [l] the call [e] gives it to: part of
+     its function, it may hold the function's buffers, which the task then
+     holds, using them up. It can't hold one from outside the function. *)
+  and after ~origin scope st who (e : expr) (l : lambda) =
+    let from = Hashtbl.length types and was = (!touched, !reading) in
+    touched := [];
+    reading := [];
+    let scope, st =
+      List.fold_left (fun acc (p : binding) -> bind acc p.name (found.binding p)) (scope, st)
+        l.params
+    in
+    let st = walk ~origin scope st who l.body in
+    let mine = !touched @ !reading in
+    touched := !touched @ fst was;
+    reading := !reading @ snd was;
+    let held = ref false in
+    let st =
+      List.fold_left
+        (fun st id ->
+          let ty = Hashtbl.find types id and name = Hashtbl.find names id in
+          let line = found.line e.span.start in
+          if found.held ty = Surely && id < !start then
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-held" Type e.span
+                 (Printf.sprintf
+                    "the code after this @ reads `%s`, a buffer from outside its function"
+                    name));
+          if found.held ty = Surely then (
+            held := true;
+            match Ids.find_opt id st with
+            | Some None -> Ids.add id (Some ("`@`", e.span)) st
+            | _ -> st)
+          else (
+            found.no_buffer ty
+              (Printf.sprintf
+                 "the code after the @ at line %d holds `%s`, so it cannot be a buffer" line
+                 name);
+            st))
+        st
+        (List.sort_uniq compare (List.filter (fun id -> id < from) mine))
+    in
+    (st, !held)
   (* get, set and update: the target, the path and the last argument,
      then the target is read, or used up [by] the change. *)
   and changed ~origin scope st (target : expr) path last by =
@@ -407,7 +500,8 @@ let check found ?self (e : expr) =
      outside. Gives what it does with its parameters, of those that may hold
      a buffer, and the buffers it reads from outside. *)
   and lambda scope (fn : expr) (l : lambda) =
-    let start = Hashtbl.length types and around = !reading in
+    let around = !reading and outer = !start in
+    start := Hashtbl.length types;
     reading := [];
     let scope, st =
       List.fold_left
@@ -418,8 +512,9 @@ let check found ?self (e : expr) =
         (outside Function scope, Ids.empty) l.params
     in
     let st = walk ~origin:fn.origin scope st "`fn`" l.body in
-    let holds = List.sort_uniq compare (List.filter (fun id -> id < start) !reading) in
+    let holds = List.sort_uniq compare (List.filter (fun id -> id < !start) !reading) in
     reading := holds @ around;
+    start := outer;
     let reads =
       List.concat
         (List.mapi

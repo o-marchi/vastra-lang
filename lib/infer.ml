@@ -548,7 +548,9 @@ and bufferless c k ty =
       | m, Bufferless why when m = unique -> raise (Unify (Held why))
       | _ -> ());
       bufferless c k a
-  | Con (("Dict" | "Task"), _) | Fun _ -> ()
+  | Con ("Task", [ _; m ]) -> bufferless c k m
+  | Con ("unique", []) -> ( match k with Bufferless why -> raise (Unify (Held why)) | _ -> ())
+  | Con ("Dict", _) | Fun _ -> ()
   | Con (_, ts) -> List.iter (bufferless c k) ts
   | Record r -> bufferless c k r
   | Row_extend (_, t, r) ->
@@ -639,6 +641,14 @@ and unify c a b =
   (* A buffer and a vector differ as wholes. *)
   | Con ("Vector", [ x; m ]), Con ("Vector", [ y; n ]) ->
       (try unify c m n with Unify _ -> raise (Unify (Mismatch (a, b))));
+      inside (fun () -> unify c x y)
+  (* A task holding a buffer runs once. *)
+  | Con ("Task", [ x; m ]), Con ("Task", [ y; n ]) ->
+      (try unify c m n
+       with Unify (Mismatch _) ->
+         raise
+           (Unify
+              (Held "this task holds a buffer, so it runs once, and this may run it again")));
       inside (fun () -> unify c x y)
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
@@ -897,11 +907,13 @@ let explain c error expected found span site =
     else note "a value keeps the version of its type it was made with" d
   in
   let f = shown c.env in
+  (* A task holding a buffer, given to later: a later's clauses don't matter. *)
+  let held = match innermost error with Held _ -> true | _ -> false in
   let context =
     match site with
     | Returned { origin = Some "later"; _ } ->
         "the clauses of later run as a handler does, so each gives Unit"
-    | Argument { func = Some "macro/later-dropping"; _ } ->
+    | Argument { func = Some "macro/later-dropping"; _ } when not held ->
         "its value would be dropped, so clauses take it: \
          @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
     | Argument { origin = Some m; _ } -> Printf.sprintf "in this use of `%s`" (f m)
@@ -973,7 +985,7 @@ let explain c error expected found span site =
   let d = if restated && headed then d else { d with notes = context :: d.notes } in
   let d =
     match site with
-    | Argument { func = Some "macro/later-dropping"; _ } ->
+    | Argument { func = Some "macro/later-dropping"; _ } when not held ->
         { d with message = "`later` without clauses takes a task that gives Unit" }
     | _ -> d
   in
@@ -1143,14 +1155,15 @@ let unknown env phase what name span candidates =
             (if more > 0 then Printf.sprintf ", and %d more" more else ""))
          d)
 
-(* Whether a value of type [ty] holds a buffer. Vectors, dictionaries
-   and tasks hold none, and functions hold none from outside. *)
+(* Whether a value of type [ty] holds a buffer. Vectors and dictionaries
+   hold none, and functions hold none from outside. A task's kind says
+   whether it does, as a vector's says whether it is a buffer. *)
 let rec held c ty : Once.held =
   match resolve c ty with
   | Var v -> if snd (state c v) = None then Generic else Never
-  | Con ("Vector", [ _; m ]) -> (
+  | Con (("Vector" | "Task"), [ _; m ]) -> (
       match resolve c m with Var _ -> Either | m -> if m = unique then Surely else Never)
-  | Con (("Dict" | "Task"), _) -> Never
+  | Con ("Dict", _) -> Never
   | Con (_, ts) -> List.fold_left (fun h t -> max h (held c t)) Never ts
   | Record r -> held c r
   | Row_extend (_, t, r) -> max (held c t) (held c r)
@@ -1399,6 +1412,19 @@ let signature env key =
           (Env.find ty env.types).ctors)
       (Env.find_opt key env.ctors)
 
+(* A task's kind: whether it holds a buffer. *)
+let kind_of c ty = match resolve c ty with Con ("Task", [ _; m ]) -> Some m | _ -> None
+
+(* The task the call [e] makes is of the kind [m]. *)
+let joined c (e : Ast.expr) m =
+  let fail why = Diagnostic.fail (Diagnostic.make ~why:"buffer-held" Type e.span why) in
+  match kind_of c (List.assq e c.got) with
+  | Some k -> (
+      try unify c k m with
+      | Unify (Held why) -> fail why
+      | Unify _ -> fail "this task holds a buffer, so it runs once, and goes where it may run again")
+  | None -> ()
+
 (* What Once needs of this check. *)
 let found c : Once.found =
   {
@@ -1408,6 +1434,9 @@ let found c : Once.found =
     held = held c;
     no_buffer = (fun ty why -> bufferless c (Bufferless why) ty);
     gives_fn = (fun e -> holds_fn (zonk c (List.assq e c.got)));
+    hold_task = (fun e -> joined c e unique);
+    same_kind = (fun ty e -> Option.iter (joined c e) (kind_of c ty));
+    task_of = (fun ty -> match resolve c ty with Con ("Task", [ a; _ ]) -> Some a | _ -> None);
     fn =
       (fun f ->
         match Env.find_opt f c.env.vars with
@@ -1422,9 +1451,9 @@ let found c : Once.found =
    functions given do. A plain -> [given] as an argument takes no action; one
    that gives a function is plain, and fits where an action could go:
    [plain] makes its variable. *)
-let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
-    (node : Reader.node) =
-  let parse_type ?(given = given) = parse_type ~given ~plain env var in
+let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?(kind = fun () -> shared)
+    env var (node : Reader.node) =
+  let parse_type ?(given = given) = parse_type ~given ~plain ~kind env var in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
   in
@@ -1449,6 +1478,7 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
         let args = Util.map_in_order (fun a -> parse_type a) args in
         match (key, args) with
         | "Buffer", [ a ] -> vector ~mode:unique a
+        | "Task", [ a ] -> Con ("Task", [ a; kind () ])
         | _ -> Con (key, args))
   in
   match node.form with
@@ -1508,7 +1538,7 @@ let written_type c w =
         Hashtbl.add vars v t;
         t
   in
-  parse_type c.env var w
+  parse_type ~kind:(fun () -> fresh c) c.env var w
 
 let json c = Con (type_key c.env "vastra.json/Json", [])
 
@@ -1803,7 +1833,8 @@ and infer_kind c (e : Ast.expr) =
   | Task_of x -> (
       let ty = infer c x in
       let result = fresh c in
-      let task = Con ("Task", [ result ]) in
+      let task = Con ("Task", [ result; fresh c ]) in
+      c.got <- (e, task) :: c.got;
       match resolve c ty with
       | Con ("Task", _) ->
           unify_at c task ty x.span Awaited;
@@ -1819,7 +1850,7 @@ and infer_kind c (e : Ast.expr) =
                ^ show_with (namer_of c) (zonk c other))))
   | Run task ->
       let result = fresh c in
-      unify_at c (Con ("Task", [ result ])) (infer c task) task.span Awaited;
+      unify_at c (Con ("Task", [ result; fresh c ])) (infer c task) task.span Awaited;
       result
   | Let { bindings; body; how } -> let_ c ~how e bindings body
   (* A par/let's bindings use none of each other's names (Analyze). *)
@@ -2283,7 +2314,7 @@ and call_type c (func : Ast.expr) func_ty name args span =
 (* A native's type: every lowercase name is a variable; integer, number,
    comparable and equatable (optionally followed by digits) are constrained
    ones, and so is child, a child of the html (Html msg). *)
-let native_scheme env (node : Reader.node) =
+let native_scheme ?(name = "") env (node : Reader.node) =
   let vars = ref [] in
   let rec var name span =
     match List.assoc_opt name !vars with
@@ -2333,23 +2364,38 @@ let native_scheme env (node : Reader.node) =
     | List items -> { n with form = List (List.map untold items) }
     | _ -> n
   in
-  let ty = parse_type ~plain env var (untold node) in
+  (* Each task's kind its own variable: a task holding a buffer may go where
+     one holding none can. *)
+  let kind () =
+    incr arrows;
+    var ("~task" ^ string_of_int !arrows) node.span
+  in
+  let ty = parse_type ~plain ~kind env var (untold node) in
   let told =
     Option.map
       (fun t ->
         let g = match var "told" node.span with Gen g -> g | _ -> assert false in
-        (g, parse_type ~plain env var t))
+        (g, parse_type ~plain ~kind env var t))
       !told
   in
   let a = Array.make (List.length !vars) None in
   List.iter (fun (_, (g, k)) -> a.(g) <- k) !vars;
-  (* Vectors, buffers, dictionaries and tasks hold no buffers. *)
+  (* Vectors, buffers and dictionaries hold no buffers. A task may, unless
+     what it is given to may stop it, losing the buffer. *)
+  let stops =
+    match name with
+    | "task/race" | "task/first-of" -> Some "a race may stop this task, which holds a buffer"
+    | "macro/later" | "macro/later-dropping" ->
+        Some "stop! may end this task, which holds a buffer"
+    | _ -> None
+  in
   let rec inside why = function
     | Gen g -> if a.(g) = None then a.(g) <- Option.map (fun w -> Bufferless w) why
     | Con ("Vector", [ t; _ ]) -> inside (Some "a vector cannot hold a buffer") t
-    | Con ((("Dict" | "Task") as n), ts) ->
-        let kind = if n = "Dict" then "dictionary" else "task" in
-        List.iter (inside (Some ("a " ^ kind ^ " cannot hold a buffer"))) ts
+    | Con ("Dict", ts) -> List.iter (inside (Some "a dictionary cannot hold a buffer")) ts
+    | Con ("Task", [ a; m ]) ->
+        inside why a;
+        inside (if stops = None then why else stops) m
     | Con (_, ts) -> List.iter (inside why) ts
     | Fun (ps, r, _) -> List.iter (inside None) (r :: ps)
     | Record r -> inside why r
@@ -2594,10 +2640,12 @@ let rec share c ty old =
     | _ -> ty
 
 (* Each vector or buffer in [ty], outside functions, a vector: at the top
-   level nothing comes after to make it a buffer. *)
-let rec as_vectors c ty =
+   level nothing comes after to make it a buffer. So with [tasks], after
+   Once, is each task holding none. *)
+let rec as_vectors ?(tasks = false) c ty =
+  let as_vectors = as_vectors ~tasks in
   match resolve c ty with
-  | Con ("Vector", [ a; m ]) ->
+  | Con ((("Vector" | "Task") as n), [ a; m ]) when n = "Vector" || tasks ->
       (match resolve c m with Var _ -> unify c m shared | _ -> ());
       as_vectors c a
   | Con (_, ts) -> List.iter (as_vectors c) ts
@@ -2635,7 +2683,7 @@ let handles c env (handler : Ast.expr) ~waits ty =
           | Fun ([], r, _) ->
               (* A handler that waits is a task; its value is what the task gives. *)
               let value =
-                match resolve c r with Con ("Task", [ a ]) when waits -> a | r -> r
+                match resolve c r with Con ("Task", [ a; _ ]) when waits -> a | r -> r
               in
               (match resolve c value with Con ("Task", _) -> unrun () | _ -> ());
               dropped c handler.span value "this handler's last line"
@@ -2776,6 +2824,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         Once.check ?self (found c) e
     | _ -> Once.takes
   in
+  as_vectors ~tasks:true c ty;
   (* A buffer lives only while code runs. *)
   (match top with
   | Def { name; _ } when held c ty = Surely ->

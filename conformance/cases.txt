@@ -2222,8 +2222,62 @@ buffer/to-vector
 (fn id [f] f)
 (fn peek [b::(Buffer Int)] ((id (fn [i] (get b i))) 0))
 
-;;; file: a-lifted-@-cannot-hold-a-buffer-from-outside
+;;; run: the-code-after-an-@-holds-its-functions-buffers
+frames.vas
+;;;; file: frames.vas
+(ns frames (:require [vastra.console :as console]))
+(fn frame [world n]
+  (if (= n 0)
+    (buffer/freeze world)
+    (do
+      (let t @(task/succeed n))
+      @(frame (update world 0 #(+ % t)) (dec n)))))
 (fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))
+(fn make [n] (task/succeed (buffer/repeat n 0)))
+(fn later-made [n] (let _ @(task/succeed n)) (buffer/repeat n 1))
+@(console/print (str @(frame (buffer/repeat 2 0) 3)))
+@(console/print (str @(f (buffer/from [4]))))
+(fn use-made [] (let made @(make 2)) (buffer/freeze (set made 0 7)))
+@(console/print (str @(use-made)))
+(let fresh (later-made 2))
+@(console/print (str [(buffer/freeze @fresh) (buffer/freeze @fresh)]))
+
+;;; file: a-task-holding-a-buffer-is-used-once
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+(fn twice []
+  (let next (frame (buffer/repeat 2 0)))
+  (let a @next)
+  (let b @next)
+  [a b])
+
+;;; file: a-task-giving-a-buffer-it-was-given-is-used-once
+(fn twice []
+  (let t (task/succeed (buffer/repeat 2 0)))
+  (let a @t)
+  (let b @t)
+  [(buffer/freeze a) (buffer/freeze b)])
+
+;;; file: a-race-cannot-stop-a-task-holding-a-buffer
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+(fn f [w::(Buffer Int)] @(task/race (task/map (frame w) count) (task/succeed 0)))
+
+;;; file: a-timeout-cannot-stop-a-task-holding-a-buffer
+(ns timeout (:require [vastra.clock :as clock]))
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+(fn f [w::(Buffer Int)] @(clock/timeout 1.0 (frame w)))
+
+;;; file: first-of-cannot-stop-a-task-holding-a-buffer
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+(fn f [w::(Buffer Int)] @(task/first-of [(frame w)]))
+
+;;; file: later-cannot-take-a-task-holding-a-buffer
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (let _ (set world 0 t)) unit)
+(fn start! [w::(Buffer Int)] @(later (frame w)))
+
+;;; file: the-code-after-an-@-holds-no-buffer-from-outside-its-function
+(fn f [w::(Buffer Int)]
+  (let g (fn [] (let t @(task/succeed 1)) (option/or (get w 0) t)))
+  @(g))
 
 ;;; file: generic-code-passes-a-buffer-on
 (fn pick [c a b] (if c a b))
@@ -2256,8 +2310,6 @@ buffer/to-vector
 ;;; file: a-dictionary-holds-no-buffer
 (dict/insert 1 (buffer/repeat 2 0) dict/empty)
 
-;;; file: a-task-holds-no-buffer
-(task/succeed (buffer/repeat 2 0))
 
 ;;; repl: a-function-redefined-to-take-rechecks-its-callers
 (fn peek [v] (option/or (get v 0) 0))

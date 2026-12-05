@@ -635,12 +635,6 @@
     "stderr": "",
     "stdout": "parse : (-> String (Result String Int))\n(Err \"not a number\") : (Result String Int)\n"
   },
-  "a-lifted-@-cannot-hold-a-buffer-from-outside": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a function cannot use up `b` from outside, since it holds a buffer\n --> a-lifted-@-cannot-hold-a-buffer-from-outside.vas:1:63\n  |\n1 | (fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))\n  |                                                               ^\n  = a function made inside may read a buffer from outside\n  = in this use of `@`\n",
-    "stdout": ""
-  },
   "a-line-that-does-nothing": {
     "exit": 1,
     "mode": "file",
@@ -995,6 +989,12 @@
     "stderr": "name error: unknown name `string/repeat`\n --> a-qualified-name-is-suggested-by-its-own-name.vas:1:2\n  |\n1 | (string/repeat \"a\" 3)\n  |  ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "a-race-cannot-stop-a-task-holding-a-buffer": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a race may stop this task, which holds a buffer\n --> a-race-cannot-stop-a-task-holding-a-buffer.vas:2:37\n  |\n2 | (fn f [w::(Buffer Int)] @(task/race (task/map (frame w) count) (task/succeed 0)))\n  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-race-of-three-tasks": {
     "exit": 0,
     "mode": "run",
@@ -1109,10 +1109,16 @@
     "stderr": "",
     "stdout": "score : Int\nhit! : (->! Int Unit)\nlater-hit : (Task Unit)\n0 : Int\n"
   },
-  "a-task-holds-no-buffer": {
+  "a-task-giving-a-buffer-it-was-given-is-used-once": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a task cannot hold a buffer\n --> a-task-holds-no-buffer.vas:1:15\n  |\n1 | (task/succeed (buffer/repeat 2 0))\n  |               ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `task/succeed`\n",
+    "stderr": "type error: `t` is a task holding a buffer, and `@` used it up before this\n --> a-task-giving-a-buffer-it-was-given-is-used-once.vas:4:11\n  |\n3 |   (let a @t)\n  |           - used up here\n4 |   (let b @t)\n  |           ^\n  = a task holding a buffer runs once\n",
+    "stdout": ""
+  },
+  "a-task-holding-a-buffer-is-used-once": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `next` is a task holding a buffer, and `@` used it up before this\n --> a-task-holding-a-buffer-is-used-once.vas:5:11\n  |\n4 |   (let a @next)\n  |           ---- used up here\n5 |   (let b @next)\n  |           ^^^^\n  = a task holding a buffer runs once\n",
     "stdout": ""
   },
   "a-task-on-a-line-without-at-does-nothing": {
@@ -1132,6 +1138,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Tally\ntally : (-> [Float] {:hits Int, :sum Float} Int {:hits Int, :sum Float})\n{:hits 3, :sum 8.0} : {:hits Int, :sum Float}\ngrow : (-> {:hits Int, :sum Float} number {:hits Int, :sum Float})\n{:hits 105, :sum 0.5} : {:hits Int, :sum Float}\n"
+  },
+  "a-timeout-cannot-stop-a-task-holding-a-buffer": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a race may stop this task, which holds a buffer\n --> a-timeout-cannot-stop-a-task-holding-a-buffer.vas:3:45\n  |\n3 | (fn f [w::(Buffer Int)] @(clock/timeout 1.0 (frame w)))\n  |                                             ^^^^^^^^^\n  = in argument 2 of `clock/timeout`\n",
+    "stdout": ""
   },
   "a-type-a-macro-writes-follows-the-same-rules": {
     "exit": 0,
@@ -1835,6 +1847,12 @@
     "stderr": "type error: the file's handlers don't take every message\n --> every-message-has-an-on.vas:3:1\n  |\n3 | (on Inc (set! n (inc n)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: Reset (add an on for it)\n",
     "stdout": ""
   },
+  "first-of-cannot-stop-a-task-holding-a-buffer": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a race may stop this task, which holds a buffer\n --> first-of-cannot-stop-a-task-holding-a-buffer.vas:2:41\n  |\n2 | (fn f [w::(Buffer Int)] @(task/first-of [(frame w)]))\n  |                                         ^^^^^^^^^^^\n  = in argument 1 of `task/first-of`\n",
+    "stdout": ""
+  },
   "first-of-races-a-vector": {
     "exit": 0,
     "mode": "run",
@@ -2392,6 +2410,12 @@
     "mode": "repl",
     "stderr": "",
     "stdout": "vastra> base : Int\nvastra> add-base : (-> Int Int)\nvastra> base : Int\nvastra> 101 : Int\nvastra> vastra> \n"
+  },
+  "later-cannot-take-a-task-holding-a-buffer": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: stop! may end this task, which holds a buffer\n --> later-cannot-take-a-task-holding-a-buffer.vas:2:38\n  |\n2 | (fn start! [w::(Buffer Int)] @(later (frame w)))\n  |                                      ^^^^^^^^^\n  = in this use of `later`\n",
+    "stdout": ""
   },
   "later-gives-the-running-task": {
     "exit": 0,
@@ -3831,6 +3855,18 @@
     "exit": 1,
     "mode": "file",
     "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:6\n  |\n4 |     @(later (task/succeed \"text\")\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
+    "stdout": ""
+  },
+  "the-code-after-an-@-holds-its-functions-buffers": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[6 0]\n5\n[7 0]\n[[1 1] [1 1]]\n"
+  },
+  "the-code-after-an-@-holds-no-buffer-from-outside-its-function": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: the code after this @ reads `w`, a buffer from outside its function\n --> the-code-after-an-@-holds-no-buffer-from-outside-its-function.vas:2:24\n  |\n2 |   (let g (fn [] (let t @(task/succeed 1)) (option/or (get w 0) t)))\n  |                        ^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "the-faster-task-wins-a-race": {
