@@ -1387,7 +1387,10 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
         match (f, args, List.map (len env) args) with
         | "buffer/repeat", [ n; _ ], _ -> exact n
         | ("map" | "map-indexed"), _, [ _; l ] -> l
-        | ("buffer/from" | "buffer/freeze" | "buffer/to-vector" | "buffer/copy"), _, [ l ] -> l
+        | ( ("buffer/from" | "buffer/freeze" | "buffer/to-vector" | "buffer/copy"),
+            _,
+            [ l ] ) ->
+            l
         | "range", [ b ], _ -> exact b
         | "range", [ a; b ], _ -> (
             match (exact a, exact b) with Is a, Is b -> Is (max 0 (b - a)) | _ -> Varies)

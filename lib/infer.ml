@@ -549,7 +549,8 @@ and bufferless c k ty =
       | _ -> ());
       bufferless c k a
   | Con ("Task", [ _; m ]) -> bufferless c k m
-  | Con ("unique", []) -> ( match k with Bufferless why -> raise (Unify (Held why)) | _ -> ())
+  | Con ("unique", []) -> (
+      match k with Bufferless why -> raise (Unify (Held why)) | _ -> ())
   | Con ("Dict", _) | Fun _ -> ()
   | Con (_, ts) -> List.iter (bufferless c k) ts
   | Record r -> bufferless c k r
@@ -648,7 +649,9 @@ and unify c a b =
        with Unify (Mismatch _) ->
          raise
            (Unify
-              (Held "this task holds a buffer, so it runs once, and this may run it again")));
+              (Held
+                 "this task holds a buffer, so it runs once, and this may run it \
+                  again")));
       inside (fun () -> unify c x y)
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
@@ -1422,7 +1425,10 @@ let joined c (e : Ast.expr) m =
   | Some k -> (
       try unify c k m with
       | Unify (Held why) -> fail why
-      | Unify _ -> fail "this task holds a buffer, so it runs once, and goes where it may run again")
+      | Unify _ ->
+          fail
+            "this task holds a buffer, so it runs once, and goes where it may run \
+             again")
   | None -> ()
 
 (* What Once needs of this check. *)
@@ -1436,16 +1442,19 @@ let found c : Once.found =
     gives_fn = (fun e -> holds_fn (zonk c (List.assq e c.got)));
     hold_task = (fun e -> joined c e unique);
     same_kind = (fun ty e -> Option.iter (joined c e) (kind_of c ty));
-    task_of = (fun ty -> match resolve c ty with Con ("Task", [ a; _ ]) -> Some a | _ -> None);
+    task_of =
+      (fun ty -> match resolve c ty with Con ("Task", [ a; _ ]) -> Some a | _ -> None);
     state =
       (fun n ->
         match Env.find_opt n c.env.vars with
-        | Some s when Env.mem n c.env.changing && not (List.mem_assoc n c.locals) -> Some s.ty
+        | Some s when Env.mem n c.env.changing && not (List.mem_assoc n c.locals) ->
+            Some s.ty
         | _ -> None);
     fn =
       (fun f ->
         match Env.find_opt f c.env.vars with
-        | Some s when not (List.mem_assoc f c.locals) -> { reads = s.reads; lends = s.lends }
+        | Some s when not (List.mem_assoc f c.locals) ->
+            { reads = s.reads; lends = s.lends }
         | _ -> Once.takes);
     shown = shown c.env;
     line = c.line;
@@ -2389,7 +2398,8 @@ let native_scheme ?(name = "") env (node : Reader.node) =
      what it is given to may stop it, losing the buffer. *)
   let stops =
     match name with
-    | "task/race" | "task/first-of" -> Some "a race may stop this task, which holds a buffer"
+    | "task/race" | "task/first-of" ->
+        Some "a race may stop this task, which holds a buffer"
     | "macro/later" | "macro/later-dropping" ->
         Some "stop! may end this task, which holds a buffer"
     | _ -> None
@@ -2820,7 +2830,8 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   as_vectors c ty;
   let fn =
     match top with
-    | Def { name; value = { kind = Fn _; _ } as e; _ } -> Once.check ~self:name.name (found c) e
+    | Def { name; value = { kind = Fn _; _ } as e; _ } ->
+        Once.check ~self:name.name (found c) e
     | Def { name; value = e; _ } -> Once.check ~named:name.name (found c) e
     | Expr e | On { handler = e; _ } | View { draw = e; _ } -> Once.check (found c) e
     | _ -> Once.takes

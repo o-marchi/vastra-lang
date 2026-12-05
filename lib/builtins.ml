@@ -513,7 +513,9 @@ let all =
     fn "buffer/to-vector" (function
       | [ Buffer v ] -> Vector (Array.copy v)
       | _ -> wrong "buffer/to-vector");
-    fn "buffer/copy" (function [ Buffer v ] -> Buffer (Array.copy v) | _ -> wrong "buffer/copy");
+    fn "buffer/copy" (function
+      | [ Buffer v ] -> Buffer (Array.copy v)
+      | _ -> wrong "buffer/copy");
     (* Dictionaries *)
     ("dict/empty", Dict []);
     fn "dict/insert" (function

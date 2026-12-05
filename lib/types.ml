@@ -310,7 +310,9 @@ let show_scheme ?plain ?shown ?width ?col (s : scheme) =
     | Fun (params, ret, e) when reads <> [] || lends <> [] ->
         let param (i, p) =
           let doc =
-            match List.assoc_opt i lends with Some m -> marked m [] p | None -> doc_with n p
+            match List.assoc_opt i lends with
+            | Some m -> marked m [] p
+            | None -> doc_with n p
           in
           if not (List.mem i reads) then doc
           else Pretty.Group { opening = "&"; items = [ doc ]; sep = ""; closing = "" }

@@ -66,12 +66,14 @@ let from_outside ?(part = Function) name span origin =
     match part with
     | Function ->
         Diagnostic.make ~why:"buffer-held" Type span
-          (Printf.sprintf "a function cannot use up `%s` from outside, since it holds a buffer"
-             name)
+          (Printf.sprintf
+             "a function cannot use up `%s` from outside, since it holds a buffer" name)
         |> Diagnostic.note "a function made inside may read a buffer from outside"
     | Binding ->
         Diagnostic.make ~why:"buffer-held" Type span
-          (Printf.sprintf "a par/let binding cannot use `%s` from outside, since it holds a buffer"
+          (Printf.sprintf
+             "a par/let binding cannot use `%s` from outside, since it holds a \
+              buffer"
              name)
   in
   Diagnostic.fail
@@ -139,7 +141,9 @@ let check found ?self ?named (e : expr) =
   let taken st =
     List.filter_map
       (fun id ->
-        match Ids.find_opt id st with Some (Some (_, span)) -> Some (id, span) | _ -> None)
+        match Ids.find_opt id st with
+        | Some (Some (_, span)) -> Some (id, span)
+        | _ -> None)
       states
   in
   (* At the end of [e], the state set back. *)
@@ -155,7 +159,8 @@ let check found ?self ?named (e : expr) =
         Diagnostic.fail
           (Diagnostic.make ~why:"buffer-held" Type span
              (Printf.sprintf "takes `%s`, and never sets it back" (Hashtbl.find names id))
-          |> Diagnostic.note "the file's state holds buffers: code takes one only to set! it back")
+          |> Diagnostic.note
+               "the file's state holds buffers: code takes one only to set! it back")
     | [], _ -> ()
   in
   (* [name] used up [by] someone, or only read. The state gives each id what
@@ -172,7 +177,8 @@ let check found ?self ?named (e : expr) =
               Diagnostic.fail
                 (Diagnostic.make Type span
                    (Printf.sprintf "`%s` is %s, and %s used it up before this" name
-                      (if found.task_of ty <> None then "a task holding a buffer" else "a buffer")
+                      (if found.task_of ty <> None then "a task holding a buffer"
+                       else "a buffer")
                       who)
                 |> Diagnostic.mark first "used up here"
                 |> Diagnostic.why "buffer-used-up"
@@ -217,8 +223,9 @@ let check found ?self ?named (e : expr) =
                 |> Diagnostic.mark first "used up here"
                 |> Diagnostic.why "buffer-used-up");
             found.no_buffer ty
-              (Printf.sprintf "`%s` is read by a function after its use, at line %d, so it \
-                               cannot be a buffer"
+              (Printf.sprintf
+                 "`%s` is read by a function after its use, at line %d, so it cannot be \
+                  a buffer"
                  name (found.line span.start))
         | _ -> ())
       holds
@@ -232,13 +239,15 @@ let check found ?self ?named (e : expr) =
         if found.held ty = Surely then
           Diagnostic.fail
             (Diagnostic.make ~why:"buffer-held" Type span
-               (if who = "`fn`" then Printf.sprintf "gives back a function that reads `%s`" name
+               (if who = "`fn`" then
+                  Printf.sprintf "gives back a function that reads `%s`" name
                 else Printf.sprintf "%s keeps a function that reads `%s`" who name)
             |> Diagnostic.note
-                 "a function reading a buffer from outside is called, or given to a call, \
-                  where it is made");
+                 "a function reading a buffer from outside is called, or given to a \
+                  call, where it is made");
         found.no_buffer ty
-          (Printf.sprintf "a function kept at line %d reads `%s`, so it cannot be a buffer"
+          (Printf.sprintf
+             "a function kept at line %d reads `%s`, so it cannot be a buffer"
              (found.line span.start) name))
       holds
   in
@@ -416,8 +425,8 @@ let check found ?self ?named (e : expr) =
         | Var f, (id, span) :: _ when String.ends_with ~suffix:"!" f ->
             Diagnostic.fail
               (Diagnostic.make ~why:"buffer-held" Type func.span
-                 (Printf.sprintf "`%s` is taken, and %s may change it" (Hashtbl.find names id)
-                    callee)
+                 (Printf.sprintf "`%s` is taken, and %s may change it"
+                    (Hashtbl.find names id) callee)
               |> Diagnostic.mark span "taken here")
         | _ -> ());
         (match (func.kind, args) with
@@ -430,8 +439,9 @@ let check found ?self ?named (e : expr) =
             | Never -> ()
             | _ ->
                 found.no_buffer gives
-                  (Printf.sprintf "a task holds what task/succeed gives it, at line %d, so it \
-                                   cannot be a buffer"
+                  (Printf.sprintf
+                     "a task holds what task/succeed gives it, at line %d, so it cannot \
+                      be a buffer"
                      (found.line x.span.start)))
         | _ -> ());
         st
@@ -495,7 +505,8 @@ let check found ?self ?named (e : expr) =
       List.fold_left
         (fun st (i, (e : expr)) ->
           match (e.kind, root e) with
-          | Var x, _ -> use scope st x e.span ~by:(if reads i then None else Some who) ~origin
+          | Var x, _ ->
+              use scope st x e.span ~by:(if reads i then None else Some who) ~origin
           | _, Some x when reads i -> use scope st x e.span ~by:None ~origin
           | _ -> st)
         st es
@@ -510,8 +521,9 @@ let check found ?self ?named (e : expr) =
               let name = Hashtbl.find names id in
               Diagnostic.fail
                 (Diagnostic.make ~why:"buffer-used-up" Type span
-                   (Printf.sprintf "%s takes `%s`, and the function given with it reads `%s`"
-                      who name name))
+                   (Printf.sprintf
+                      "%s takes `%s`, and the function given with it reads `%s`" who name
+                      name))
           | _ -> ())
         !lent;
       let call = Option.get call in
@@ -531,8 +543,9 @@ let check found ?self ?named (e : expr) =
     touched := [];
     reading := [];
     let scope, st =
-      List.fold_left (fun acc (p : binding) -> bind acc p.name (found.binding p)) (scope, st)
-        l.params
+      List.fold_left
+        (fun acc (p : binding) -> bind acc p.name (found.binding p))
+        (scope, st) l.params
     in
     let st = walk ~origin scope st who l.body in
     let mine = !touched @ !reading in
@@ -558,8 +571,8 @@ let check found ?self ?named (e : expr) =
           else (
             found.no_buffer ty
               (Printf.sprintf
-                 "the code after the @ at line %d holds `%s`, so it cannot be a buffer" line
-                 name);
+                 "the code after the @ at line %d holds `%s`, so it cannot be a buffer"
+                 line name);
             st))
         st
         (List.sort_uniq compare
@@ -616,7 +629,8 @@ let check found ?self ?named (e : expr) =
            (fun i (p : binding) ->
              match List.assoc p.name scope with
              | Held id
-               when Ids.find id st = None && found.held (Hashtbl.find types id) >= Either ->
+               when Ids.find id st = None && found.held (Hashtbl.find types id) >= Either
+               ->
                  [ i ]
              | _ -> [])
            l.params)
@@ -645,7 +659,7 @@ let check found ?self ?named (e : expr) =
   | Fn l -> fst (settle ?self ~own:states_own [] e l)
   | Var f when found.state f = None -> found.fn f
   (* The prompt reads the state it gives back, which it keeps as a vector. *)
-  | _ when named = None && Option.fold (root e) ~none:false ~some:(fun n -> own_state n) ->
+  | _ when named = None && Option.fold (root e) ~none:false ~some:own_state ->
       takes
   | _ ->
       set_back (walk ~origin:None (fst states_own) (snd states_own) "`fn`" e);
