@@ -31,7 +31,9 @@ and t =
 
 (* vars.(i) is the constraint of [Gen i]. [holds]: the literals a number
    variable [Gen i] must hold, as (i, (lowest, highest)). [reads]: the
-   parameters a function only reads, of those that may hold a buffer.
+   parameters a function only reads, of those that may hold a buffer;
+   [lends]: those written as functions that only read some of theirs, with
+   those.
    [told]: the variable a native is told by the type written on a let, and
    what it is when none is. *)
 type scheme = {
@@ -39,10 +41,11 @@ type scheme = {
   ty : t;
   holds : (int * (Z.t * Z.t)) list;
   reads : int list;
+  lends : (int * int list) list;
   told : (int * t) option;
 }
 
-let mono ty = { vars = [||]; ty; holds = []; reads = []; told = None }
+let mono ty = { vars = [||]; ty; holds = []; reads = []; lends = []; told = None }
 let con name = Con (name, [])
 let int = con "Int"
 let float = con "Float"
@@ -300,13 +303,15 @@ let show_scheme ?plain ?shown ?width ?col (s : scheme) =
   in
   let n = namer ?plain ~constr_of ?shown () in
   takes n s.ty;
-  (* A parameter the function only reads is marked &. *)
-  let doc =
-    match s.ty with
-    | Fun (params, ret, e) when s.reads <> [] ->
+  (* A parameter the function only reads is marked &, and so is one that a
+     function it is given only reads. *)
+  let rec marked reads lends = function
+    | Fun (params, ret, e) when reads <> [] || lends <> [] ->
         let param (i, p) =
-          let doc = doc_with n p in
-          if not (List.mem i s.reads) then doc
+          let doc =
+            match List.assoc_opt i lends with Some m -> marked m [] p | None -> doc_with n p
+          in
+          if not (List.mem i reads) then doc
           else Pretty.Group { opening = "&"; items = [ doc ]; sep = ""; closing = "" }
         in
         let params = Util.map_in_order param (List.mapi (fun i p -> (i, p)) params) in
@@ -314,7 +319,7 @@ let show_scheme ?plain ?shown ?width ?col (s : scheme) =
         Pretty.Group { opening = "(" ^ arrow n e ^ " "; items; sep = " "; closing = ")" }
     | ty -> doc_with n ty
   in
-  Pretty.render ?width ?col doc
+  Pretty.render ?width ?col (marked s.reads s.lends s.ty)
 
 (* The same type, as a redefinition keeps it. The fixed-width types a
    function's literals rule out are part of it, though they do not print, as
@@ -360,4 +365,13 @@ let rec holds_result = function
   | Con (_, ts) -> List.exists holds_result ts
   | Record row -> holds_result row
   | Row_extend (_, t, rest) -> holds_result t || holds_result rest
+  | _ -> false
+
+(* Whether a value of type [t] may hold a function: a function, or a task,
+   which holds the functions that run it. *)
+let rec holds_fn = function
+  | Con ("Task", _) | Fun _ -> true
+  | Con (_, ts) -> List.exists holds_fn ts
+  | Record row -> holds_fn row
+  | Row_extend (_, t, rest) -> holds_fn t || holds_fn rest
   | _ -> false

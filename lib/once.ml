@@ -1,9 +1,11 @@
 (* Used once: a name holding a buffer is used once on each path through
    the code, so set and update can change the buffer in place and no one sees
    the old value. Reads may come before that use: a read finishes before
-   anything changes. A function cannot hold a buffer from outside, and its
-   type says which parameters it only reads. Checked after inference, on the
-   types it found. *)
+   anything changes, and so does lending part of a map to a function that only
+   reads it. A function made inside may read a buffer from outside: it is a
+   read for as long as it can be called, so it is called or given to a call,
+   never kept. A function's type says which parameters it only reads. Checked
+   after inference, on the types it found. *)
 
 open Ast
 module Ids = Map.Make (Int)
@@ -12,42 +14,70 @@ module Ids = Map.Make (Int)
    (vector a), a vector or a buffer), or surely. *)
 type held = Never | Generic | Either | Surely
 
+(* What a function does with what it is given: the parameters it only reads,
+   and [lends], those written as functions that only read some of theirs,
+   (-> &G Int G), with those. *)
+type fn = { reads : int list; lends : (int * int list) list }
+
+let takes = { reads = []; lends = [] }
+
 (* What inference found. [line]: the line of a byte of the source. *)
 type found = {
   binding : binding -> Types.t; (* a parameter's or a let's *)
   pattern : pattern -> Types.t; (* a pattern variable's *)
   got : expr -> Types.t; (* what a get gives, what a vector holds *)
+  gives_fn : expr -> bool; (* a call's value may hold a function: a function or a task *)
   held : Types.t -> held;
   no_buffer : Types.t -> string -> unit; (* a type holds no buffer, and why *)
-  reads : string -> int list; (* the parameters a global function only reads *)
+  fn : string -> fn; (* a global function's *)
   shown : string -> string; (* a global name as typed here *)
   line : int -> int;
 }
+
+(* A written function type's parts without the & before a parameter it only
+   reads, and those parameters. *)
+let rec strip i = function
+  | ({ Reader.form = Symbol "&"; _ } : Reader.node) :: p :: rest ->
+      let ps, rs = strip (i + 1) rest in
+      (p :: ps, i :: rs)
+  | p :: rest ->
+      let ps, rs = strip (i + 1) rest in
+      (p :: ps, rs)
+  | [] -> ([], [])
+
+(* The parameters a written function type marks &. *)
+let marks : Reader.node option -> int list = function
+  | Some { form = List ({ form = Symbol ("->" | "->!" | "->?"); _ } :: parts); _ } ->
+      snd (strip 0 parts)
+  | _ -> []
 
 (* What uses a name from outside it: a function, or a par/let binding, which
    runs with the others. Each makes its own buffers. *)
 type part = Function | Binding
 
-(* [name], holding a buffer, used in a [part] from outside it; [origin]: the
-   macro that made the function, if one did. *)
+(* [name], holding a buffer, used up in a [part] from outside it; [origin]:
+   the macro that made the function, if one did. *)
 let from_outside ?(part = Function) name span origin =
-  let cannot =
-    match part with
-    | Function -> "a function cannot hold"
-    | Binding -> "a par/let binding cannot use"
-  in
   let d =
-    Diagnostic.make ~why:"buffer-held" Type span
-      (Printf.sprintf "%s `%s` from outside, since it holds a buffer" cannot name)
+    match part with
+    | Function ->
+        Diagnostic.make ~why:"buffer-held" Type span
+          (Printf.sprintf "a function cannot use up `%s` from outside, since it holds a buffer"
+             name)
+        |> Diagnostic.note "a function made inside may read a buffer from outside"
+    | Binding ->
+        Diagnostic.make ~why:"buffer-held" Type span
+          (Printf.sprintf "a par/let binding cannot use `%s` from outside, since it holds a buffer"
+             name)
   in
   Diagnostic.fail
     (Option.fold origin ~none:d ~some:(fun m ->
          Diagnostic.note (Printf.sprintf "in this use of `%s`" m) d))
 
 (* A name in scope: one that holds no buffer, one that may (an id), one from
-   outside the part being checked, or a local function, with the parameters
-   it only reads. *)
-type entry = Plain | Held of int | Outside of int * part | Local of int list
+   outside the part being checked, or a local function, with the buffers it
+   reads from outside, by id. *)
+type entry = Plain | Held of int | Outside of int * part | Local of fn * int list
 
 (* [scope] seen from inside a [part]. *)
 let outside part scope =
@@ -56,15 +86,28 @@ let outside part scope =
       (name, match entry with Held id | Outside (id, _) -> Outside (id, part) | e -> e))
     scope
 
-(* The parameters the function [e] only reads; [self] is its own name, if it
-   can call itself. *)
+(* The name a path of keys starts from: part of a map, lent as the map is. *)
+let rec root (e : expr) =
+  match e.kind with
+  | Var x -> Some x
+  | Get { record; _ } -> root record
+  | Read { target; path } when List.for_all (function Key _ -> true | At _ -> false) path
+    ->
+      root target
+  | _ -> None
+
+(* What the function [e] does with what it is given; [self] is its own name,
+   if it can call itself. *)
 let check found ?self (e : expr) =
-  let types = Hashtbl.create 16 in
+  let types = Hashtbl.create 16 and names = Hashtbl.create 16 in
+  (* The buffers from outside the functions being checked that they read. *)
+  let reading = ref [] in
   let bind (scope, st) name ty =
     if found.held ty = Never then ((name, Plain) :: scope, st)
     else
       let id = Hashtbl.length types in
       Hashtbl.add types id ty;
+      Hashtbl.add names id name;
       ((name, Held id) :: scope, Ids.add id None st)
   in
   (* [name] used up [by] someone, or only read. The state gives each id what
@@ -92,16 +135,75 @@ let check found ?self (e : expr) =
             st
         | None, Some who -> Ids.add id (Some (who, span)) st
         | None, None -> st)
+    | Some (Outside (id, Function)) when by = None ->
+        reading := id :: !reading;
+        st
     | Some (Outside (id, part)) ->
         let ty = Hashtbl.find types id in
         if found.held ty = Surely then from_outside ~part name span origin;
-        let does = match part with Function -> "holds" | Binding -> "uses" in
+        let does = match part with Function -> "uses up" | Binding -> "uses" in
         found.no_buffer ty
           (Printf.sprintf "a %s %s `%s` from outside, at line %d, so it cannot be a buffer"
              (if part = Function then "function" else "par/let binding")
              does name (found.line span.start));
         st
     | _ -> st
+  in
+  (* The buffers [holds], read by [what], a function that can still be called
+     at [span]: none of them used up. *)
+  let still st holds what (span : Reader.span) =
+    List.iter
+      (fun id ->
+        match Ids.find_opt id st with
+        | Some (Some (who, (first : Reader.span))) ->
+            let ty = Hashtbl.find types id and name = Hashtbl.find names id in
+            if found.held ty = Surely then
+              Diagnostic.fail
+                (Diagnostic.make Type span
+                   (Printf.sprintf "%s used `%s` up on line %d, and %s still reads it" who
+                      name (found.line first.start) what)
+                |> Diagnostic.mark first "used up here"
+                |> Diagnostic.why "buffer-used-up");
+            found.no_buffer ty
+              (Printf.sprintf "`%s` is read by a function after its use, at line %d, so it \
+                               cannot be a buffer"
+                 name (found.line span.start))
+        | _ -> ())
+      holds
+  in
+  (* A function reading the buffers [holds] from outside, kept by [who]: it
+     could be called after they change. *)
+  let kept who (span : Reader.span) holds =
+    List.iter
+      (fun id ->
+        let ty = Hashtbl.find types id and name = Hashtbl.find names id in
+        if found.held ty = Surely then
+          Diagnostic.fail
+            (Diagnostic.make ~why:"buffer-held" Type span
+               (if who = "`fn`" then Printf.sprintf "gives back a function that reads `%s`" name
+                else Printf.sprintf "%s keeps a function that reads `%s`" who name)
+            |> Diagnostic.note
+                 "a function reading a buffer from outside is called, or given to a call, \
+                  where it is made");
+        found.no_buffer ty
+          (Printf.sprintf "a function kept at line %d reads `%s`, so it cannot be a buffer"
+             (found.line span.start) name))
+      holds
+  in
+  (* The function given as argument [i] of [callee] reads what [fn] needs. *)
+  let fits callee (fn : fn) i reads (e : expr) =
+    match List.assoc_opt i fn.lends with
+    | Some wanted -> (
+        match List.find_opt (fun j -> not (List.mem j reads)) wanted with
+        | Some j ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-used-up" Type e.span
+                 (Printf.sprintf
+                    "%s takes a function that only reads its argument %d, and this one \
+                     takes it"
+                    callee (j + 1)))
+        | None -> ())
+    | None -> ()
   in
   (* Each branch from the same state; after them, a buffer is used up if one
      branch used it. *)
@@ -122,7 +224,12 @@ let check found ?self (e : expr) =
   let rec walk ~origin scope st who (e : expr) =
     let walk' = walk ~origin scope and together' = together ~origin scope in
     match e.kind with
-    | Var x -> use scope st x e.span ~by:(Some who) ~origin
+    | Var x -> (
+        match List.assoc_opt x scope with
+        | Some (Local (_, (_ :: _ as holds))) ->
+            kept who e.span holds;
+            st
+        | _ -> use scope st x e.span ~by:(Some who) ~origin)
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> st
     | Vector items -> (
         let st = together' st "a vector" items in
@@ -148,7 +255,7 @@ let check found ?self (e : expr) =
     | Change { value; _ } -> walk' st "`set!`" value
     | Send x -> walk' st "`send!`" x
     | Fn l ->
-        ignore (lambda scope e l);
+        kept who e.span (snd (lambda scope e l));
         st
     | Par_let { bindings; body } ->
         let part = outside Binding scope in
@@ -167,7 +274,9 @@ let check found ?self (e : expr) =
               match v.kind with
               | Fn l ->
                   let self = if how = Recursive then Some b.name else None in
-                  ((b.name, Local (settle ?self scope v l)) :: scope, st)
+                  let fn, holds = settle ?self scope v l in
+                  still st holds ("`" ^ b.name ^ "`") v.span;
+                  ((b.name, Local (fn, holds)) :: scope, st)
               | _ ->
                   let st = walk ~origin scope st "`let`" v in
                   bind (scope, st) b.name (found.binding b))
@@ -186,17 +295,24 @@ let check found ?self (e : expr) =
                walk ~origin scope st who body)
              clauses)
     | Call { func; args } ->
-        let callee, reads =
+        let callee, fn =
           match func.kind with
           | Var f -> (
               ( "`" ^ found.shown f ^ "`",
                 match List.assoc_opt f scope with
-                | Some (Local reads) -> reads
-                | Some _ -> []
-                | None -> found.reads f ))
-          | _ -> ("a call", [])
+                | Some (Local (fn, holds)) ->
+                    still st holds ("`" ^ f ^ "`") func.span;
+                    reading := holds @ !reading;
+                    fn
+                | Some _ -> takes
+                | None -> found.fn f ))
+          | Fn l ->
+              ignore (lambda scope func l);
+              ("a call", takes)
+          | _ -> ("a call", takes)
         in
-        together ~origin ~reads scope (walk' st "a call" func) callee args
+        let st = match func.kind with Var _ | Fn _ -> st | _ -> walk' st "a call" func in
+        together ~origin ~fn ~call:e scope st callee args
     | Quasi q ->
         let rec template st = function
           | Unquote x -> walk' st "`~`" x
@@ -210,24 +326,71 @@ let check found ?self (e : expr) =
         template st q
     | Await x | Task_of x | Run x -> walk' st who x
   (* [es] given together to [who]: each in turn, then the names among them
-     used up as [who] runs, so a read in a later one comes before. [who]
-     only reads those at [reads]. *)
-  and together ~origin ?(reads = []) scope st who es =
+     used up as [who] runs, so a read in a later one comes before. [fn] says
+     which [who] only reads; a function given reads what it holds as [who]
+     runs, and [call] may not give it back. *)
+  and together ~origin ?(fn = takes) ?call scope st who es =
+    let es = List.mapi (fun i e -> (i, e)) es in
+    let reads i = List.mem i fn.reads in
+    let lent = ref [] in
+    let given i (e : expr) (f : fn) holds =
+      fits who fn i f.reads e;
+      if holds <> [] then lent := holds @ !lent
+    in
     let st =
       List.fold_left
-        (fun st (e : expr) ->
-          match e.kind with Var _ -> st | _ -> walk ~origin scope st who e)
+        (fun st (i, (e : expr)) ->
+          match (e.kind, call) with
+          | Var x, _ ->
+              (match (List.assoc_opt x scope, call) with
+              | Some (Local (_, (_ :: _ as holds))), None -> kept who e.span holds
+              | Some (Local (f, holds)), _ ->
+                  reading := holds @ !reading;
+                  given i e f holds
+              | Some _, _ -> given i e takes []
+              | None, _ -> given i e (found.fn x) []);
+              st
+          | Fn l, Some _ ->
+              let f, holds = lambda scope e l in
+              given i e f holds;
+              st
+          | _ when reads i && root e <> None -> st
+          | _ -> walk ~origin scope st who e)
         st es
     in
-    List.fold_left
-      (fun st (i, (e : expr)) ->
-        match e.kind with
-        | Var x ->
-            let by = if List.mem i reads then None else Some who in
-            use scope st x e.span ~by ~origin
-        | _ -> st)
-      st
-      (List.mapi (fun i e -> (i, e)) es)
+    let before = st in
+    let st =
+      List.fold_left
+        (fun st (i, (e : expr)) ->
+          match (e.kind, root e) with
+          | Var x, _ -> use scope st x e.span ~by:(if reads i then None else Some who) ~origin
+          | _, Some x when reads i -> use scope st x e.span ~by:None ~origin
+          | _ -> st)
+        st es
+    in
+    if !lent <> [] then (
+      (* What the call itself uses up, its function can't read. *)
+      List.iter
+        (fun id ->
+          match (Ids.find_opt id before, Ids.find_opt id st) with
+          | Some None, Some (Some (_, (span : Reader.span)))
+            when found.held (Hashtbl.find types id) = Surely ->
+              let name = Hashtbl.find names id in
+              Diagnostic.fail
+                (Diagnostic.make ~why:"buffer-used-up" Type span
+                   (Printf.sprintf "%s takes `%s`, and the function given with it reads `%s`"
+                      who name name))
+          | _ -> ())
+        !lent;
+      let call = Option.get call in
+      still st !lent "the function given here" call.span;
+      if found.gives_fn call then
+          Diagnostic.fail
+            (Diagnostic.make ~why:"buffer-held" Type call.span
+               (Printf.sprintf
+                  "%s may give back the function it is given, which reads `%s`" who
+                  (Hashtbl.find names (List.hd !lent)))));
+    st
   (* get, set and update: the target, the path and the last argument,
      then the target is read, or used up [by] the change. *)
   and changed ~origin scope st (target : expr) path last by =
@@ -241,39 +404,56 @@ let check found ?self (e : expr) =
     let st = List.fold_left (fun st v -> walk ~origin scope st who v) st last in
     match target.kind with Var x -> use scope st x target.span ~by ~origin | _ -> st
   (* A function's body, from its parameters: what it holds from outside is
-     outside. Gives the parameters it only reads, of those that may hold a
-     buffer. *)
+     outside. Gives what it does with its parameters, of those that may hold
+     a buffer, and the buffers it reads from outside. *)
   and lambda scope (fn : expr) (l : lambda) =
+    let start = Hashtbl.length types and around = !reading in
+    reading := [];
     let scope, st =
       List.fold_left
-        (fun acc (p : binding) -> bind acc p.name (found.binding p))
+        (fun acc (p : binding) ->
+          match marks p.written with
+          | [] -> bind acc p.name (found.binding p)
+          | reads -> ((p.name, Local ({ takes with reads }, [])) :: fst acc, snd acc))
         (outside Function scope, Ids.empty) l.params
     in
     let st = walk ~origin:fn.origin scope st "`fn`" l.body in
-    List.concat
-      (List.mapi
-         (fun i (p : binding) ->
-           match List.assoc p.name scope with
-           | Held id
-             when Ids.find id st = None && found.held (Hashtbl.find types id) >= Either ->
-               [ i ]
-           | _ -> [])
-         l.params)
+    let holds = List.sort_uniq compare (List.filter (fun id -> id < start) !reading) in
+    reading := holds @ around;
+    let reads =
+      List.concat
+        (List.mapi
+           (fun i (p : binding) ->
+             match List.assoc p.name scope with
+             | Held id
+               when Ids.find id st = None && found.held (Hashtbl.find types id) >= Either ->
+                 [ i ]
+             | _ -> [])
+           l.params)
+    in
+    let lends =
+      List.concat
+        (List.mapi
+           (fun i (p : binding) -> match marks p.written with [] -> [] | m -> [ (i, m) ])
+           l.params)
+    in
+    ({ reads; lends }, holds)
   (* A function that calls itself reads what it reads, assuming its calls to
      itself read all they can: fewer and fewer, until that holds. *)
   and settle ?self scope fn l =
     let rec go assumed =
       let inner =
-        Option.fold self ~none:scope ~some:(fun n -> (n, Local assumed) :: scope)
+        Option.fold self ~none:scope ~some:(fun n ->
+            (n, Local ({ takes with reads = assumed }, [])) :: scope)
       in
-      let reads = lambda inner fn l in
-      if self = None || reads = assumed then reads else go reads
+      let ((f, _) as result) = lambda inner fn l in
+      if self = None || f.reads = assumed then result else go f.reads
     in
     go (List.mapi (fun i _ -> i) l.params)
   in
   match e.kind with
-  | Fn l -> settle ?self [] e l
-  | Var f -> found.reads f
+  | Fn l -> fst (settle ?self [] e l)
+  | Var f -> found.fn f
   | _ ->
       ignore (walk ~origin:None [] Ids.empty "`fn`" e);
-      []
+      takes

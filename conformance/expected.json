@@ -95,10 +95,22 @@
     "stderr": "type error: `map` acts here because the function given does: write `map!`\n --> a-call-given-an-action-shows-a-!.vas:2:1\n  |\n2 | (map (fn [points] (set! score (+ score points))) [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! (fn [points] (set! score (+ score points))) [1 2 3])\n",
     "stdout": ""
   },
+  "a-call-may-not-give-back-a-function-reading-a-buffer": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `id` may give back the function it is given, which reads `b`\n --> a-call-may-not-give-back-a-function-reading-a-buffer.vas:2:29\n  |\n2 | (fn peek [b::(Buffer Int)] ((id (fn [i] (get b i))) 0))\n  |                             ^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-call-of-an-unnamed-action": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this call changes the file's names, but shows no !\n --> a-call-of-an-unnamed-action.vas:4:1\n  |\n4 | ((:jump moves) 2)\n  | ^^^^^^^^^^^^^^^^^\n  = name the function first, with a !: (let jump! (:jump moves))\n",
+    "stdout": ""
+  },
+  "a-call-takes-what-the-function-given-with-it-reads": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `reduce` takes `g`, and the function given with it reads `g`\n --> a-call-takes-what-the-function-given-with-it-reads.vas:2:64\n  |\n2 |   (reduce (fn [g2 i] (set g2 :x i (option/or (get g :x 0) 0))) g (range 0 n)))\n  |                                                                ^\n",
     "stdout": ""
   },
   "a-call-that-acts-shows-a-!": {
@@ -329,10 +341,10 @@
     "stderr": "",
     "stdout": "scaled-at : (-> &(vector integer) Int integer integer)\nsoft : (-> &(vector integer) integer)\nhard : (-> &(vector integer) integer)\n2 : Int\n922337203685477580800 : Int\n"
   },
-  "a-function-cannot-hold-a-buffer-from-outside": {
+  "a-function-cannot-use-up-a-buffer-from-outside": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a function cannot hold `screen` from outside, since it holds a buffer\n --> a-function-cannot-hold-a-buffer-from-outside.vas:3:21\n  |\n3 |   (map (fn [i] (set screen i 7)) [0 1 2]))\n  |                     ^^^^^^\n",
+    "stderr": "type error: a function cannot use up `screen` from outside, since it holds a buffer\n --> a-function-cannot-use-up-a-buffer-from-outside.vas:3:37\n  |\n3 |   (map (fn [i] (option/or (get (set screen i 7) i) 0)) [0 1 2]))\n  |                                     ^^^^^^\n  = a function made inside may read a buffer from outside\n",
     "stdout": ""
   },
   "a-function-changing-a-name-is-not-generic-in-it": {
@@ -359,6 +371,12 @@
     "stderr": "",
     "stdout": "spread : (-> number number number)\nplace : (-> Float Int Int)\n12000057 : Int\n-3000008999999999999993 : Int\n1000002999999999983222733668366 : Int\n"
   },
+  "a-function-given-as-an-argument-keeps-its-&": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "add-at : (-> &(vector number) number Int number)\ntwice : (-> (-> &(Buffer Int) a Int a) &(Buffer Int) a a)\nagain : (-> (-> &(Buffer Int) Int Int Int) &(Buffer Int) Int)\n[11 6] : [Int]\n"
+  },
   "a-function-gives-what-its-body-can": {
     "exit": 0,
     "mode": "file",
@@ -368,8 +386,14 @@
   "a-function-made-inside-holds-no-buffer": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a function holds `x` from outside, at line 1, so it cannot be a buffer\n --> a-function-made-inside-holds-no-buffer.vas:2:8\n  |\n2 | (const (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `const`\n",
+    "stderr": "type error: a function uses up `x` from outside, at line 1, so it cannot be a buffer\n --> a-function-made-inside-holds-no-buffer.vas:2:8\n  |\n2 | (const (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `const`\n",
     "stdout": ""
+  },
+  "a-function-made-inside-reads-a-buffer-from-outside": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "draw-rain : (-> (vector number) &{:drops (vector1 number), :raining Int | r} (vector number))\nrows : (-> &{:scent (vector number) | r} [number])\n[7 8 0] : [Int]\n[1 2 3] : [Int]\n{:seen [4 6], :screen [4 5 6]} : {:seen [Int], :screen [Int]}\nkeep : (-> [a] (-> Int (Option a)))\n"
   },
   "a-function-map-is-given-by-name-takes-the-vectors-numbers": {
     "exit": 0,
@@ -394,6 +418,24 @@
     "mode": "file",
     "stderr": "",
     "stdout": "twice : (->? (->? a a) a a)\nsquare : (-> number number)\nkeep : (-> a a)\npaint : (-> (vector a) Int a (vector a))\neach : (->? a (->? a number a) number a)\n100000000000000000000 : Int\n7 : Int\n9223372037000250000 : Int\n[0 300 600] : [Int]\n[0 1180591620717411303424 2361183241434822606848] : [Int]\n"
+  },
+  "a-function-reading-a-buffer-is-not-given-back": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: gives back a function that reads `g`\n --> a-function-reading-a-buffer-is-not-given-back.vas:1:39\n  |\n1 | (fn reader [g::{:drops (Buffer Int)}] (fn [i] (get g :drops i)))\n  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a function reading a buffer from outside is called, or given to a call, where it is made\n",
+    "stdout": ""
+  },
+  "a-function-reading-a-buffer-is-not-stored": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a map keeps a function that reads `b`\n --> a-function-reading-a-buffer-is-not-stored.vas:1:38\n  |\n1 | (fn readers [b::(Buffer Int)] {:peek (fn [i] (get b i))})\n  |                                      ^^^^^^^^^^^^^^^^^^\n  = a function reading a buffer from outside is called, or given to a call, where it is made\n",
+    "stdout": ""
+  },
+  "a-function-reads-a-buffer-only-while-it-is-unchanged": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `set` used `screen` up on line 4, and `peek` still reads it\n --> a-function-reads-a-buffer-only-while-it-is-unchanged.vas:5:4\n  |\n4 |   (let after (set screen 0 9))\n  |                   ------ used up here\n5 |   (peek 0))\n  |    ^^^^\n",
+    "stdout": ""
   },
   "a-function-reads-a-let-below-it": {
     "exit": 0,
@@ -435,6 +477,12 @@
     "exit": 1,
     "mode": "file",
     "stderr": "type error: `cancel` changes the file's names: name it `cancel!`\n --> a-function-that-stops-a-task-ends-in-!.vas:1:22\n  |\n1 | (fn cancel [running] (stop! running))\n  |                      ^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
+    "stdout": ""
+  },
+  "a-function-that-takes-does-not-fit-an-&": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `twice` takes a function that only reads its argument 1, and this one takes it\n --> a-function-that-takes-does-not-fit-an-&.vas:2:8\n  |\n2 | (twice (fn [b n] (option/or (get (buffer/freeze b) 0) n)) (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "a-function-that-takes-uses-a-buffer-up": {
@@ -590,7 +638,7 @@
   "a-lifted-@-cannot-hold-a-buffer-from-outside": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a function cannot hold `b` from outside, since it holds a buffer\n --> a-lifted-@-cannot-hold-a-buffer-from-outside.vas:1:63\n  |\n1 | (fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))\n  |                                                               ^\n  = in this use of `@`\n",
+    "stderr": "type error: a function cannot use up `b` from outside, since it holds a buffer\n --> a-lifted-@-cannot-hold-a-buffer-from-outside.vas:1:63\n  |\n1 | (fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))\n  |                                                               ^\n  = a function made inside may read a buffer from outside\n  = in this use of `@`\n",
     "stdout": ""
   },
   "a-line-that-does-nothing": {
@@ -1913,10 +1961,10 @@
     "stderr": "syntax error: fn needs a parameter vector and a body\n --> fn-without-params.vas:1:1\n  |\n1 | (fn)\n  | ^^^^\n  = for example: (fn [params] body)\n",
     "stdout": ""
   },
-  "for-cannot-hold-a-buffer-from-outside": {
+  "for-cannot-use-up-a-buffer-from-outside": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a function cannot hold `screen` from outside, since it holds a buffer\n --> for-cannot-hold-a-buffer-from-outside.vas:3:25\n  |\n3 |   (for [i [0 1 2]] (set screen i 7)))\n  |                         ^^^^^^\n  = in this use of `for`\n",
+    "stderr": "type error: a function cannot use up `screen` from outside, since it holds a buffer\n --> for-cannot-use-up-a-buffer-from-outside.vas:3:41\n  |\n3 |   (for [i [0 1 2]] (option/or (get (set screen i 7) i) 0)))\n  |                                         ^^^^^^\n  = a function made inside may read a buffer from outside\n  = in this use of `for`\n",
     "stdout": ""
   },
   "for-two-bindings": {
@@ -3022,6 +3070,12 @@
     "mode": "file",
     "stderr": "type error: `par/map` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> par_map-takes-no-action.vas:3:11\n  |\n3 | (par/map! hit! [1 2 3])\n  |           ^^^^\n  = in argument 1 of `par/map`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
+  },
+  "part-of-a-map-is-lent-to-a-function-that-reads-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "at : (-> &(vector number) Int number)\nends : (-> &{:scent (vector number) | r} number)\n[4 2 3] : [Int]\n"
   },
   "paths-through-keys-that-may-be-missing": {
     "exit": 0,

@@ -205,7 +205,6 @@ type checker = {
   stand_ins : (int, Types.t) Hashtbl.t; (* an unknown's variable in this check *)
   named : (int, int * string) Hashtbl.t; (* and back: a variable's unknown *)
   opened : int option; (* a fixed unknown taken as open, to see if an error is over it *)
-  mutable outside : (string * scheme) list; (* the locals from outside the function *)
   mutable around : (string * scheme) list;
       (* the same, for the function as written: the functions @ makes are not *)
   mutable making : string list; (* the names functions made in a let's value use *)
@@ -247,7 +246,6 @@ let checker env =
     stand_ins = Hashtbl.create 4;
     named = Hashtbl.create 4;
     opened = None;
-    outside = [];
     around = [];
     making = [];
     made = [];
@@ -356,7 +354,7 @@ let generalize c ty =
         Option.map (fun ((lo, _), (hi, _)) -> (g, (lo, hi))) (Hashtbl.find_opt c.holds v))
       !gens
   in
-  { vars; ty; holds; reads = []; told = None }
+  { vars; ty; holds; reads = []; lends = []; told = None }
 
 (* The variables of [ty] that [generalize] quantifies and a generic function
    is told, in the order of its scheme. *)
@@ -1302,10 +1300,6 @@ let lookup c (e : Ast.expr) name =
       later c (fun () -> use (List.map (fun v -> Ast.Hidden v) (told_vars c s.ty)));
       s.ty
   | Some s ->
-      (* Known to hold a buffer, a name from outside the function is refused
-         now; Once refuses the others. *)
-      if List.exists (fun (_, o) -> o == s) c.outside && held c s.ty = Surely then
-        Once.from_outside name span c.origin;
       generic s
   | None when Env.mem name c.env.suspended ->
       let cause = Env.find name c.env.suspended in
@@ -1413,11 +1407,12 @@ let found c : Once.found =
     got = (fun e -> List.assq e c.got);
     held = held c;
     no_buffer = (fun ty why -> bufferless c (Bufferless why) ty);
-    reads =
+    gives_fn = (fun e -> holds_fn (zonk c (List.assq e c.got)));
+    fn =
       (fun f ->
         match Env.find_opt f c.env.vars with
-        | Some s when not (List.mem_assoc f c.locals) -> s.reads
-        | _ -> []);
+        | Some s when not (List.mem_assoc f c.locals) -> { reads = s.reads; lends = s.lends }
+        | _ -> Once.takes);
     shown = shown c.env;
     line = c.line;
   }
@@ -1469,6 +1464,8 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
         | "->?" -> var "->?" span
         | _ -> if given then Types.plain else plain ()
       in
+      (* & marks a parameter only read, which Once checks. *)
+      let parts = fst (Once.strip 0 parts) in
       let parts = List.mapi (fun i p -> (i = List.length parts - 1, p)) parts in
       match
         List.rev
@@ -1875,7 +1872,10 @@ and infer_kind c (e : Ast.expr) =
                   "no step of this with gives a value this clause takes")
          | None -> ());
       Option.get !result
-  | Call { func; args } -> infer_call c func args e.span
+  | Call { func; args } ->
+      let ty = infer_call c func args e.span in
+      c.got <- (e, ty) :: c.got;
+      ty
   | Quote _ -> con "Form"
   | Quasi q ->
       let rec template = function
@@ -2121,13 +2121,12 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
       written c p.name p.written t p.name_span;
       c.bound <- (p, t) :: c.bound)
     l.params params;
-  let outside = c.outside and origin' = c.origin and around = c.around in
+  let origin' = c.origin and around = c.around in
   let place = c.place and plain = c.plain in
   let acted = c.acts and calls = c.calls and params_around = c.params in
   c.acts <- fresh c;
   c.calls <- [];
   let schemes = List.map (fun (n, t) -> (n, mono t)) params in
-  c.outside <- c.locals;
   (* A function @ makes runs when the task does, as part of the one written. *)
   (match (origin, c.place) with
   | Some "@", In_fn f -> c.place <- In_fn { f with waiting = true }
@@ -2154,7 +2153,6 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.params <- params_around;
   c.place <- place;
   c.plain <- plain;
-  c.outside <- outside;
   c.around <- around;
   c.origin <- origin';
   Option.iter
@@ -2316,16 +2314,7 @@ let native_scheme env (node : Reader.node) =
   let node, reads =
     match node.form with
     | List (({ form = Symbol ("->" | "->!" | "->?"); _ } as arrow) :: parts) ->
-        let rec strip i = function
-          | ({ Reader.form = Symbol "&"; _ } : Reader.node) :: p :: rest ->
-              let ps, rs = strip (i + 1) rest in
-              (p :: ps, i :: rs)
-          | p :: rest ->
-              let ps, rs = strip (i + 1) rest in
-              (p :: ps, rs)
-          | [] -> ([], [])
-        in
-        let parts, reads = strip 0 parts in
+        let parts, reads = Once.strip 0 parts in
         ({ node with form = List (arrow :: parts) }, reads)
     | _ -> (node, [])
   in
@@ -2370,7 +2359,7 @@ let native_scheme env (node : Reader.node) =
     | _ -> ()
   in
   inside None ty;
-  { vars = a; ty; holds = []; reads; told }
+  { vars = a; ty; holds = []; reads; lends = []; told }
 
 type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
 
@@ -2776,7 +2765,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   (match top with Def { name; value; _ } -> named_right c name value ty | _ -> ());
   c.level <- 0;
   as_vectors c ty;
-  let reads =
+  let fn =
     match top with
     | Expr e | Def { value = e; _ } ->
         let self =
@@ -2785,7 +2774,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
           | _ -> None
         in
         Once.check ?self (found c) e
-    | _ -> []
+    | _ -> Once.takes
   in
   (* A buffer lives only while code runs. *)
   (match top with
@@ -2839,7 +2828,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
               (Types.show_scheme ~plain:true ~shown:(shown c.env) scheme))
         |> Diagnostic.note
              "set! changes it, so it holds one type: give it a starting value fixing it")
-  | _, scheme -> ({ scheme with reads }, env)
+  | _, scheme -> ({ scheme with reads = fn.reads; lends = fn.lends }, env)
 
 (* [general]: an expression's most general type, as :type shows it without
    running it. [use]: how an error names this check, if it fixes a name's

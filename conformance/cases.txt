@@ -2154,15 +2154,73 @@ buffer/to-vector
   [screen after])
 (mark (buffer/repeat 3 0))
 
-;;; file: a-function-cannot-hold-a-buffer-from-outside
+;;; file: a-function-cannot-use-up-a-buffer-from-outside
 (do
   (let screen (buffer/repeat 3 0))
-  (map (fn [i] (set screen i 7)) [0 1 2]))
+  (map (fn [i] (option/or (get (set screen i 7) i) 0)) [0 1 2]))
 
-;;; file: for-cannot-hold-a-buffer-from-outside
+;;; file: for-cannot-use-up-a-buffer-from-outside
 (do
   (let screen (buffer/repeat 3 0))
-  (for [i [0 1 2]] (set screen i 7)))
+  (for [i [0 1 2]] (option/or (get (set screen i 7) i) 0)))
+
+;;; file: part-of-a-map-is-lent-to-a-function-that-reads-it
+(fn at [m i] (option/or (get m i) 0))
+(fn ends [g] (+ (at (get g :scent) 0) (at (:scent g) 2)))
+(do
+  (let g {:scent (buffer/from [1 2 3]) :n 0})
+  (let total (ends g))
+  (buffer/freeze (set (get (set g :n total) :scent) 0 total)))
+
+;;; file: a-function-given-as-an-argument-keeps-its-&
+(fn add-at [g acc i] (+ acc (option/or (get g i) 0)))
+(fn twice [visit::(-> &(Buffer Int) a Int a) g acc]
+  (visit g (visit g acc 0) 1))
+(fn again [visit::(-> &(Buffer Int) Int Int Int) g] (twice visit g 0))
+(do
+  (let b (buffer/from [5 6]))
+  (let total (again add-at b))
+  (buffer/freeze (set b 0 total)))
+
+;;; file: a-function-that-takes-does-not-fit-an-&
+(fn twice [visit::(-> &(Buffer Int) Int Int) g] (visit g (visit g 0)))
+(twice (fn [b n] (option/or (get (buffer/freeze b) 0) n)) (buffer/repeat 2 0))
+
+;;; file: a-function-made-inside-reads-a-buffer-from-outside
+(fn draw-rain [frame g]
+  (reduce (fn [frame i] (set frame i (option/or (get g :drops i) 0)))
+          frame (range 0 (get g :raining))))
+(fn rows [g] (par/map (fn [i] (option/or (get g :scent i) 0)) [0 1 2]))
+(buffer/freeze (draw-rain (buffer/repeat 3 0) {:drops (buffer/from [7 8 9]) :raining 2}))
+(rows {:scent (buffer/from [1 2 3])})
+(do
+  (let screen (buffer/from [4 5 6]))
+  (let peek (fn [i] (option/or (get screen i) 0)))
+  (let seen (map peek [0 2]))
+  (let first (peek 0))
+  {:seen seen :screen (buffer/freeze (set screen 0 first))})
+(fn keep [v] (fn [i] (get v i)))
+
+;;; file: a-function-reads-a-buffer-only-while-it-is-unchanged
+(do
+  (let screen (buffer/repeat 3 0))
+  (let peek (fn [i] (get screen i)))
+  (let after (set screen 0 9))
+  (peek 0))
+
+;;; file: a-call-takes-what-the-function-given-with-it-reads
+(fn spread [g::{:x (Buffer Int)} n]
+  (reduce (fn [g2 i] (set g2 :x i (option/or (get g :x 0) 0))) g (range 0 n)))
+
+;;; file: a-function-reading-a-buffer-is-not-given-back
+(fn reader [g::{:drops (Buffer Int)}] (fn [i] (get g :drops i)))
+
+;;; file: a-function-reading-a-buffer-is-not-stored
+(fn readers [b::(Buffer Int)] {:peek (fn [i] (get b i))})
+
+;;; file: a-call-may-not-give-back-a-function-reading-a-buffer
+(fn id [f] f)
+(fn peek [b::(Buffer Int)] ((id (fn [i] (get b i))) 0))
 
 ;;; file: a-lifted-@-cannot-hold-a-buffer-from-outside
 (fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))
