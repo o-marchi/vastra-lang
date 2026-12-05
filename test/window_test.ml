@@ -109,4 +109,9 @@ let () =
   | Error d -> check (Diagnostic.render d several "test") false);
   check "a window's view follows a module's names"
     (List.map (fun p -> p.(0)) !shown = [ 1l; 2l ]);
+  (* A native build's view gives its pixels as they are. *)
+  let pixels = Bigarray.(Array1.create int32 c_layout 3) in
+  Vastra_window.fill pixels (Value.Opaque (Rt.Pixels [| 1; 0xff102030 |]));
+  check "a native view's pixels are read as they are, too few leaving black"
+    (Array.init 3 (fun i -> pixels.{i}) = [| 1l; Int32.of_int 0xff102030; 0l |]);
   if !failures > 0 then exit 1

@@ -68,6 +68,12 @@ let fill pixels = function
         pixels.{i} <- (match v.(i) with Fixed (_, x) -> x | _ -> wrong ())
       done;
       Bigarray.Array1.(fill (sub pixels n (dim pixels - n)) 0l)
+  | Opaque (Rt.Pixels v) ->
+      let n = min (Array.length v) (Bigarray.Array1.dim pixels) in
+      for i = 0 to n - 1 do
+        pixels.{i} <- Int32.of_int v.(i)
+      done;
+      Bigarray.Array1.(fill (sub pixels n (dim pixels - n)) 0l)
   | _ -> wrong ()
 
 (* The window's frames, once the file that opened it has run: each

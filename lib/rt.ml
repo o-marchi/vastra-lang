@@ -43,6 +43,9 @@ let wrap (f : Num.fixed) x =
   | I32 -> (x lsl 31) asr 31
 
 let fixed_value f x = Fixed (f, Int32.of_int x)
+
+(* A window's pixels as a native view gives them, which the window reads as they are. *)
+type Value.opaque += Pixels of int array
 let fixed_of_z f n = wrap f (Int32.to_int (Num.of_z f n))
 
 (* [i] as an index into [n] elements, or -1 outside them. *)

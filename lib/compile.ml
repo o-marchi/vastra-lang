@@ -4703,11 +4703,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           window (want [] RValue handler)
           ^ say shown text )
     | View { place; draw; _ } ->
+        (* A window's pixels go to it as they are, not boxed one by one. *)
+        let draw =
+          match rep_e draw with
+          | RFn ([], RArray (RFixed U32, _)) as r ->
+              p "(let f = %s in Value.Builtin { builtin_name = \"\"; \
+                 run = (fun _ -> Value.Opaque (Rt.Pixels (f ()))) })"
+                (want [] r draw)
+          | _ -> want [] RValue draw
+        in
         ( "",
           p
           "Value.views := !Value.views @ [ { Value.at = None; place = %s; draw = %s } \
            ];\n"
-          (want [] RValue place) (want [] RValue draw)
+          (want [] RValue place) draw
           ^ say shown text )
     | Ns { name; imports; _ } ->
         ( "",
