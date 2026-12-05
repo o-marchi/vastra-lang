@@ -179,6 +179,9 @@ NATIVE_ONLY = {
     "native-modules-run-natively",  # built for JavaScript, the :require is refused
     "es-modules-need-javascript",  # built for JavaScript, the module is imported
     "a-window-runs-frames-until-it-closes",
+    "a-window-view-gives-a-buffer-it-reads",
+    "what-a-view-makes-is-made-again-but-not-what-a-handler-keeps",
+    "a-window-view-cannot-take-the-files-buffer",
     "window-events-need-no-on-each",
     "window-events-cannot-be-sent",
     "a-desktop-window-shows-a-page",

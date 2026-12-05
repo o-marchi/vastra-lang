@@ -105,10 +105,11 @@ let rec root (e : expr) =
 (* What a read after an @ in a branch is said to have used a buffer up by. *)
 let after_at = "the code after the @"
 
-(* What the function [e] does with what it is given; [self] is its own name,
-   if it can call itself; [named]: the definition it is the value of, and
-   whether that may hold a buffer, as a name the file's code set!s may. *)
-let check found ?self ?named (e : expr) =
+(* What the function [e], a view's if [view], does with what it is given;
+   [self] is its own name, if it can call itself; [named]: the definition it
+   is the value of, and whether that may hold a buffer, as a name the file's
+   code set!s may. *)
+let check found ?self ?named ?(view = false) (e : expr) =
   let types = Hashtbl.create 16 and names = Hashtbl.create 16 in
   (* The buffers from outside the functions being checked that they read;
      those named in the code after an @; where the function being checked
@@ -130,7 +131,10 @@ let check found ?self ?named (e : expr) =
     List.fold_left
       (fun acc n ->
         match found.state n with
-        | Some ty when found.held ty = Surely -> bind acc n ty
+        | Some ty when found.held ty = Surely ->
+            let acc = bind acc n ty in
+            Hashtbl.replace names (Hashtbl.length types - 1) (found.shown n);
+            acc
         | _ -> acc)
       ([], Ids.empty) (references e)
   in
@@ -672,6 +676,8 @@ let check found ?self ?named (e : expr) =
     go (List.mapi (fun i _ -> i) l.params)
   in
   match e.kind with
+  (* What a view gives, the window reads at once. *)
+  | Fn l when view && Option.fold (root l.body) ~none:false ~some:own_state -> takes
   | Fn l -> fst (settle ?self ~own:states_own [] e l)
   | Var f when found.state f = None -> found.fn f
   (* The prompt reads the state it gives back, which it keeps as a vector. *)

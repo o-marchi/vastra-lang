@@ -2060,6 +2060,28 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             List.iter (fun v -> Ranges.Nodes.replace kept v (); ends made [] [] v) values)
       | _ -> ())
     entries;
+  (* The buffer/repeats a window's view reaches, through the program's functions,
+     which take what they made the frame before while it draws (Rt.draw). *)
+  let drawn = Ranges.Nodes.create 8 and draws = ref 0 in
+  let rec reach seen (e : expr) =
+    (match e.kind with
+    | Call { func = { kind = Var "buffer/repeat"; _ }; _ } ->
+        Ranges.Nodes.replace drawn e ()
+    | Call { func = { kind = Var f; _ }; _ } when not (List.mem f !seen) -> (
+        seen := f :: !seen;
+        match Hashtbl.find_opt bodies f with Some l -> reach seen l.body | None -> ())
+    | _ -> ());
+    List.iter (reach seen) (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | View { draw; _ } -> (
+          match rep_e draw with
+          | RFn ([], RArray (RFixed _, _)) -> reach (ref []) draw
+          | _ -> ())
+      | _ -> ())
+    entries;
   (* A function whose every end is a record made again in place takes, as it
      starts, the one it made the last time, and its end writes the new one
      there: one Rt.take a call. What a key of that record holds, if it is only
@@ -3345,6 +3367,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Call { func = { kind = Var (("map" | "map-indexed" | "reduce") as n); _ }; args }
       when (not (List.mem_assoc n env)) && loopable env n e args ->
         looped env n e args
+    | Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] }
+      when Ranges.Nodes.mem drawn (original e)
+           && (not (List.mem_assoc "buffer/repeat" env))
+           && rep_e k = RSmall
+           && match rep_e e with RArray (h, _) -> h <> RByte | _ -> false -> (
+        match rep_e e with
+        | RArray (h, _) as r -> (redrawn r (want env RSmall k) (want env h x), r)
+        | _ -> assert false)
     | Call { func = { kind = Var n; typed; _ } as func; args }
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
@@ -3492,6 +3522,16 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (named, List.rev bound)
   (* [e]'s code as [r] holds it. A typed function wanted as a Value.t is its
      own, which prints with its name. *)
+  (* A buffer [r] of [n] times [x], made again, while a view draws, in what this
+     place made the frame before. *)
+  and redrawn r n x =
+    let i = !draws and b = name "b" and k = name "n" and v = name "v" in
+    incr draws;
+    p "(let %s = %s in let %s = %s in let %s = Rt.take_drawn %d in \
+       if Obj.is_block %s && Obj.size %s = %s then \
+       (let %s : %s = Obj.obj %s in Array.fill %s 0 %s %s; %s) \
+       else Rt.keep_drawn %d (Array.make (max 0 %s) %s))"
+      k n v x b i b b k b (ocaml_type r) b b k v b i k v
   and want env r (e : expr) =
     match (r, e.kind) with
     (* A buffer of one small value, wanted as an array of ints or of Z.t, is
@@ -3499,7 +3539,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | ( RArray (((RSmall | RInt) as r), true),
         Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] } )
       when (not (List.mem_assoc "buffer/repeat" env)) && rep_e k = RSmall ->
-        p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env r x)
+        if Ranges.Nodes.mem drawn (original e) then
+          redrawn (RArray (r, true)) (want env RSmall k) (want env r x)
+        else p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env r x)
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
         Hashtbl.find values n
     | RValue, Var n when Analyze.is_upper n && not (List.mem_assoc n env) ->
@@ -4725,7 +4767,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           match rep_e draw with
           | RFn ([], RArray (RFixed U32, _)) as r ->
               p "(let f = %s in Value.Builtin { builtin_name = \"\"; \
-                 run = (fun _ -> Value.Opaque (Rt.Pixels (f ()))) })"
+                 run = (fun _ -> Value.Opaque (Rt.Pixels (Rt.draw f))) })"
                 (want [] r draw)
           | _ -> want [] RValue draw
         in
@@ -4887,7 +4929,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
   ^ (if parts then "" else one_cell)
   ^ (if Ranges.Nodes.length bounds > 0 then int_bounds else "")
-  ^ p "let () = Rt.places %d\n" !places
+  ^ p "let () = Rt.places %d\nlet () = Rt.draws %d\n" !places !draws
   ^ declarations
   ^ String.concat "" order_lines
   ^ (if window then "let () = Vastra_window.install ()\n" else "")

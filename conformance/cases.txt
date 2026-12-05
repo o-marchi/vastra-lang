@@ -4141,6 +4141,52 @@ window.vas
     unit))
 (view screen [0xff0000ff])
 
+;;; run: a-window-view-gives-a-buffer-it-reads
+window.vas
+;;;; file: window.vas
+; The view gives the file's buffer, which the window reads as it is.
+(ns app (:require [vastra.window :as window] [vastra.console :as console]))
+(let frame {:pixels (buffer/repeat 12 (to-u32 0)) :n 0})
+(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
+                             window/describe-error))
+(on (window/Frame _ _)
+  (set! frame (-> frame (set :pixels (get frame :n) (to-u32 0xff0000ff)) (update :n inc)))
+  (if (= (get frame :n) 3)
+    (do @(console/print (str (buffer/to-vector (get frame :pixels)))) @(window/close screen))
+    unit))
+(view screen (get frame :pixels))
+
+;;; run: what-a-view-makes-is-made-again-but-not-what-a-handler-keeps
+window.vas
+;;;; file: window.vas
+; picture makes a buffer each call: as the view draws, in its storage of the
+; frame before; called by the handler, anew, so what the handler keeps stays.
+(ns app (:require [vastra.window :as window] [vastra.console :as console]))
+(let frames 0)
+(let kept [])
+(fn picture [n]
+  (buffer/freeze (set (set (buffer/repeat 12 (to-u32 0)) 0 (to-u32 n)) 11 (to-u32 n))))
+(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
+                             window/describe-error))
+(on (window/Frame _ _)
+  (update! frames inc)
+  (set! kept (conj kept (picture frames)))
+  (if (= frames 3)
+    (do @(console/print (str (map #(option/or (get % 0) (to-u32 9)) kept)))
+        @(window/close screen))
+    unit))
+(view screen (picture (* 10 frames)))
+
+;;; run: a-window-view-cannot-take-the-files-buffer
+window.vas
+;;;; file: window.vas
+(ns app (:require [vastra.window :as window]))
+(let pixels (buffer/repeat 12 (to-u32 0)))
+(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
+                             window/describe-error))
+(on (window/Frame _ _) (set! pixels (set pixels 0 (to-u32 1))))
+(view screen (set pixels 1 (to-u32 2)))
+
 ;;; file: html-macro
 (ns page (:require [vastra.html :as html :refer [html]]))
 (html [:p "hello"])

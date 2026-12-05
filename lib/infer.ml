@@ -2756,8 +2756,9 @@ let viewed c env (place : Ast.expr) place_ty (draw : Ast.expr) draw_ty =
       let m = fresh c in
       unify_at c (Con (html, [ m ])) result draw.span View_html;
       messages c m draw.span
+  (* The window only reads its pixels, copying them at once: a buffer too. *)
   | Con (w, []) when w = type_key env "vastra.window/Window" ->
-      unify_at c (vector (con "U32")) result draw.span View_pixels
+      unify_at c (vector ~mode:(fresh c) (con "U32")) result draw.span View_pixels
   | other ->
       Diagnostic.fail
         (Diagnostic.make ~why:"views" Type place.span
@@ -2865,7 +2866,8 @@ let check ~general ~use ~disputed c (top : Ast.top) =
     | Def { name; value = { kind = Fn _; _ } as e; _ } ->
         Once.check ~self:name.name (found c) e
     | Def { name; value = e; _ } -> Once.check ~named:(name.name, changing) (found c) e
-    | Expr e | On { handler = e; _ } | View { draw = e; _ } -> Once.check (found c) e
+    | Expr e | On { handler = e; _ } -> Once.check (found c) e
+    | View { draw = e; _ } -> Once.check ~view:true (found c) e
     | _ -> Once.takes
   in
   as_vectors ~tasks:true c ty;

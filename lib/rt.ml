@@ -215,6 +215,37 @@ let keep i v =
     k.made.(i).(s) <- Obj.repr v);
   v
 
+(* What a window's view makes while it draws, kept for its next frame: a view
+   changes nothing, and the window copies its pixels at once, so nothing made
+   then is still held when it ends. Each place keeps, in order, what it made in
+   the frame before; only the main domain draws. *)
+let drawn = ref [||] and drawn_spot = ref [||] and drawing = ref false
+let draws n = drawn := Array.make n [||]; drawn_spot := Array.make n 0
+
+let draw f =
+  Array.fill !drawn_spot 0 (Array.length !drawn_spot) 0;
+  drawing := true;
+  Fun.protect ~finally:(fun () -> drawing := false) f
+
+(* What place [i] made at this step of the frame before, or 0 for nothing. *)
+let take_drawn i =
+  if not (!drawing && Domain.is_main_domain ()) then Obj.repr 0
+  else
+    let s = !drawn_spot.(i) in
+    !drawn_spot.(i) <- s + 1;
+    if s < Array.length !drawn.(i) then !drawn.(i).(s) else Obj.repr 0
+
+(* [v], made anew at place [i] as a view draws, kept for its next frame. *)
+let keep_drawn i v =
+  if !drawing && Domain.is_main_domain () then (
+    let s = !drawn_spot.(i) - 1 in
+    if s >= Array.length !drawn.(i) then (
+      let more = Array.make (max 8 (2 * s)) (Obj.repr 0) in
+      Array.blit !drawn.(i) 0 more 0 (Array.length !drawn.(i));
+      !drawn.(i) <- more);
+    !drawn.(i).(s) <- Obj.repr v);
+  v
+
 (* par/ on every core. The domains live across calls, since starting them
    costs too much in a frame loop. A caller waiting for its parts runs queued
    ones meanwhile, so a par/ inside a part never waits for a free domain. *)

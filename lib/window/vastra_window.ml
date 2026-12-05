@@ -62,7 +62,7 @@ let open_window title width height scale =
 
 (* Too few pixels leave the rest black, and extra ones are ignored. *)
 let fill pixels = function
-  | Vector v ->
+  | Vector v | Buffer v ->
       let n = min (Array.length v) (Bigarray.Array1.dim pixels) in
       for i = 0 to n - 1 do
         pixels.{i} <- (match v.(i) with Fixed (_, x) -> x | _ -> wrong ())

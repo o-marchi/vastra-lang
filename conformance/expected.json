@@ -1343,6 +1343,18 @@
     "stderr": "",
     "stdout": "frame 1\nframe 2\nframe 3\nclosing\n"
   },
+  "a-window-view-cannot-take-the-files-buffer": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "type error: takes `pixels`, and never sets it back\n --> window.vas:6:19\n  |\n6 | (view screen (set pixels 1 (to-u32 2)))\n  |                   ^^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
+    "stdout": ""
+  },
+  "a-window-view-gives-a-buffer-it-reads": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[4278190335 4278190335 4278190335 0 0 0 0 0 0 0 0 0]\n"
+  },
   "actions-passed-as-values": {
     "exit": 0,
     "mode": "file",
@@ -4276,6 +4288,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "third : (-> number (Option number))\ncube : (-> number (Option number))\nsq : (-> (Option number) number)\n[8982010 0 0] : [Int]\n[730 1329227995784915872903807060280344577 0] : [Int]\n"
+  },
+  "what-a-view-makes-is-made-again-but-not-what-a-handler-keeps": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[1 2 3]\n"
   },
   "whether-filter-keeps-nothing-asks-each-element-in-turn": {
     "exit": 0,
