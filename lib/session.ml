@@ -150,6 +150,12 @@ let show st ?width ?col (scheme : Types.scheme) =
   Types.show_scheme ~shown:(short st) ?width ?col
     { scheme with ty = Infer.resolved st.env scheme.ty }
 
+(* A name's type as shown here, and a note when its task holds a buffer, as
+   a buffer's type says it is one. *)
+let show_name st ?width ?col (scheme : Types.scheme) =
+  show st ?width ?col scheme
+  ^ if Types.runs_once scheme.ty then "  ; its task holds a buffer: @ it once" else ""
+
 (* How an error names a form that fixed a name's unknown: where it is in
    its file, or as typed at the prompt. *)
 let use st (top : Ast.top) text = function
@@ -819,7 +825,7 @@ and run_top s st text node top =
         Defined
           {
             name = short st name.name;
-            ty = show st ?width:s.width ~col:2 scheme;
+            ty = show_name st ?width:s.width ~col:2 scheme;
           } )
   | Macro { name; params; rest; body; _ } ->
       once s st name;
@@ -1791,7 +1797,7 @@ let dir ?value s prefix =
               "  = " ^ Value.to_string ~name:(short st) v
           | _ -> ""
         in
-        Some (typed ^ " : " ^ show st scheme ^ value)
+        Some (typed ^ " : " ^ show_name st scheme ^ value)
     | None when Env.mem q st.macros -> Some (typed ^ " : a macro")
     | None when Env.mem q st.env.types -> Some (typed ^ " : a type")
     | None ->

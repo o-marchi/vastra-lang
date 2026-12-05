@@ -1418,13 +1418,45 @@ let signature env key =
 (* A task's kind: whether it holds a buffer. *)
 let kind_of c ty = match resolve c ty with Con ("Task", [ _; m ]) -> Some m | _ -> None
 
+(* What may stop a task given to task/race, task/first-of or later, where a
+   task holding a buffer can't go. *)
+let raced = "a race may stop it"
+let ended = "stop! may end it"
+
+(* The task [e] makes, as an error names it: "`frame`'s task holds `world`",
+   from the call that makes it and the buffers given to it. *)
+let rec task_holds c (e : Ast.expr) =
+  match e.kind with
+  | Call { func = { kind = Var ("task/map" | "task/and-then"); _ }; args = t :: _ } ->
+      task_holds c t
+  | Call { func = { kind = Var f; _ }; args } -> (
+      let buffer (a : Ast.expr) =
+        match a.kind with
+        | Var x -> (
+            match List.find_opt (fun ((b : Ast.binding), _) -> b.name = x) c.bound with
+            | Some (_, ty) when held c ty = Surely -> Some ("`" ^ shown c.env x ^ "`")
+            | _ -> None)
+        | _ -> None
+      in
+      match List.filter_map buffer args with
+      | [] -> Printf.sprintf "`%s`'s task holds a buffer" (shown c.env f)
+      | bs ->
+          Printf.sprintf "`%s`'s task holds %s" (shown c.env f) (String.concat " and " bs))
+  | Vector (x :: _) | Task_of x -> task_holds c x
+  | Var x -> Printf.sprintf "`%s` holds a buffer" (shown c.env x)
+  | _ -> "this task holds a buffer"
+
+(* What stops a task, said of the task [e]. *)
+let stopped c e why =
+  if why = raced || why = ended then task_holds c e ^ ", and " ^ why else why
+
 (* The task the call [e] makes is of the kind [m]. *)
 let joined c (e : Ast.expr) m =
   let fail why = Diagnostic.fail (Diagnostic.make ~why:"buffer-held" Type e.span why) in
   match kind_of c (List.assq e c.got) with
   | Some k -> (
       try unify c k m with
-      | Unify (Held why) -> fail why
+      | Unify (Held why) -> fail (stopped c e why)
       | Unify _ ->
           fail
             "this task holds a buffer, so it runs once, and goes where it may run \
@@ -2274,8 +2306,10 @@ and call_type c (func : Ast.expr) func_ty name args span =
               (List.length args)));
     List.iteri
       (fun index (param, (arg : Ast.expr)) ->
-        unify_at c param (type_of index param arg) arg.span
-          (Argument { index; func = name; origin }))
+        let found = type_of index param arg in
+        try unify_at c param found arg.span (Argument { index; func = name; origin })
+        with Diagnostic.Error d when d.message = raced || d.message = ended ->
+          Diagnostic.fail { d with message = stopped c arg d.message })
       (List.combine params args)
   in
   match resolve c func_ty with
@@ -2398,10 +2432,8 @@ let native_scheme ?(name = "") env (node : Reader.node) =
      what it is given to may stop it, losing the buffer. *)
   let stops =
     match name with
-    | "task/race" | "task/first-of" ->
-        Some "a race may stop this task, which holds a buffer"
-    | "macro/later" | "macro/later-dropping" ->
-        Some "stop! may end this task, which holds a buffer"
+    | "task/race" | "task/first-of" -> Some raced
+    | "macro/later" | "macro/later-dropping" -> Some ended
     | _ -> None
   in
   let rec inside why = function
@@ -2832,7 +2864,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
     match top with
     | Def { name; value = { kind = Fn _; _ } as e; _ } ->
         Once.check ~self:name.name (found c) e
-    | Def { name; value = e; _ } -> Once.check ~named:name.name (found c) e
+    | Def { name; value = e; _ } -> Once.check ~named:(name.name, changing) (found c) e
     | Expr e | On { handler = e; _ } | View { draw = e; _ } -> Once.check (found c) e
     | _ -> Once.takes
   in

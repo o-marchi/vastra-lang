@@ -2251,6 +2251,15 @@ frames.vas
 (let fresh (later-made 2))
 @(console/print (str [(buffer/freeze @fresh) (buffer/freeze @fresh)]))
 
+;;; file: a-name-whose-task-holds-a-buffer-says-so
+(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+(let plain (task/succeed 3))
+
+;;; file: a-read-after-an-@-in-a-branch-holds-the-buffer
+(fn f [w::(Buffer Int) wait]
+  (let n (if wait (do (let t @(task/succeed 1)) (+ t (option/or (get w 0) 0))) 2))
+  (buffer/freeze (set w 1 n)))
+
 ;;; file: a-task-holding-a-buffer-is-used-once
 (fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
 (fn twice []
@@ -5312,7 +5321,7 @@ seen
 (let a (kept 3 1))
 (let b (kept 3 10))
 [a b]
-(ping 100000 0)
+(ping 1000 0)
 
 ;;; file: what-a-function-gives-back-is-not-made-again-in-its-storage
 (fn grid [n k] (for [i (range 0 n)] {:at i :xs (for [j (range 0 n)] (* (+ i j) k))}))

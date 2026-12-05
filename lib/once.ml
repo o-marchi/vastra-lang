@@ -102,8 +102,12 @@ let rec root (e : expr) =
       root target
   | _ -> None
 
+(* What a read after an @ in a branch is said to have used a buffer up by. *)
+let after_at = "the code after the @"
+
 (* What the function [e] does with what it is given; [self] is its own name,
-   if it can call itself. *)
+   if it can call itself; [named]: the definition it is the value of, and
+   whether that may hold a buffer, as a name the file's code set!s may. *)
 let check found ?self ?named (e : expr) =
   let types = Hashtbl.create 16 and names = Hashtbl.create 16 in
   (* The buffers from outside the functions being checked that they read;
@@ -149,12 +153,14 @@ let check found ?self ?named (e : expr) =
   (* At the end of [e], the state set back. *)
   let set_back st =
     match (taken st, named) with
-    | (id, span) :: _, Some name ->
+    | (id, span) :: _, Some (name, may_hold) ->
         Diagnostic.fail
           (Diagnostic.make ~why:"buffer-held" Type span
              (Printf.sprintf "`%s` and `%s` would share `%s`'s buffers" (found.shown name)
                 (Hashtbl.find names id) (Hashtbl.find names id))
-          |> Diagnostic.note "buffer/copy copies a buffer")
+          |> Diagnostic.note
+               (if may_hold then "buffer/copy copies a buffer"
+                else "buffer/freeze gives a copy as a vector"))
     | (id, span) :: _, None ->
         Diagnostic.fail
           (Diagnostic.make ~why:"buffer-held" Type span
@@ -172,6 +178,16 @@ let check found ?self ?named (e : expr) =
         let ty = Hashtbl.find types id in
         touched := id :: !touched;
         match (Ids.find id st, by) with
+        | Some (who, (first : Reader.span)), _
+          when who = after_at && found.held ty = Surely ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-used-up" Type span
+                 (Printf.sprintf
+                    "a read of `%s` after the @ on line %d, inside a branch, holds it \
+                     until the task ends"
+                    name (found.line first.start))
+              |> Diagnostic.mark first "this @"
+              |> Diagnostic.note "read it before the branch, and use what was read after")
         | Some (who, (first : Reader.span)), _ ->
             if found.held ty = Surely then
               Diagnostic.fail
@@ -566,7 +582,7 @@ let check found ?self ?named (e : expr) =
           if found.held ty = Surely then (
             held := true;
             match Ids.find_opt id st with
-            | Some None -> Ids.add id (Some ("`@`", e.span)) st
+            | Some None -> Ids.add id (Some (after_at, e.span)) st
             | _ -> st)
           else (
             found.no_buffer ty

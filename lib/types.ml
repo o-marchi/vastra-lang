@@ -370,6 +370,13 @@ let rec holds_result = function
   | Row_extend (_, t, rest) -> holds_result t || holds_result rest
   | _ -> false
 
+(* Whether [t] is a task holding a buffer, or a function giving one: run once,
+   though its written type doesn't say. *)
+let rec runs_once = function
+  | Con ("Task", [ _; Con ("unique", []) ]) -> true
+  | Fun (_, r, _) -> runs_once r
+  | _ -> false
+
 (* Whether a value of type [t] may hold a function: a function, or a task,
    which holds the functions that run it. *)
 let rec holds_fn = function
