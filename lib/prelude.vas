@@ -106,6 +106,8 @@
 (native buffer/from (-> [a] (Buffer a)))
 (native buffer/freeze (-> (Buffer a) [a]))
 (native buffer/to-vector (-> &(Buffer a) [a]))
+; A new buffer with what a buffer holds, which it only reads.
+(native buffer/copy (-> &(Buffer a) (Buffer a)))
 
 ; Dictionaries: keys are comparable, entries come sorted by key.
 (native dict/empty (Dict comparable v))

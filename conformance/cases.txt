@@ -2326,6 +2326,75 @@ frames.vas
 ;;; file: a-definition-holds-no-buffer
 (let screen (buffer/repeat 3 0))
 
+;;; run: the-files-state-may-hold-a-buffer
+state.vas
+;;;; file: state.vas
+(ns state (:require [vastra.console :as console]))
+(type Msg Step Show)
+(let world {:cells (buffer/repeat 3 0) :steps 0})
+(let seen [])
+(fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
+(fn total [w] (reduce + 0 (buffer/to-vector (get w :cells))))
+(fn step! [] (set! world (step world)))
+(on Step
+  (step!)
+  (set! seen (buffer/to-vector (get world :cells)))
+  (set! world (step world)))
+(on Show @(console/print (str (total world) " " (get world :steps) " " seen)))
+(send! Step)
+(send! Step)
+(send! Show)
+
+;;; repl: the-prompt-reads-the-files-state-as-a-vector
+(ns app (:require [state]))
+state/world
+(set! state/world (state/step state/world))
+*2
+state/world
+(buffer/copy (get state/world :cells))
+(let snap state/world)
+(state/step state/world)
+;;;; file: state.vas
+(ns state)
+(let world {:cells (buffer/repeat 2 0) :steps 0})
+(fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
+(fn step! [] (set! world (step world)))
+
+;;; file: a-handler-takes-the-state-only-to-set-it-back
+(type Msg Step Reset)
+(let world (buffer/repeat 3 0))
+(fn peek [w] (option/or (get w 0) 0))
+(let seen 0)
+(on Step
+  (let next (set world 0 1))
+  (set! seen (peek next)))
+(on Reset (set! world (buffer/repeat 3 0)))
+
+;;; file: two-names-of-the-state-would-share-its-buffers
+(type Msg Step Reset)
+(let world (buffer/repeat 3 0))
+(let before (buffer/repeat 3 0))
+(on Step (set! before world))
+(on Reset (set! world (buffer/repeat 3 0)))
+
+;;; file: a-definition-would-share-the-states-buffers
+(type Msg Step)
+(let world (buffer/repeat 3 0))
+(let before world)
+(on Step (set! world (set world 0 1)))
+
+;;; file: the-state-is-not-taken-across-an-@
+(type Msg Step)
+(let world (buffer/repeat 3 0))
+(fn slow [w::(Buffer Int)] (let t @(task/succeed 1)) (set w 0 t))
+(on Step (set! world @(slow world)))
+
+;;; file: the-state-is-not-taken-across-a-!-call
+(type Msg Step)
+(let world (buffer/repeat 3 0))
+(fn reset! [] (set! world (buffer/repeat 3 0)))
+(on Step (set! world (set world 0 (do (reset!) 1))))
+
 ;;; file: triangles-drawn-into-buffers
 ;; A game's triangles, drawn into a screen of buffers: a pixel is drawn where
 ;; it is nearer than what the screen shows there. The same code in C prints

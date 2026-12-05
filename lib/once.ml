@@ -30,6 +30,7 @@ type found = {
   hold_task : expr -> unit; (* the task a call makes holds a buffer *)
   same_kind : Types.t -> expr -> unit; (* ... if a task of this type does *)
   task_of : Types.t -> Types.t option; (* what a task gives *)
+  state : string -> Types.t option; (* a name of the file's state, which set! changes *)
   held : Types.t -> held;
   no_buffer : Types.t -> string -> unit; (* a type holds no buffer, and why *)
   fn : string -> fn; (* a global function's *)
@@ -101,12 +102,14 @@ let rec root (e : expr) =
 
 (* What the function [e] does with what it is given; [self] is its own name,
    if it can call itself. *)
-let check found ?self (e : expr) =
+let check found ?self ?named (e : expr) =
   let types = Hashtbl.create 16 and names = Hashtbl.create 16 in
   (* The buffers from outside the functions being checked that they read;
      those named in the code after an @; where the function being checked
      starts, its ids being from there on. *)
   let reading = ref [] and touched = ref [] and start = ref 0 in
+  (* The state given to a call or change whose other parts are still worked out. *)
+  let holding = ref [] in
   let bind (scope, st) name ty =
     if found.held ty = Never then ((name, Plain) :: scope, st)
     else
@@ -114,6 +117,46 @@ let check found ?self (e : expr) =
       Hashtbl.add types id ty;
       Hashtbl.add names id name;
       ((name, Held id) :: scope, Ids.add id None st)
+  in
+  (* The file's state that [e] names, holding buffers: taken only to be set!
+     back, with no @ between, so views, handlers and the prompt find it whole. *)
+  let states_own =
+    List.fold_left
+      (fun acc n ->
+        match found.state n with
+        | Some ty when found.held ty = Surely -> bind acc n ty
+        | _ -> acc)
+      ([], Ids.empty) (references e)
+  in
+  let states = List.map (function _, Held id -> id | _ -> -1) (fst states_own) in
+  let own_state n = List.mem_assoc n (fst states_own) in
+  let state_id scope x =
+    match List.assoc_opt x scope with
+    | Some (Held id) when List.mem id states -> Some id
+    | _ -> None
+  in
+  (* The state taken, and where, in [st]. *)
+  let taken st =
+    List.filter_map
+      (fun id ->
+        match Ids.find_opt id st with Some (Some (_, span)) -> Some (id, span) | _ -> None)
+      states
+  in
+  (* At the end of [e], the state set back. *)
+  let set_back st =
+    match (taken st, named) with
+    | (id, span) :: _, Some name ->
+        Diagnostic.fail
+          (Diagnostic.make ~why:"buffer-held" Type span
+             (Printf.sprintf "`%s` and `%s` would share `%s`'s buffers" (found.shown name)
+                (Hashtbl.find names id) (Hashtbl.find names id))
+          |> Diagnostic.note "buffer/copy copies a buffer")
+    | (id, span) :: _, None ->
+        Diagnostic.fail
+          (Diagnostic.make ~why:"buffer-held" Type span
+             (Printf.sprintf "takes `%s`, and never sets it back" (Hashtbl.find names id))
+          |> Diagnostic.note "the file's state holds buffers: code takes one only to set! it back")
+    | [], _ -> ()
   in
   (* [name] used up [by] someone, or only read. The state gives each id what
      used it up, and where, once something has. What maybe holds a buffer
@@ -278,6 +321,16 @@ let check found ?self (e : expr) =
         changed ~origin scope st target path [ value ] (Some "`set`")
     | Update { target; path; func } ->
         changed ~origin scope st target path [ func ] (Some "`update`")
+    | Change { target = { kind = Var t; _ }; value } -> (
+        (match value.kind with
+        | Var v when v <> t && state_id scope v <> None ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-held" Type value.span
+                 (Printf.sprintf "`%s` and `%s` would share `%s`'s buffers" t v v)
+              |> Diagnostic.note "buffer/copy copies a buffer")
+        | _ -> ());
+        let st = walk' st "`set!`" value in
+        match state_id scope t with Some id -> Ids.add id None st | None -> st)
     | Change { value; _ } -> walk' st "`set!`" value
     | Send x -> walk' st "`send!`" x
     | Fn l ->
@@ -327,6 +380,16 @@ let check found ?self (e : expr) =
         }
       when e.origin = Some "@" ->
         let st = walk' st "`@`" task in
+        (match taken st with
+        | (id, span) :: _ ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-held" Type e.span
+                 (Printf.sprintf
+                    "`%s` is taken across this @, while the view and the other handlers \
+                     may read it"
+                    (Hashtbl.find names id))
+              |> Diagnostic.mark span "taken here")
+        | [] -> ());
         let st, held = after ~origin scope st who e l in
         if held then found.hold_task e else holds_too scope e task;
         st
@@ -349,6 +412,14 @@ let check found ?self (e : expr) =
         in
         let st = match func.kind with Var _ | Fn _ -> st | _ -> walk' st "a call" func in
         let st = together ~origin ~fn ~call:e scope st callee args in
+        (match (func.kind, taken st @ !holding) with
+        | Var f, (id, span) :: _ when String.ends_with ~suffix:"!" f ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"buffer-held" Type func.span
+                 (Printf.sprintf "`%s` is taken, and %s may change it" (Hashtbl.find names id)
+                    callee)
+              |> Diagnostic.mark span "taken here")
+        | _ -> ());
         (match (func.kind, args) with
         | Var ("task/map" | "task/and-then"), t :: _ -> holds_too scope e t
         | Var "task/succeed", [ x ] -> (
@@ -388,6 +459,15 @@ let check found ?self (e : expr) =
       fits who fn i f.reads e;
       if holds <> [] then lent := holds @ !lent
     in
+    let was = !holding in
+    holding :=
+      List.filter_map
+        (fun (i, (e : expr)) ->
+          match (e.kind, reads i) with
+          | Var x, false -> Option.map (fun id -> (id, e.span)) (state_id scope x)
+          | _ -> None)
+        es
+      @ was;
     let st =
       List.fold_left
         (fun st (i, (e : expr)) ->
@@ -409,6 +489,7 @@ let check found ?self (e : expr) =
           | _ -> walk ~origin scope st who e)
         st es
     in
+    holding := was;
     let before = st in
     let st =
       List.fold_left
@@ -481,7 +562,8 @@ let check found ?self (e : expr) =
                  name);
             st))
         st
-        (List.sort_uniq compare (List.filter (fun id -> id < from) mine))
+        (List.sort_uniq compare
+           (List.filter (fun id -> id < from && not (List.mem id states)) mine))
     in
     (st, !held)
   (* get, set and update: the target, the path and the last argument,
@@ -489,17 +571,29 @@ let check found ?self (e : expr) =
   and changed ~origin scope st (target : expr) path last by =
     let who = Option.value by ~default:"`get`" in
     let st = match target.kind with Var _ -> st | _ -> walk ~origin scope st who target in
+    let was = !holding in
+    (match (target.kind, by) with
+    | Var x, Some _ ->
+        Option.iter (fun id -> holding := (id, target.span) :: was) (state_id scope x)
+    | _ -> ());
     let st =
       List.fold_left
         (fun st -> function At i -> walk ~origin scope st who i | Key _ -> st)
         st path
     in
     let st = List.fold_left (fun st v -> walk ~origin scope st who v) st last in
+    holding := was;
     match target.kind with Var x -> use scope st x target.span ~by ~origin | _ -> st
   (* A function's body, from its parameters: what it holds from outside is
      outside. Gives what it does with its parameters, of those that may hold
      a buffer, and the buffers it reads from outside. *)
-  and lambda scope (fn : expr) (l : lambda) =
+  and lambda ?own scope (fn : expr) (l : lambda) =
+    (* A handler's body finds the state whole. *)
+    let own =
+      match own with
+      | Some o -> o
+      | None -> if fn.origin = Some "on" then states_own else ([], Ids.empty)
+    in
     let around = !reading and outer = !start in
     start := Hashtbl.length types;
     reading := [];
@@ -509,9 +603,10 @@ let check found ?self (e : expr) =
           match marks p.written with
           | [] -> bind acc p.name (found.binding p)
           | reads -> ((p.name, Local ({ takes with reads }, [])) :: fst acc, snd acc))
-        (outside Function scope, Ids.empty) l.params
+        (fst own @ outside Function scope, snd own) l.params
     in
     let st = walk ~origin:fn.origin scope st "`fn`" l.body in
+    if fst own <> [] then set_back st;
     let holds = List.sort_uniq compare (List.filter (fun id -> id < !start) !reading) in
     reading := holds @ around;
     start := outer;
@@ -535,20 +630,23 @@ let check found ?self (e : expr) =
     ({ reads; lends }, holds)
   (* A function that calls itself reads what it reads, assuming its calls to
      itself read all they can: fewer and fewer, until that holds. *)
-  and settle ?self scope fn l =
+  and settle ?self ?own scope fn l =
     let rec go assumed =
       let inner =
         Option.fold self ~none:scope ~some:(fun n ->
             (n, Local ({ takes with reads = assumed }, [])) :: scope)
       in
-      let ((f, _) as result) = lambda inner fn l in
+      let ((f, _) as result) = lambda ?own inner fn l in
       if self = None || f.reads = assumed then result else go f.reads
     in
     go (List.mapi (fun i _ -> i) l.params)
   in
   match e.kind with
-  | Fn l -> fst (settle ?self [] e l)
-  | Var f -> found.fn f
+  | Fn l -> fst (settle ?self ~own:states_own [] e l)
+  | Var f when found.state f = None -> found.fn f
+  (* The prompt reads the state it gives back, which it keeps as a vector. *)
+  | _ when named = None && Option.fold (root e) ~none:false ~some:(fun n -> own_state n) ->
+      takes
   | _ ->
-      ignore (walk ~origin:None [] Ids.empty "`fn`" e);
+      set_back (walk ~origin:None (fst states_own) (snd states_own) "`fn`" e);
       takes

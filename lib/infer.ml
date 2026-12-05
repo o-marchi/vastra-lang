@@ -1437,6 +1437,11 @@ let found c : Once.found =
     hold_task = (fun e -> joined c e unique);
     same_kind = (fun ty e -> Option.iter (joined c e) (kind_of c ty));
     task_of = (fun ty -> match resolve c ty with Con ("Task", [ a; _ ]) -> Some a | _ -> None);
+    state =
+      (fun n ->
+        match Env.find_opt n c.env.vars with
+        | Some s when Env.mem n c.env.changing && not (List.mem_assoc n c.locals) -> Some s.ty
+        | _ -> None);
     fn =
       (fun f ->
         match Env.find_opt f c.env.vars with
@@ -2815,19 +2820,15 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   as_vectors c ty;
   let fn =
     match top with
-    | Expr e | Def { value = e; _ } ->
-        let self =
-          match top with
-          | Def { name; value = { kind = Fn _; _ }; _ } -> Some name.name
-          | _ -> None
-        in
-        Once.check ?self (found c) e
+    | Def { name; value = { kind = Fn _; _ } as e; _ } -> Once.check ~self:name.name (found c) e
+    | Def { name; value = e; _ } -> Once.check ~named:name.name (found c) e
+    | Expr e | On { handler = e; _ } | View { draw = e; _ } -> Once.check (found c) e
     | _ -> Once.takes
   in
   as_vectors ~tasks:true c ty;
   (* A buffer lives only while code runs. *)
   (match top with
-  | Def { name; _ } when held c ty = Surely ->
+  | Def { name; _ } when held c ty = Surely && not changing ->
       Diagnostic.fail
         (Diagnostic.make ~why:"buffer-held" Type name.name_span
            "a definition cannot hold a buffer: a buffer lives only while code runs"

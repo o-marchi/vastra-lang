@@ -233,6 +233,12 @@
     "stderr": "type error: a definition cannot hold a buffer: a buffer lives only while code runs\n --> a-definition-holds-no-buffer.vas:1:6\n  |\n1 | (let screen (buffer/repeat 3 0))\n  |      ^^^^^^\n  = buffer/freeze gives it as a vector\n",
     "stdout": ""
   },
+  "a-definition-would-share-the-states-buffers": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `before` and `world` would share `world`'s buffers\n --> a-definition-would-share-the-states-buffers.vas:3:13\n  |\n3 | (let before world)\n  |             ^^^^^\n  = buffer/copy copies a buffer\n",
+    "stdout": ""
+  },
   "a-desktop-window-shows-a-page": {
     "exit": 0,
     "mode": "file",
@@ -550,6 +556,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Msg\non Go\n"
+  },
+  "a-handler-takes-the-state-only-to-set-it-back": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: takes `world`, and never sets it back\n --> a-handler-takes-the-state-only-to-set-it-back.vas:6:18\n  |\n6 |   (let next (set world 0 1))\n  |                  ^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
+    "stdout": ""
   },
   "a-handler-that-waits-first-is-a-retry": {
     "exit": 0,
@@ -3875,6 +3887,12 @@
     "stderr": "",
     "stdout": "fast ended\nthe winner: fast\nthe slow one stopped at its wait: its next line never ran\n"
   },
+  "the-files-state-may-hold-a-buffer": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "4 4 [3 0 0]\n"
+  },
   "the-first-on-that-matches-takes-the-message": {
     "exit": 1,
     "mode": "file",
@@ -3893,10 +3911,28 @@
     "stderr": "type error: the type `Shape` changes only in its file\n  | (type Shape (Circle Float) (Square Float) (Triangle Float))\n  |       ^^^^^\n  = it is defined at shapes.vas:3\ntype error: the type of `tally` changes only in its file\n  | (let tally {:circles 0 :squares \"none\"})\n  |      ^^^^^\n  = it is defined at shapes.vas:5\n",
     "stdout": "vastra> module app\nvastra> module shapes\nvastra> vastra> type Shape\nvastra> vastra> unit : Unit\nvastra> tally : {:circles Int, :squares Int}\nvastra> {:circles 0, :squares 0} : {:circles Int, :squares Int}\nvastra> \n"
   },
+  "the-prompt-reads-the-files-state-as-a-vector": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `snap` and `state/world` would share `state/world`'s buffers\n  | (let snap state/world)\n  |           ^^^^^^^^^^^\n  = buffer/copy copies a buffer\ntype error: takes `state/world`, and never sets it back\n  | (state/step state/world)\n  |             ^^^^^^^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
+    "stdout": "vastra> module app\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> unit : Unit\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> {:cells [1 0], :steps 1} : {:cells [Int], :steps Int}\nvastra> [1 0] : [Int]\nvastra> vastra> vastra> \n"
+  },
   "the-results-of-later-share-a-type": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this result is a String, and the one before a number\n --> the-results-of-later-share-a-type.vas:3:14\n  |\n3 |   [(Err why) why])\n  |              ^^^\n",
+    "stdout": ""
+  },
+  "the-state-is-not-taken-across-a-!-call": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `world` is taken, and `reset!` may change it\n --> the-state-is-not-taken-across-a-!-call.vas:4:40\n  |\n4 | (on Step (set! world (set world 0 (do (reset!) 1))))\n  |                           -----        ^^^^^^\n  |                           taken here\n",
+    "stdout": ""
+  },
+  "the-state-is-not-taken-across-an-@": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `world` is taken across this @, while the view and the other handlers may read it\n --> the-state-is-not-taken-across-an-@.vas:4:22\n  |\n4 | (on Step (set! world @(slow world)))\n  |                      ^^^^^^^^^^^^^ taken here\n",
     "stdout": ""
   },
   "there-is-no-nil": {
@@ -3958,6 +3994,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "width : Int\nheight : Int\nedge : (-> {:sx number, :sy number | r} {:sx number, :sy number | s} number number number)\nplot : (-> {:depth (vector Float), :color (vector1 a) | r} Int Float a {:depth (vector Float), :color (vector1 a) | r})\nrow : (-> {:depth (vector Float), :color (vector1 a) | r} {:v0 {:iz Float, :sy Float | s}, :v1 {:iz Float, :sy Float | t}, :v2 {:iz Float, :sy Float | u}, :per Float, :color a | v} Int Int Float Float Float Float {:depth (vector Float), :color (vector1 a) | r})\nrows : (-> {:depth (vector Float), :color (vector1 a) | r} {:v0 {:iz Float, :sy Float, :sx Float | s}, :v1 {:iz Float, :sy Float, :sx Float | t}, :v2 {:iz Float, :sy Float, :sx Float | u}, :per Float, :color a | v} Int Float Float Float {:depth (vector Float), :color (vector1 a) | r})\nfill : (-> {:depth (vector Float), :color (vector1 a) | r} {:sx Float, :sy Float, :iz Float | s} {:sx Float, :sy Float, :iz Float | t} {:sx Float, :sy Float, :iz Float | u} a {:depth (vector Float), :color (vector1 a) | r})\nv : (-> a b c {:sx a, :sy b, :iz c})\ndraw : (-> [{:a {:sx Float, :sy Float, :iz Float | r}, :b {:sx Float, :sy Float, :iz Float | s}, :c {:sx Float, :sy Float, :iz Float | t}, :color number | u}] {:depth (Buffer Float), :color (Buffer number)})\n\"0100022220000000\\n0011122222000000\\n0011222222233000\\n0011222222331000\\n0012222223122000\\n0011111111222220\\n0001111122222222\\n0021112222222222\\n0001100000000000\\n0000000000000000\\n32739482\\n\" : String\n"
+  },
+  "two-names-of-the-state-would-share-its-buffers": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `before` and `world` would share `world`'s buffers\n --> two-names-of-the-state-would-share-its-buffers.vas:4:23\n  |\n4 | (on Step (set! before world))\n  |                       ^^^^^\n  = buffer/copy copies a buffer\n",
+    "stdout": ""
   },
   "type-constructor-taken": {
     "exit": 1,
@@ -4082,7 +4124,7 @@
   "unknown-name-lists-its-group": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: unknown name `buffer`\n --> unknown-name-lists-its-group.vas:1:2\n  |\n1 | (buffer)\n  |  ^^^^^^\n  = names starting with buffer/: buffer/freeze, buffer/from, buffer/repeat, buffer/to-vector\n",
+    "stderr": "name error: unknown name `buffer`\n --> unknown-name-lists-its-group.vas:1:2\n  |\n1 | (buffer)\n  |  ^^^^^^\n  = names starting with buffer/: buffer/copy, buffer/freeze, buffer/from, buffer/repeat, buffer/to-vector\n",
     "stdout": ""
   },
   "unknown-name-suggests-local": {

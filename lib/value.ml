@@ -263,9 +263,10 @@ let rec is_code = function
   | Running _ ->
       false
 
-(* A buffer the prompt gives back is kept as a vector. *)
+(* A buffer the prompt gives back is kept as a vector, a copy: it may be the
+   file's state, which changes in place. *)
 let rec frozen = function
-  | Buffer items -> Vector items
+  | Buffer items -> Vector (Array.copy items)
   | Record fields -> Record (List.map (fun (k, v) -> (k, frozen v)) fields)
   | Ctor (c, args) -> Ctor (c, List.map frozen args)
   | v -> v

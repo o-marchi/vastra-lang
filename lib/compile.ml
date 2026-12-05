@@ -2163,8 +2163,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A byte vector is an int array to every native but these. *)
     let xs =
       let takes =
-        [ "count"; "empty?"; "buffer/from"; "buffer/freeze"; "buffer/to-vector"; "take";
-          "drop"; "first" ]
+        [ "count"; "empty?"; "buffer/from"; "buffer/freeze"; "buffer/to-vector"; "buffer/copy";
+          "take"; "drop"; "first" ]
       in
       if List.mem n takes then xs
       else
@@ -2527,6 +2527,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | "buffer/freeze", [ RArray (r, _) ] -> Some (fst (List.hd xs), RArray (r, false))
     | "buffer/to-vector", [ RArray (r, _) ] ->
         Some (copied r (fst (List.hd xs)), RArray (r, false))
+    | "buffer/copy", [ RArray (r, _) ] -> Some (copied r (fst (List.hd xs)), RArray (r, true))
     | "sort", [ RArray (((RInt | RFloat | RStr | RFixed _) as r), _) ] ->
         let compare =
           match r with

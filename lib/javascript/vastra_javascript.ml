@@ -1500,9 +1500,9 @@ let program ~show ?(typed = []) ?entry path source =
         let made = short typed_copies (fun () -> if !compact then fresh () else global v ^ "Typed") v in
         Hashtbl.replace hoisted v (made, Option.get (typed_array (element (type_of xs))));
         if keeps then (p "%s(%s)" (native "copied") made, call) else (made ^ ".slice()", call)
-    | "buffer/from", [ xs ] when typed_array (element (type_of xs)) <> None ->
+    | ("buffer/from" | "buffer/copy"), [ xs ] when typed_array (element (type_of xs)) <> None ->
         (p "%s.from(%s)" (Option.get (typed_array (element (type_of xs)))) (go xs), call)
-    | "buffer/from", [ xs ] | ("buffer/freeze" | "buffer/to-vector"), [ xs ] -> (p "Array.from(%s)" (go xs), call)
+    | ("buffer/from" | "buffer/copy" | "buffer/freeze" | "buffer/to-vector"), [ xs ] -> (p "Array.from(%s)" (go xs), call)
     | "vastra.html/child", [ ({ kind = Call { func = { kind = Var ("vastra.html/text" | "vastra.html/element"); _ }; _ }; _ } as x) ] ->
         ("[" ^ go x ^ "]", atom)
     | "vector/concat", [ a; b ] ->
