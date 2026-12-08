@@ -116,7 +116,9 @@ type t = {
   mutable copies : (string * int * string) list;
       (* with trace: where the program's files copy a vector or a map: the file,
          the line, and what is copied and why *)
-  mutable noted : (unit -> unit) list; (* the program's forms, to work out copies in *)
+  mutable noted : (string option * (again:bool -> bool)) list;
+      (* the program's forms, newest first, by the name each defines, to work
+         out copies in again *)
   mutable shares : (string * (string list * string) list) list;
       (* for each name of a file's state, the keys to what its value may share, and why *)
 }
@@ -194,6 +196,87 @@ let own_changes s st (top : Ast.top) =
   | View v -> List.iter go [ v.place; v.draw ]
   | _ -> ()
 
+(* Where [top], checked, copies vectors and maps, worked out before it runs.
+   The program's forms are kept, to be worked out again when one changes
+   what the others found: a function's summary, as when it is defined again,
+   or what the state shares, which every form reads, as handlers run in any
+   order. *)
+let rec note_copies s st (top : Ast.top) =
+  let source = s.source and trusted = s.trusted and changing = st.env.changing in
+  let file = Option.fold s.file ~none:"" ~some:fst in
+  (* Gives whether it changed what the forms found; [again], on a pass over
+     all of them, where each summary only grows, so the passes end. *)
+  let work ~again =
+    let global x = Option.value (Hashtbl.find_opt s.worked x) ~default:Copies.Held in
+    let shared x = Option.value (List.assoc_opt x s.shares) ~default:[] in
+    let state x = if Env.mem x changing then Some (shared x) else None in
+    let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
+    let line = Diagnostic.line source in
+    let found, worked, shares = Copies.top ~global ~state ~line ~text top in
+    let changed = ref false in
+    Option.iter
+      (fun (n, w) ->
+        let w =
+          match Hashtbl.find_opt s.worked n with
+          | Some (Copies.Worked was) when again -> Copies.join was w
+          | _ -> w
+        in
+        (match Hashtbl.find_opt s.worked n with
+        | Some (Copies.Worked was) when was <> w -> changed := true
+        | _ -> ());
+        Hashtbl.replace s.worked n (Copies.Worked w))
+      worked;
+    (* What is under keys already there is held as they are. *)
+    let rec under q p =
+      match (q, p) with
+      | [], _ -> true
+      | k :: q, k' :: p -> k = k' && under q p
+      | _ -> false
+    in
+    List.iter
+      (fun (x, p, why) ->
+        let had = shared x in
+        if not (List.exists (fun (q, _) -> under q p) had) then (
+          changed := true;
+          s.shares <-
+            (x, List.sort compare ((p, why) :: had)) :: List.remove_assoc x s.shares))
+      shares;
+    let listed (c : Copies.listed) = (file, line c.at.start, c.says) in
+    if not trusted then s.copies <- List.map listed found @ s.copies;
+    !changed
+  in
+  match top with
+  | Native { name; _ } ->
+      Option.iter
+        (fun (sc : Types.scheme) -> Hashtbl.replace s.worked name.name (Typed sc.ty))
+        (Env.find_opt name.name st.env.vars)
+  | _ when trusted -> ignore (work ~again:false)
+  | _ ->
+      let name = match top with Def d -> Some d.name.name | _ -> None in
+      let changed = work ~again:false in
+      (* A definition again takes the place of the one before. *)
+      s.noted <- (name, work) :: List.filter (fun (n, _) -> n = None || n <> name) s.noted;
+      if changed then settle s
+
+(* The program's forms, worked out again until none changes what they found,
+   their summaries from nothing. *)
+and settle s =
+  List.iter (fun (n, _) -> Option.iter (Hashtbl.remove s.worked) n) s.noted;
+  let rec pass tries =
+    s.copies <- [];
+    let changed =
+      List.fold_left (fun c (_, work) -> work ~again:true || c) false (List.rev s.noted)
+    in
+    if changed && tries > 0 then pass (tries - 1)
+  in
+  pass 20
+
+(* The copies the program's files place, as `vastra build` lists them. *)
+let copy_list s =
+  List.map
+    (fun (file, line, says) -> Printf.sprintf "%s:%d  %s" file line says)
+    (List.sort_uniq compare s.copies)
+
 (* [top] checked, and the session with what it fixed of the names' types. *)
 let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
@@ -203,6 +286,7 @@ let checked s st top text (span : Reader.span) =
       ~line:(Diagnostic.line s.source) st.env top
   in
   own_changes s st top;
+  note_copies s { st with env } top;
   (* A buffer an expression gives back is shown, and kept, as a vector. *)
   let scheme =
     match top with Expr _ -> { scheme with ty = Types.frozen scheme.ty } | _ -> scheme
@@ -687,61 +771,6 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
         "a line that only computes does nothing here: name its value with let, or run a \
          task with @"
 
-(* What [top], checked, does with vectors and maps, for `vastra build`, and
-   where it copies them, if it is the program's own. The program's forms are
-   worked out once all are known, as copy_list says. *)
-let note_copies s st (top : Ast.top) =
-  let source = s.source and trusted = s.trusted and changing = st.env.changing in
-  let file = Option.fold s.file ~none:"" ~some:fst in
-  let work () =
-    let global x = Option.value (Hashtbl.find_opt s.worked x) ~default:Copies.Held in
-    let shared x = Option.value (List.assoc_opt x s.shares) ~default:[] in
-    let state x = if Env.mem x changing then Some (shared x) else None in
-    let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
-    let line = Diagnostic.line source in
-    let found, worked, shares = Copies.top ~global ~state ~line ~text top in
-    Option.iter (fun (n, w) -> Hashtbl.replace s.worked n (Copies.Worked w)) worked;
-    (* What is under keys already there is held as they are. *)
-    let rec under q p =
-      match (q, p) with
-      | [], _ -> true
-      | k :: q, k' :: p -> k = k' && under q p
-      | _ -> false
-    in
-    List.iter
-      (fun (x, p, why) ->
-        let had = shared x in
-        if not (List.exists (fun (q, _) -> under q p) had) then
-          s.shares <-
-            (x, List.sort compare ((p, why) :: had)) :: List.remove_assoc x s.shares)
-      shares;
-    let listed (c : Copies.copy) = (file, line c.at.start, c.says) in
-    if not trusted then s.copies <- List.map listed found @ s.copies
-  in
-  (match top with
-  | Native { name; _ } ->
-      Option.iter
-        (fun (sc : Types.scheme) -> Hashtbl.replace s.worked name.name (Typed sc.ty))
-        (Env.find_opt name.name st.env.vars)
-  | _ -> ());
-  if trusted then work () else s.noted <- work :: s.noted
-
-(* The copies the program's files place, as `vastra build` lists them. What
-   one form leaves a name of the state sharing, the forms before it find
-   too, as handlers run in any order: they are worked out again until no
-   form finds more. *)
-let copy_list s =
-  let rec settle () =
-    let was = List.sort compare s.shares in
-    s.copies <- [];
-    List.iter (fun work -> work ()) (List.rev s.noted);
-    if List.sort compare s.shares <> was then settle ()
-  in
-  settle ();
-  List.map
-    (fun (file, line, says) -> Printf.sprintf "%s:%d  %s" file line says)
-    (List.sort_uniq compare s.copies)
-
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
@@ -750,7 +779,7 @@ let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
   | _ -> ());
   let st', outcome = run_top s st text node top in
-  if s.trace <> None then note_copies s st' top;
+  (match top with Native _ | Macro _ -> note_copies s st' top | _ -> ());
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
   Option.iter (fun t -> s.trace <- Some ((ran st st' top, outcome, shown) :: t)) s.trace;
   (st', outcome)

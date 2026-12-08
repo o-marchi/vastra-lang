@@ -218,7 +218,7 @@ let unread name span body =
       "a change is seen by the lines after it in its body"
 
 let rec analyze (node : Reader.node) : expr =
-  let make kind = { kind; span = node.span; origin = node.origin; typed = Untyped } in
+  let make kind = fresh ?origin:node.origin node.span kind in
   match node.form with
   | Int n -> make (Int n)
   | Hex n -> make (Hex n)
@@ -334,7 +334,7 @@ and change node op rest =
         if op = "update" then Update { target; path; func = value }
         else Set { target; path; value }
       in
-      { kind; span = node.span; origin = node.origin; typed = Untyped }
+      fresh ?origin:node.origin node.span kind
   | _ ->
       fail_usage ~why:"paths" node.span
         (Printf.sprintf "%s needs what to change, a path and %s" op last)
@@ -407,7 +407,7 @@ and merge names more = names @ List.filter (fun n -> not (List.mem n names)) mor
 (* A line: what it wraps around the rest of the body, the names it defines,
    and those it changes, [ran] among them if it acts. *)
 and line own (form : Reader.node) =
-  let made kind = { kind; span = form.span; origin = form.origin; typed = Untyped } in
+  let made kind = fresh ?origin:form.origin form.span kind in
   let named ?(how = Names) b value body =
     made (Let { bindings = [ (b, value) ]; body; how })
   in
@@ -463,7 +463,7 @@ and new_value (form : Reader.node) op (n : Reader.node) rest =
   | [ value ] when op = "set" -> analyze value
   | [ f ] ->
       let call = Call { func = analyze f; args = [ analyze n ] } in
-      { kind = call; span = form.span; origin = form.origin; typed = Untyped }
+      fresh ?origin:form.origin form.span call
   | _ -> change form op (n :: rest)
 
 (* (with [pattern value ...] line ... clause ...): each value is checked
@@ -504,7 +504,7 @@ and with_ (node : Reader.node) rest =
             let scrutinee = analyze v in
             let kind = Match { scrutinee; clauses = (p, chain false more) :: clauses } in
             let origin = Some (if first then "with" else "with step") in
-            { kind; span = node.span; origin; typed = Untyped }
+            fresh ?origin node.span kind
       in
       if steps = [] then usage ();
       chain true steps
@@ -577,7 +577,7 @@ and join (form : Reader.node) branches build =
   let acts = List.mem ran names in
   let names = List.filter (( <> ) ran) names in
   if names = [] && not acts then nothing form;
-  let made kind = { kind; span = form.span; origin = form.origin; typed = Untyped } in
+  let made kind = fresh ?origin:form.origin form.span kind in
   let var n = made (Var n) in
   let value () =
     match names with
@@ -903,7 +903,7 @@ let macro (node : Reader.node) (rest : Reader.node list) =
 let handler (node : Reader.node) (pattern_node : Reader.node) body =
   let p = pattern pattern_node in
   unique "name" (pattern_vars p);
-  let made kind = { kind; span = node.span; origin = Some "on"; typed = Untyped } in
+  let made kind = fresh ~origin:"on" node.span kind in
   let run = fst (body_of node.span "on" (List.map fst (pattern_vars p)) body) in
   let thunk = made (Fn { params = []; body = run }) in
   let some = made (Call { func = made (Var "Some"); args = [ thunk ] }) in
@@ -926,7 +926,7 @@ let view (node : Reader.node) (place : Reader.node) body =
   View
     {
       place = analyze place;
-      draw = { kind = draw; span = node.span; origin = Some "view"; typed = Untyped };
+      draw = fresh ~origin:"view" node.span draw;
       shown = Reader.to_source place;
     }
 
@@ -1007,7 +1007,7 @@ let analyze_top ~trusted (node : Reader.node) =
       :: rest) ->
       let name = binding name in
       let doc, l = named_fn node.span rest in
-      let fn = { kind = Fn l; span = node.span; origin = node.origin; typed = Untyped } in
+      let fn = fresh ?origin:node.origin node.span (Fn l) in
       Def { name; doc; value = fn }
   | List ({ form = Symbol "on"; _ } :: pattern :: (_ :: _ as body)) ->
       handler node pattern body

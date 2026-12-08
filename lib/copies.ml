@@ -1,7 +1,8 @@
 (* Copies: where set and update would write a vector or a map in place, and
    where they copy it, because something can still see the old value. Worked
    out for every vector and map, after inference, with the types it wrote on
-   the code; the build lists the copies. Nothing is written in place yet.
+   the code: each write and call it sees says where it copies, and the build
+   lists the copies.
 
    A value is followed through the names and keys that hold it. A write waits
    on the old value: whatever sees it later, on the same branches and at a key
@@ -180,7 +181,7 @@ type value = {
 type entry = Val of int | Local of summary * int | Outside of int
 
 (* A copy the build lists: the write, and what it copies and why. *)
-type copy = { at : Reader.span; says : string }
+type listed = { at : Reader.span; says : string }
 
 let rec at_key (ty : Types.t) k =
   match ty with
@@ -241,13 +242,23 @@ let top ~global ~state ~line ~text (t : top) =
       (fun (k, i) -> Option.fold (List.assoc_opt k q) ~none:true ~some:(( = ) i))
       p
   in
-  (* The copies placed, by the write, and what it copies as named in the list:
-     an expression and the keys into it; the writes waiting, by value; the
-     parameters kept unseen; what the function being worked out reads from
-     outside, and its own value for each; and what the functions made do. *)
+  (* The copies placed, by the write, where it copies, and what it copies as
+     named in the list: an expression and the keys into it; the writes
+     waiting, by value; the parameters kept unseen; what the function being
+     worked out reads from outside, and its own value for each; and what the
+     functions made do. Each write and call seen, by where it is, is told
+     where it copies. *)
   let copies = ref (Hashtbl.create 16) and waited = ref [] and kept = ref [] in
-  let captured = ref [] and fns = Hashtbl.create 16 in
-  let copy w why = if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why in
+  let captured = ref [] and fns = Hashtbl.create 16 and seen = Hashtbl.create 64 in
+  let copy ((at, where, _, _) as w) why =
+    if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why;
+    List.iter
+      (fun (e : expr) ->
+        match e.copies with
+        | Some cs when not (List.mem where cs) -> e.copies <- Some (where :: cs)
+        | _ -> ())
+      (Hashtbl.find_all seen at)
+  in
   (* The values held so far, newest first, with what held them before. *)
   let holds = ref [] in
   let reads (span : Reader.span) = Printf.sprintf "line %d reads it" (line span.start) in
@@ -368,20 +379,21 @@ let top ~global ~state ~line ~text (t : top) =
         memos := (x, (shown, v)) :: !memos;
         v
   in
+  (* Each part of [id], with the keys to it from [p]. *)
+  let rec parts p id =
+    List.concat_map
+      (fun a ->
+        if a = plain then []
+        else
+          ((p, a) :: List.map (fun h -> (p, h)) (List.concat_map reach (get a).held))
+          @ List.concat_map (fun (k, f) -> parts (p @ [ k ]) f) (fields_of a))
+      (atoms id)
+  in
   (* For each name of the state among [named], with what each holds: the keys
      to what it shares with another, or that is held elsewhere, and why. *)
   let share named =
     let rec family a =
       a :: Option.fold (get a).base ~none:[] ~some:(fun (b, _) -> family b)
-    in
-    let rec parts p id =
-      List.concat_map
-        (fun a ->
-          if a = plain then []
-          else
-            ((p, a) :: List.map (fun h -> (p, h)) (List.concat_map reach (get a).held))
-            @ List.concat_map (fun (k, f) -> parts (p @ [ k ]) f) (fields_of a))
-        (atoms id)
     in
     let found = List.map (fun (x, shown, v) -> (x, shown, parts [] v)) named in
     let at = Hashtbl.create 16 in
@@ -414,8 +426,9 @@ let top ~global ~state ~line ~text (t : top) =
   (* Where other code may read or change the file's state: at the end of the
      form's own code, at an @, and where a call may change it. Each name's
      value is seen there, and is from then on held by the name, as the other
-     code finds it; a call that [writes] writes it. [holders] are other names
-     of the file, with what they hold. *)
+     code finds it; a call that [writes] may write any part of it but those
+     held elsewhere, which what it shares says, so that the call copies them
+     itself. [holders] are other names of the file, with what they hold. *)
   let holds_now x = Printf.sprintf "the file's `%s` holds it" x in
   let checkpoint ?(holders = []) ?(writes = false) st (span : Reader.span) why =
     let named = List.map (fun (x, (shown, v)) -> (x, shown, v)) !memos in
@@ -424,7 +437,15 @@ let top ~global ~state ~line ~text (t : top) =
       List.fold_left (fun st (_, x, v) -> see_all ~why:(why x) st span v) st named
     in
     let st =
-      if writes then List.fold_left (fun st (_, x, v) -> wait st (span, x, []) v) st named
+      if writes then
+        List.fold_left
+          (fun st (name, x, v) ->
+            List.fold_left
+              (fun st (p, a) ->
+                if (get a).outer <> None then st
+                else wait st (span, State (name, p), x, List.map (( ^ ) ":") p) a)
+              st (parts [] v))
+          st named
       else st
     in
     List.iter (fun (_, x, v) -> hold (holds_now x) v) named;
@@ -456,8 +477,9 @@ let top ~global ~state ~line ~text (t : top) =
   (* A call at [w] of a function [f] doing [s] with [args], named [names] in the
      list: it reads all it is given, then writes and gives back as [s] says. A
      part it writes that it is also given another way copies, since the call
-     reads that meanwhile. *)
-  let apply st (w : Reader.span) s f args names =
+     reads that meanwhile. [where] says where a copy of an argument's part is
+     made. *)
+  let apply ~where st (w : Reader.span) s f args names =
     let st = List.fold_left (fun st a -> see_all st w a) st (f :: args) in
     let given = List.mapi (fun i a -> (i, a)) args in
     let others i =
@@ -472,7 +494,7 @@ let top ~global ~state ~line ~text (t : top) =
               let part = path a p
               and twice = Printf.sprintf "line %d gives it twice" (line w.start) in
               let root, steps = List.nth names i in
-              let w = (w, root, steps @ List.map (( ^ ) ":") p) in
+              let w = (w, where i p, root, steps @ List.map (( ^ ) ":") p) in
               if part = plain then st
               else if List.exists (fun x -> List.mem x (others i)) (atoms part) then (
                 copy w twice;
@@ -616,6 +638,11 @@ let top ~global ~state ~line ~text (t : top) =
     | _ when tail -> (see_all st e.span v, v)
     | _ -> (st, v)
   and step ~tail scope st (e : expr) =
+    (match e.kind with
+    | Set _ | Update _ | Call _ | Fn _ ->
+        e.copies <- Some [];
+        if not (List.memq e (Hashtbl.find_all seen e.span)) then Hashtbl.add seen e.span e
+    | _ -> ());
     match e.kind with
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> (st, plain)
     | Var x -> (st, name scope x e)
@@ -642,7 +669,8 @@ let top ~global ~state ~line ~text (t : top) =
         along st e
           (short (text target.span), [])
           (typed e) path
-          (fun st old what -> apply st e.span s f [ old ] [ what ])
+          (fun st old what ->
+            apply ~where:(fun _ p -> Given p) st e.span s f [ old ] [ what ])
           t
     | Change { target = { kind = Var x; span; _ }; value } when !own ->
         let st, v = walk scope st value in
@@ -730,7 +758,7 @@ let top ~global ~state ~line ~text (t : top) =
               List.iter
                 (fun j ->
                   copy
-                    (e.span, "each element of " ^ fst (List.nth names j), [])
+                    (e.span, Each j, "each element of " ^ fst (List.nth names j), [])
                     "a vector holds them")
                 spread;
               s
@@ -751,10 +779,13 @@ let top ~global ~state ~line ~text (t : top) =
             }
           else s
         in
-        let st, v = apply st e.span s f vs names in
-        (* A function whose name ends in ! may read and change the state. *)
+        let st, v = apply ~where:(fun i p -> Arg (i, p)) st e.span s f vs names in
+        (* A function whose name ends in ! may read and change the state, as may
+           one given a ! function, with the ! at the call. *)
         let changes =
-          match func.kind with Var x -> String.ends_with ~suffix:"!" x | _ -> false
+          match func.kind with
+          | Var x -> String.ends_with ~suffix:"!" x || func.origin = Some "!"
+          | _ -> false
         in
         if changes && !own then (checkpoint ~writes:true st e.span (may_change e.span), v)
         else (
@@ -838,7 +869,8 @@ let top ~global ~state ~line ~text (t : top) =
       let st = see ~on st w.span id in
       let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
       let st =
-        if is_dict ty then st else wait ?keys ~on st (w.span, fst what, snd what) id
+        let level = Level (List.length (snd what)) in
+        if is_dict ty then st else wait ?keys ~on st (w.span, level, fst what, snd what) id
       in
       let st, v =
         match steps with
@@ -1024,15 +1056,24 @@ let top ~global ~state ~line ~text (t : top) =
         let holders = [ (name.name, text name.name_span, v) ] in
         ignore (checkpoint ~holders st e.span holds_now);
         None
-    | Expr e | On { handler = e; _ } | View { draw = e; _ } ->
+    | Expr e | On { handler = e; _ } ->
         own := true;
         ignore (checkpoint (fst (walk ~tail:true [] Ids.empty e)) e.span holds_now);
         None
-    | _ -> None
+    | View { place; draw; _ } ->
+        own := true;
+        let st, _ = walk [] Ids.empty place in
+        ignore (checkpoint (fst (walk ~tail:true [] st draw)) draw.span holds_now);
+        None
+    (* A macro's code runs as it expands other code. *)
+    | Macro { params; rest; body; _ } ->
+        ignore (lambda [] { params = params @ Option.to_list rest; body });
+        None
+    | Type _ | Native _ | Ns _ -> None
   in
   let rows =
     Hashtbl.fold
-      (fun (at, root, steps) why rows -> (at, root, steps, why) :: rows)
+      (fun (at, _, root, steps) why rows -> (at, root, steps, why) :: rows)
       !copies []
   in
   (* Of the parts one write copies, the outermost: its copy holds the rest. *)

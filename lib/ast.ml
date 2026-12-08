@@ -21,7 +21,9 @@ and pat =
   | PVector of pattern list
 
 (* [origin]: the macro this expression was expanded from, if any. [typed]: what
-   the checker tells the code that runs about it. *)
+   the checker tells the code that runs about it. [copies]: where it copies a
+   vector or a map before writing it, once the checker has worked that out;
+   code it hasn't is copied at each write, as nothing says what sees it. *)
 (* [kind] changes once: the checker gives each step of a with the clauses of
    its type. *)
 type expr = {
@@ -29,7 +31,20 @@ type expr = {
   span : span;
   origin : string option;
   mutable typed : typed;
+  mutable copies : copy list option;
 }
+
+(* A copy made before a write, as the old value can still be seen: of a level
+   of a set or update's path, by the steps to it; of a part, by keys, of what
+   an update's function is given or of a call's argument, by its place; of
+   each element of an argument; or of a part of a name of the file's state,
+   before a call, or a function made, that may change it. *)
+and copy =
+  | Level of int
+  | Given of string list
+  | Arg of int * string list
+  | Each of int
+  | State of string * string list
 
 (* The number types running code needs. *)
 and typed =
@@ -90,6 +105,9 @@ and lambda = { params : binding list; body : expr }
 (* How a let names: a value; a set or update line, changing a name and
    keeping its type; or a named fn line, a function that can call itself. *)
 and how = Names | Changes | Recursive
+
+(* An expression made from code, which the checkers haven't seen. *)
+let fresh ?origin span kind = { kind; span; origin; typed = Untyped; copies = None }
 
 (* Types and constructor fields stay as reader nodes; the checker reads them. *)
 type ctor = {

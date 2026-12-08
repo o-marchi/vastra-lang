@@ -14,7 +14,7 @@ let fresh () =
   "@" ^ string_of_int !count
 
 (* Nodes made here say they come from @, so errors in them name it. *)
-let at (e : expr) kind = { kind; span = e.span; origin = Some "@"; typed = Untyped }
+let at (e : expr) kind = Ast.fresh ~origin:"@" e.span kind
 let var e name = at e (Var name)
 let call e f args = at e (Call { func = var e f; args })
 let succeed e = call e "task/succeed" [ e ]
