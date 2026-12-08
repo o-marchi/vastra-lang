@@ -196,6 +196,12 @@ let own_changes s st (top : Ast.top) =
   | View v -> List.iter go [ v.place; v.draw ]
   | _ -> ()
 
+(* Where running code finds a global: its name, then a number for each version. *)
+let key st name =
+  match Env.find_opt name st.versions with
+  | Some v -> name ^ " " ^ string_of_int v
+  | None -> name
+
 (* Where [top], checked, copies vectors and maps, worked out before it runs.
    The program's forms are kept, to be worked out again when one changes
    what the others found: a function's summary, as when it is defined again,
@@ -212,7 +218,7 @@ let rec note_copies s st (top : Ast.top) =
     let state x = if Env.mem x changing then Some (shared x) else None in
     let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
     let line = Diagnostic.line source in
-    let found, worked, shares = Copies.top ~global ~state ~line ~text top in
+    let found, worked, shares = Copies.top ~global ~state ~key:(key st) ~line ~text top in
     let changed = ref false in
     Option.iter
       (fun (n, w) ->
@@ -354,12 +360,6 @@ let resolve_top st (top : Ast.top) : Ast.top =
 let constructor_value name arity =
   if arity = 0 then Value.Ctor (name, [])
   else Value.Builtin { builtin_name = name; run = (fun args -> Value.Ctor (name, args)) }
-
-(* Where running code finds a global: its name, then a number for each version. *)
-let key st name =
-  match Env.find_opt name st.versions with
-  | Some v -> name ^ " " ^ string_of_int v
-  | None -> name
 
 let new_version st name =
   let v = 1 + Option.value (Env.find_opt name st.versions) ~default:0 in

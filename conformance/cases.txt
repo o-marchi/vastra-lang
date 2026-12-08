@@ -4702,6 +4702,12 @@ steps.vas
 (fly (hatch 7))
 (twice (hatch 8))
 
+;;; file: a-map-written-in-place-is-read-in-the-order-written
+(type Splash {:pos {:x Float} :vel {:x Float}})
+(fn fly [s::Splash]
+  {:pos {:x (+ (get s :pos :x) (get s :vel :x))} :vel (set (:vel s) :x 0.0)})
+(fly {:pos {:x 1.0} :vel {:x 2.0}})
+
 ;;; file: a-copy-reaches-a-later-function-as-its-original-does
 (fn early [n] (if (= n 0) 0 (+ 1 (late (dec n)))))
 (let base {:x 2.0 :y 3.0 :n 7})

@@ -218,6 +218,7 @@ and run ev (e : Ast.expr) locals =
       generic e locals (fun locals ->
           Closure { name = None; lambda; locals; globals = ev.globals; source })
   | Await _ -> internal e.span "@ that Lift did not pull out"
+  | Copy _ -> internal e.span "a copy written in for a printer"
   | Task_of x -> here x
   | Run x -> (
       match here x with

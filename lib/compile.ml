@@ -977,6 +977,7 @@ let unique_vars entries =
 
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     ?(types = Infer.Env.empty) entries =
+  let entries = Rewrite.copies_in entries in
   unique_vars entries;
   let entries =
     let go = function
@@ -1530,14 +1531,26 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let itself (ri, o, vars) =
     built ri ("!" ^ o) (List.map (fun (k, x) -> (k, "!" ^ x)) vars)
   in
-  (* [x], a record [i], with new code for some fields. *)
+  (* [x], a record [i], with new code for some fields, or none, a copy. Its
+     Floats' record is copied too, as a write in place may change it. *)
   let with_fields i x fields =
     let near, far = fields_of i fields in
     let far =
-      if far = [] then []
-      else [ p "r%d'f = { %s.r%d'f with %s }" i x i (String.concat "; " far) ]
+      let floats = List.filter (fun (k, _) -> apart i k) (Dynarray.get record_fields i) in
+      match (far, floats) with
+      | [], [] -> []
+      | [], (k, _) :: _ ->
+          let f = field i k in
+          [ p "r%d'f = { %s.r%d'f with %s = %s.r%d'f.%s }" i x i f x i f ]
+      | far, _ -> [ p "r%d'f = { %s.r%d'f with %s }" i x i (String.concat "; " far) ]
     in
+    let near = if near @ far = [] then [ p "r%d' = %s.r%d'" i x i ] else near in
     p "{ %s with %s }" x (String.concat "; " (near @ far))
+  in
+  (* Field [k] of record [x], of type [i], given [v] in place. *)
+  let set_field i k x v =
+    if apart i k then p "%s.r%d'f.%s <- %s" x i (field i k) v
+    else p "%s.%s <- %s" x (field i k) v
   in
   let kind buffer = if buffer then "Buffer" else "Vector" in
   let rec box r code =
@@ -1898,6 +1911,32 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
     | _ -> List.exists acts (Ast.children e)
   in
+  (* Code that may write in place what other code reads: a set or an update
+     not copied at each step of its path, or a call that may write what it is
+     given, to a function of the program's or to a native given one. *)
+  let rec writes (e : expr) =
+    let in_place path =
+      match !(e.copies) with
+      | None -> false
+      | Some cs ->
+          let levels = List.init (List.length path) Fun.id in
+          List.exists (fun l -> not (List.mem (Level l) cs)) levels
+    in
+    let given (a : expr) =
+      match (a.kind, a.typed) with
+      | Fn l, _ -> writes l.body
+      | Var f, _ when Hashtbl.mem natives f -> false
+      | _, Type (Fun _) -> true
+      | _ -> writes a
+    in
+    match e.kind with
+    | Fn _ -> false
+    | (Set { path; _ } | Update { path; _ }) when in_place path -> true
+    | Call { func = { kind = Var f; _ }; args } when Hashtbl.mem natives f ->
+        List.exists given args
+    | Call _ -> true
+    | _ -> List.exists writes (Ast.children e)
+  in
   (* Storage a call keeps for its next (Rt.take). A function that acts on
      nothing, takes no function, calls itself nowhere and no function of the
      program last holds its lets' values only until it returns, unless what it
@@ -2190,6 +2229,57 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | _ ->
         let x = name "x" in
         p "(let %s = %s in if %s != %s then %s)" x v get x (set x)
+  in
+  (* [code] of [r] with the vector or map at [keys] copied, and each map on
+     the way, as Value.copied does it; a buffer is never copied. *)
+  let rec copied_part r keys code =
+    let x = name "r" in
+    match (r, keys) with
+    | RArray (h, false), [] -> copied h code
+    | RRecord i, [] -> p "(let %s = %s in %s)" x code (with_fields i x [])
+    | RRecord i, k :: rest when List.mem_assoc k (Dynarray.get record_fields i) ->
+        let part = copied_part (field_rep i k) rest (read i k x) in
+        p "(let %s = %s in %s)" x code (with_fields i x [ (k, part) ])
+    | RValue, _ ->
+        p "(Value.copied %s [ %s ])" code (String.concat "; " (List.map (p "%S") keys))
+    | _ -> code
+  in
+  (* [code] of [r] with each vector and map in it copied, through what keys
+     and indexes reach, as a write can't reach further in place. *)
+  let rec copied_all r code =
+    let x = name "r" in
+    match r with
+    | RArray (h, _) when holds h ->
+        p "(Array.map (fun %s -> %s) %s)" x (copied_all h x) code
+    | RArray (h, _) -> copied h code
+    | RRecord i ->
+        let deep (k, _) =
+          let r = field_rep i k in
+          if holds r then Some (k, copied_all r (read i k x)) else None
+        in
+        let fields = List.filter_map deep (Dynarray.get record_fields i) in
+        p "(let %s = %s in %s)" x code (with_fields i x fields)
+    | RValue -> p "(Value.copied_all %s)" code
+    | _ -> code
+  and holds = function RArray _ | RRecord _ | RValue -> true | _ -> false in
+  (* Whether a set or an update copies the vector or map at step [k] of its
+     path, and as Value.change is told it. *)
+  let copies (e : expr) k =
+    match !(e.copies) with None -> true | Some cs -> List.mem (Level k) cs
+  in
+  let change_copies (e : expr) =
+    match !(e.copies) with
+    | None -> ""
+    | Some cs ->
+        let level = function Level k -> Some (string_of_int k) | _ -> None in
+        let levels = List.filter_map level cs in
+        p "~copies:(fun k -> List.mem k [ %s ]) " (String.concat "; " levels)
+  in
+  (* What an update's function is given, with the parts it writes copied. *)
+  let given_old (e : expr) r code =
+    List.fold_left
+      (fun c -> function Arg (0, keys) -> copied_part r keys c | _ -> c)
+      code (Option.value !(e.copies) ~default:[])
   in
   let named xs = String.concat "" (List.map (fun (x, c) -> p "let %s = %s in " x c) xs) in
   (* A native called at OCaml types, as it behaves in Builtins; None leaves the
@@ -2873,15 +2963,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   in
   let rec gen env (e : expr) : string * rep =
     (* OCaml computes a call's arguments, and a list's items, right to left, and
-       Vastra in the order written: when one of them acts, each is named
-       first, in order. *)
+       Vastra in the order written: when one of them acts, or may write in
+       place what another reads, each is named first, in order. *)
     let ordered ?wants items k =
       let compiled =
         match wants with
         | Some rs -> List.map2 (fun r x -> (want env r x, r)) rs items
         | None -> List.map (gen env) items
       in
-      if List.length items > 1 && List.exists acts items then
+      if List.length items > 1 && List.exists (fun x -> acts x || writes x) items then
         let names = List.map (fun _ -> name "a") items in
         let lets = List.map2 (fun n (c, _) -> p "let %s = %s in " n c) names compiled in
         let code, r = k (List.map2 (fun n (_, r) -> (n, r)) names compiled) in
@@ -3047,13 +3137,28 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             let value v (k, x) = p "let %s = %s in " v (want env (field_rep i k) x) in
             (* A key set twice keeps the last value; each is still made, in order. *)
             let fields =
-              List.fold_left2
-                (fun acc v (k, _) -> (k, v) :: List.remove_assoc k acc)
-                [] vs sets
+              List.rev
+                (List.fold_left2
+                   (fun acc v (k, _) -> (k, v) :: List.remove_assoc k acc)
+                   [] vs sets)
+            in
+            (* Each set but the first writes what the one before made. *)
+            let rec first (s : expr) n =
+              match s.kind with
+              | Set { target; _ } when n > 1 -> first target (n - 1)
+              | _ -> s
+            in
+            let made =
+              if copies (first e (List.length sets)) 0 then with_fields i x fields
+              else (
+                Hashtbl.replace refilled i ();
+                p "%s; %s"
+                  (String.concat "; " (List.map (fun (k, v) -> set_field i k x v) fields))
+                  x)
             in
             ( p "(let %s = %s in %s%s)" x (want env (RRecord i) base)
                 (String.concat "" (List.map2 value vs sets))
-                (with_fields i x (List.rev fields)),
+                made,
               RRecord i )
         | _ -> assert false)
     | Set { target; path; value } -> (
@@ -3061,7 +3166,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (* A set may give the value another type: a map's one key, or else a
            Value.t. *)
         match
-          if rep_e e = h then changed env h path (fun _ r -> want env r value) ~adds:true
+          if rep_e e = h then
+            changed ~copies:(copies e) env h path (fun _ r -> want env r value) ~adds:true
           else None
         with
         | Some change -> (change c, h)
@@ -3069,8 +3175,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             ( Option.get (rebuilt h (rep_e e) path (fun _ _ r -> want env r value)) c,
               rep_e e )
         | None ->
-            ( p "(Value.change ~adds:true %s [ %s ] (fun _ -> %s))" (box h c) (steps path)
-                (want env RValue value),
+            ( p "(Value.change %s~adds:true %s [ %s ] (fun _ -> %s))" (change_copies e)
+                (box h c) (steps path) (want env RValue value),
               RValue ))
     | Update { target; path; func } -> (
         let f = name "f" in
@@ -3091,6 +3197,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         let called = ref false in
         let update' old was r =
+          let old = given_old e was old in
           match (native old was r, fr) with
           | Some code, _ -> code
           | None, RFn ([ a ], b) ->
@@ -3102,20 +3209,27 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         let update old r = update' old r r in
         let bound code = if !called then p "(let %s = %s in %s)" f fc code else code in
-        match if rep_e e = h then changed env h path update ~adds:false else None with
+        match
+          if rep_e e = h then changed ~copies:(copies e) env h path update ~adds:false
+          else None
+        with
         | Some change -> (bound (change c), h)
         | None when rebuilt h (rep_e e) path update' <> None ->
             (bound (Option.get (rebuilt h (rep_e e) path update') c), rep_e e)
         | None ->
             ( p
-                "(let %s = %s in Value.change ~adds:false %s [ %s ] (function Some old \
-                 -> Rt.apply %s [ old ] | None -> Rt.internal \"update added a step\"))"
-                f (box fr fc) (box h c) (steps path) f,
+                "(let %s = %s in Value.change %s~adds:false %s [ %s ] (function Some old \
+                 -> Rt.apply %s [ %s ] | None -> Rt.internal \"update added a step\"))"
+                f (box fr fc) (change_copies e) (box h c) (steps path) f
+                (given_old e RValue "old"),
               RValue ))
     | Change { target = { kind = Var n; _ }; value } ->
         (p "(g_%s := %s)" (mangle n) (want env (cell_rep n) value), RUnit)
     | Change _ -> raise (Unsupported ("set! of what is not a name", e.span))
     | Send x -> (p "(Value.send %s)" (want env RValue x), RUnit)
+    | Copy { value; keys; all } ->
+        let c, h = gen env value in
+        ((if all then copied_all h c else copied_part h keys c), h)
     | Fn l -> (
         match fn_signature e l with
         | Some (reps, r) ->
@@ -3976,10 +4090,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | None -> divided env o
   (* A set or update along a path through typed records and vectors: what makes
      the new value, from the target's code; [leaf] makes what goes at the end.
-     As Value.change: a buffer changes in place, a vector is copied, an index
+     As Value.change: a buffer changes in place, a vector or a map is copied at
+     the steps [copies] says, from [level], and else changed in place, an index
      outside leaves it as it was, but one just past its end, at the end of a
      set's path, adds. *)
-  and changed env h path leaf ~adds =
+  and changed ~copies ?(level = 0) env h path leaf ~adds =
+    let deeper = changed ~copies ~level:(level + 1) env in
     match (h, path) with
     | _, [] -> Some (fun c -> leaf c h)
     (* A buffer a map holds, set at an index inside it, changes in place: the
@@ -4009,10 +4125,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               | RFloat -> ""
               | _ -> p "if %s == %s then %s else " v old x
             in
-            p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy)
-          (changed env (field_rep i k) rest leaf ~adds)
+            if copies level then
+              p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy
+            else (
+              Hashtbl.replace refilled i ();
+              p "(let %s = %s in %s; %s)" x c
+                (write (field_rep i k) old (set_field i k x) (inner old))
+                x))
+          (deeper (field_rep i k) rest leaf ~adds)
     | RArray (r, buffer), [ At index ] when adds ->
-        Some (fun c -> set_last env r buffer c index (leaf "(assert false)" (elem r)))
+        let here = buffer || not (copies level) in
+        Some (fun c -> set_last env r here c index (leaf "(assert false)" (elem r)))
     | RArray (r, buffer), At index :: rest ->
         Option.map
           (fun inner c ->
@@ -4030,12 +4153,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             let inside i =
               p "let %s = %s in %s; %s" b
-                (if buffer then a else copied r a)
+                (if buffer || not (copies level) then a else copied r a)
                 (set_at r b i (inner (get_at r a i)))
                 b
             in
             p "(let %s = %s in %s)" a c (slot env ~r a index ~inside ~outside))
-          (changed env (elem r) rest leaf ~adds)
+          (deeper (elem r) rest leaf ~adds)
     | _ -> None
   (* A set at the last index of its path, into vector [c] of [r]: [value] is
      made once, for the element there or for the end, where it adds. *)

@@ -75,6 +75,10 @@ and kind =
   | Change of { target : expr; value : expr }
     (* set! or update!: the file's name [target] gets [value] *)
   | Send of expr (* send!: a message of the file's, handled after the current one *)
+  | Copy of { value : expr; keys : string list; all : bool }
+      (* a copy the checker placed, written in for a printer: of the vector or
+         map at [keys] and each map on the way, or with [all], of each vector
+         and map in [value] *)
   | Fn of lambda
   | Let of { bindings : (binding * expr) list; body : expr; how : how }
   | Par_let of { bindings : (binding * expr) list; body : expr }
@@ -162,7 +166,9 @@ let children e =
   | Int _ | Hex _ | Float _ | Bool _ | Str _ | Var _ | Keyword _ | Quote _ -> []
   | Vector es -> es
   | Record fs -> List.map snd fs
-  | Get { record = x; _ } | Await x | Task_of x | Run x | Send x -> [ x ]
+  | Get { record = x; _ } | Await x | Task_of x | Run x | Send x
+  | Copy { value = x; _ } ->
+      [ x ]
   | Read { target; path } -> target :: steps path
   | Set { target; path; value = last } | Update { target; path; func = last } ->
       (target :: steps path) @ [ last ]
@@ -251,7 +257,12 @@ let references e =
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ -> ()
     | Vector es -> List.iter go' es
     | Record fs -> List.iter (fun (_, v) -> go' v) fs
-    | Get { record; _ } | Await record | Task_of record | Run record | Send record ->
+    | Get { record; _ }
+    | Await record
+    | Task_of record
+    | Run record
+    | Send record
+    | Copy { value = record; _ } ->
         go' record
     | Read { target; path } ->
         go' target;
@@ -357,6 +368,7 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
           Update { target = go' u.target; path = steps u.path; func = go' u.func }
       | Change c -> Change { target = go' c.target; value = go' c.value }
       | Send x -> Send (go' x)
+      | Copy c -> Copy { c with value = go' c.value }
       | Fn l ->
           let body = go (List.map (fun b -> b.name) l.params @ bound) l.body in
           Fn { params = List.map binding l.params; body }

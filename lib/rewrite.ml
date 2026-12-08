@@ -91,6 +91,7 @@ let map_children f (e : expr) =
     | Call { func; args } ->
         let func = f func in
         Call { func; args = List.map f args }
+    | Copy c -> Copy { c with value = f c.value }
     | k -> k
   in
   { e with kind }
@@ -129,6 +130,70 @@ let let_ bs (body : expr) =
     (fun b (body : expr) ->
       { body with kind = Let { bindings = [ b ]; body; how = Names } })
     bs body
+
+(* [e] with the copies the checker placed before calls and functions made
+   written in, for a printer: of the parts of a call's arguments it writes, of
+   each element of one, and of the parts of the file's state it, or the
+   function made, may change. *)
+let rec copies_written (e : expr) =
+  let go = copies_written in
+  let e =
+    match e.kind with
+    | Update u ->
+        let path = List.map (function At x -> At (go x) | k -> k) u.path in
+        { e with kind = Update { target = go u.target; path; func = go u.func } }
+    | Change c -> { e with kind = Change { c with value = go c.value } }
+    | Send x -> { e with kind = Send (go x) }
+    | Task_of x -> { e with kind = Task_of (go x) }
+    | Run x -> { e with kind = Run (go x) }
+    | Par_let { bindings; body } ->
+        let bindings = List.map (fun (b, v) -> (b, go v)) bindings in
+        { e with kind = Par_let { bindings; body = go body } }
+    | _ -> map_children go e
+  in
+  let cs = Option.value !(e.copies) ~default:[] in
+  let copy (value : expr) keys all =
+    let c = Ast.fresh value.span (Copy { value; keys; all }) in
+    c.typed <- value.typed;
+    c
+  in
+  let e =
+    match e.kind with
+    | Call { func; args } ->
+        let arg i a =
+          List.fold_left
+            (fun a -> function
+              | Arg (j, keys) when i = j -> copy a keys false
+              | Each j when i = j -> copy a [] true
+              | _ -> a)
+            a cs
+        in
+        { e with kind = Call { func; args = List.mapi arg args } }
+    | _ -> e
+  in
+  List.fold_left
+    (fun e -> function
+      | State (x, keys) ->
+          let state = Ast.fresh e.span (Var x) in
+          let value = copy state keys false in
+          let set = Ast.fresh e.span (Change { target = state; value }) in
+          set.typed <- Type Types.unit;
+          let_ [ (binding_of e (made_name "_"), set) ] e
+      | _ -> e)
+    e cs
+
+(* The program's forms, as `vastra build` gives them, with their copies
+   written in. *)
+let copies_in entries =
+  let go = copies_written in
+  let top = function
+    | Def d -> Def { d with value = go d.value }
+    | Expr e -> Expr (go e)
+    | On o -> On { o with handler = go o.handler }
+    | View v -> View { v with place = go v.place; draw = go v.draw }
+    | t -> t
+  in
+  List.map (fun (t, outcome, shown) -> (top t, outcome, shown)) entries
 
 (* [t] with a type's parameters, [Gen i], replaced by [args]. *)
 let rec given args (t : Types.t) : Types.t =

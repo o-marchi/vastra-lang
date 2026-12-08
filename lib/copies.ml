@@ -214,8 +214,9 @@ let short s =
 (* The copies a top-level form places; for a function, what it does; and
    where the file's state may hold what is held elsewhere. [global] says
    what a global name is; [state], for a name of the file's state, the keys
-   to what its value may share, and why; [line] and [text] read the source. *)
-let top ~global ~state ~line ~text (t : top) =
+   to what its value may share, and why; [key], the name the code that runs
+   gives it; [line] and [text] read the source. *)
+let top ~global ~state ~key ~line ~text (t : top) =
   let heap = Dynarray.create () in
   let make ?origin ?base ?(fields = []) ?(held = []) ?(members = []) ?outer ?inside
       ?branch () =
@@ -451,7 +452,7 @@ let top ~global ~state ~line ~text (t : top) =
             List.fold_left
               (fun st (p, a) ->
                 if (get a).outer <> None then st
-                else wait st (span, State (name, p), x, List.map (( ^ ) ":") p) a)
+                else wait st (span, State (key name, p), x, List.map (( ^ ) ":") p) a)
               st (parts [] v))
           st named
       else st
@@ -808,7 +809,7 @@ let top ~global ~state ~line ~text (t : top) =
           | Leaf _ | Gensym _ -> st
         in
         (template st q, make ())
-    | Await x | Task_of x | Run x -> walk scope st x
+    | Await x | Task_of x | Run x | Copy { value = x; _ } -> walk scope st x
   and walk_all scope st es =
     let st, vs =
       List.fold_left

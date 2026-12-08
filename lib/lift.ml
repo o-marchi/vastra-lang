@@ -36,7 +36,7 @@ let rec anf (e : expr) =
       let name = fresh () in
       (binds @ [ (name, at e (Task_of x)) ], var e name)
   | Int _ | Hex _ | Float _ | Bool _ | Str _ | Var _ | Keyword _ | Quote _ | Quasi _ | Task_of _
-  | Run _ ->
+  | Run _ | Copy _ ->
       ([], e)
   | Vector items ->
       let binds, items = each items in

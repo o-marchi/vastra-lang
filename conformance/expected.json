@@ -833,6 +833,12 @@
     "stderr": "",
     "stdout": "span : (-> Float Float Float)\n1.4545454545454546 : Float\n0.0 : Float\n0.0 : Float\n"
   },
+  "a-map-written-in-place-is-read-in-the-order-written": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Splash\nfly : (-> {:pos {:x Float}, :vel {:x Float}} {:pos {:x Float}, :vel {:x Float}})\n{:pos {:x 3.0}, :vel {:x 0.0}} : {:pos {:x Float}, :vel {:x Float}}\n"
+  },
   "a-modules-own-plus-is-called-as-written": {
     "exit": 0,
     "mode": "file",

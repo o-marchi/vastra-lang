@@ -476,7 +476,7 @@ let check found ?self ?named ?(view = false) (e : expr) =
           | Leaf _ | Gensym _ -> st
         in
         template st q
-    | Await x | Task_of x | Run x -> walk' st who x
+    | Await x | Task_of x | Run x | Copy { value = x; _ } -> walk' st who x
   (* [es] given together to [who]: each in turn, then the names among them
      used up as [who] runs, so a read in a later one comes before. [fn] says
      which [who] only reads; a function given reads what it holds as [who]

@@ -1898,6 +1898,7 @@ and infer_kind c (e : Ast.expr) =
       let result = fresh c in
       unify_at c (Con ("Task", [ result; fresh c ])) (infer c task) task.span Awaited;
       result
+  | Copy { value; _ } -> infer c value
   | Let { bindings; body; how } -> let_ c ~how e bindings body
   (* A par/let's bindings use none of each other's names (Analyze). *)
   | Par_let { bindings; body } -> let_ c ~how:Names e bindings body
