@@ -112,6 +112,10 @@ type t = {
   mutable results : (Value.t * Types.scheme) list;
       (* what the last submission's top-level expressions gave, for *1 *)
   mutable width : int option; (* to lay results out for, in a terminal *)
+  worked : (string, Copies.global) Hashtbl.t; (* what each global does, for copies *)
+  mutable copies : (string * int * string) list;
+      (* with trace: where the program's files copy a vector or a map: the file,
+         the line, and what is copied and why *)
 }
 
 let with_scope st scope = { st with env = { st.env with scope } }
@@ -680,6 +684,32 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
         "a line that only computes does nothing here: name its value with let, or run a \
          task with @"
 
+(* What [top], checked, does with vectors and maps, for `vastra build`, and
+   where it copies them, if it is the program's own. *)
+let note_copies s st (top : Ast.top) =
+  let source = s.source in
+  let global x = Option.value (Hashtbl.find_opt s.worked x) ~default:Copies.Held in
+  let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
+  let found, worked = Copies.top ~global ~line:(Diagnostic.line source) ~text top in
+  Option.iter (fun (n, w) -> Hashtbl.replace s.worked n (Copies.Worked w)) worked;
+  (match top with
+  | Native { name; _ } ->
+      Option.iter
+        (fun (sc : Types.scheme) -> Hashtbl.replace s.worked name.name (Typed sc.ty))
+        (Env.find_opt name.name st.env.vars)
+  | _ -> ());
+  let file = Option.fold s.file ~none:"" ~some:fst in
+  let line (c : Copies.copy) = Diagnostic.line source c.at.start in
+  if not s.trusted then
+    s.copies <-
+      List.map (fun (c : Copies.copy) -> (file, line c, c.says)) found @ s.copies
+
+(* The copies the program's files place, as `vastra build` lists them. *)
+let copy_list s =
+  List.map
+    (fun (file, line, says) -> Printf.sprintf "%s:%d  %s" file line says)
+    (List.sort_uniq compare s.copies)
+
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
@@ -688,6 +718,7 @@ let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
   | _ -> ());
   let st', outcome = run_top s st text node top in
+  if s.trace <> None then note_copies s st' top;
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
   Option.iter (fun t -> s.trace <- Some ((ran st st' top, outcome, shown) :: t)) s.trace;
   (st', outcome)
@@ -1644,6 +1675,8 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       results = [];
       loading = [];
       width = None;
+      worked = Hashtbl.create 64;
+      copies = [];
     }
   in
   if trace then s.trace <- Some [];

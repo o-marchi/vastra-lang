@@ -438,6 +438,9 @@ let shorten chunk =
   let renamed i s = match List.assoc_opt s short with Some r when not (is_property t i) -> r | _ -> s in
   join (List.mapi renamed (Array.to_list t))
 
+(* Where the program last printed copies a vector or a map, for vastra build. *)
+let copied = ref []
+
 let program ~show ?(typed = []) ?entry path source =
   let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
   s.check_only <- true;
@@ -446,6 +449,7 @@ let program ~show ?(typed = []) ?entry path source =
   (match Session.eval_source ~file:path s source with
   | Error d -> raise (Refused (Diagnostic.render d source path))
   | Ok _ -> ());
+  copied := Session.copy_list s;
   (* For a page's prompt: what was typed there before, as its session took it;
      then [entry], typed now. Where each starts among the forms. *)
   let traced () = List.length (Option.value s.trace ~default:[]) in
@@ -2293,11 +2297,11 @@ let refusals f =
       Error ("vastra build --js: " ^ what ^ " is not written as JavaScript yet")
 
 (* The program [source], read from [path], as JavaScript: compact, or laid out
-   for a reader. *)
+   for a reader; and where it copies a vector or a map. *)
 let build ~show ~readable ~live:to_live path source =
   live_page := to_live;
   compact := not (readable || to_live);
-  refusals (fun () -> let _, file, _, _ = printed ~show path source in file)
+  refusals (fun () -> let _, file, _, _ = printed ~show path source in (file, !copied))
 
 (* For vastra serve, a program printed with --live: what its vastra part gives,
    which a page keeps while it runs; the whole file, for a page that loads it;

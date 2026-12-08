@@ -69,6 +69,10 @@ let show _ outcomes =
 (* A program prints only through its tasks, and ends with the status it set. *)
 let program _ _ = !Builtins.exit_code
 
+(* Where the program copies a vector or a map, which a build lists. *)
+let list_copies copies =
+  if copies <> [] then print_endline (String.concat "\n  " ("copies:" :: copies))
+
 (* JavaScript is written directly. A native program is OCaml, compiled with
    ocamlfind against the installed vastra library. *)
 let build ~show ~js ~readable ~live path out =
@@ -78,8 +82,9 @@ let build ~show ~js ~readable ~live path out =
       1
   | Ok source when js -> (
       match Vastra_javascript.build ~show ~readable ~live path source with
-      | Ok code ->
+      | Ok (code, copies) ->
           Out_channel.with_open_text out (fun oc -> output_string oc code);
+          list_copies copies;
           0
       | Error message ->
           prerr_endline message;
@@ -89,7 +94,8 @@ let build ~show ~js ~readable ~live path out =
       | Error d ->
           prerr_endline (Diagnostic.render d source path);
           1
-      | Ok (code, library) ->
+      | Ok (code, library, copies) ->
+          list_copies copies;
           let dir = Filename.temp_dir "vastra-build" "" in
           let main = Filename.concat dir "main.ml" in
           Out_channel.with_open_text main (fun oc -> output_string oc code);

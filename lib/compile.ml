@@ -4949,8 +4949,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   ^ "Value.handle_sent ();\n!Value.loop ();\nRt.finish ()"
   ^ String.make !waits ')' ^ ")\n"
 
-(* Checks the program in [path] like `vastra run` does, and gives its OCaml source
-   and the libraries it links with: a window's links SDL, a desktop's ctypes. *)
+(* Checks the program in [path] like `vastra run` does, and gives its OCaml source,
+   the libraries it links with (a window's links SDL, a desktop's ctypes) and
+   where it copies a vector or a map. *)
 let program ~show path source =
   let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
   s.check_only <- true;
@@ -4985,7 +4986,7 @@ let program ~show path source =
           @ List.sort_uniq compare packages)
       in
       match generate ~show ~window ~desktop ~names ~types:s.state.env.types entries with
-      | code -> Ok (code, library)
+      | code -> Ok (code, library, Session.copy_list s)
       | exception Unsupported (what, span) ->
           Error
             (Diagnostic.make ~why:"build" Syntax span
