@@ -116,6 +116,9 @@ type t = {
   mutable copies : (string * int * string) list;
       (* with trace: where the program's files copy a vector or a map: the file,
          the line, and what is copied and why *)
+  mutable noted : (unit -> unit) list; (* the program's forms, to work out copies in *)
+  mutable shares : (string * (string list * string) list) list;
+      (* for each name of a file's state, the keys to what its value may share, and why *)
 }
 
 let with_scope st scope = { st with env = { st.env with scope } }
@@ -685,27 +688,56 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
          task with @"
 
 (* What [top], checked, does with vectors and maps, for `vastra build`, and
-   where it copies them, if it is the program's own. *)
+   where it copies them, if it is the program's own. The program's forms are
+   worked out once all are known, as copy_list says. *)
 let note_copies s st (top : Ast.top) =
-  let source = s.source in
-  let global x = Option.value (Hashtbl.find_opt s.worked x) ~default:Copies.Held in
-  let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
-  let found, worked = Copies.top ~global ~line:(Diagnostic.line source) ~text top in
-  Option.iter (fun (n, w) -> Hashtbl.replace s.worked n (Copies.Worked w)) worked;
+  let source = s.source and trusted = s.trusted and changing = st.env.changing in
+  let file = Option.fold s.file ~none:"" ~some:fst in
+  let work () =
+    let global x = Option.value (Hashtbl.find_opt s.worked x) ~default:Copies.Held in
+    let shared x = Option.value (List.assoc_opt x s.shares) ~default:[] in
+    let state x = if Env.mem x changing then Some (shared x) else None in
+    let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
+    let line = Diagnostic.line source in
+    let found, worked, shares = Copies.top ~global ~state ~line ~text top in
+    Option.iter (fun (n, w) -> Hashtbl.replace s.worked n (Copies.Worked w)) worked;
+    (* What is under keys already there is held as they are. *)
+    let rec under q p =
+      match (q, p) with
+      | [], _ -> true
+      | k :: q, k' :: p -> k = k' && under q p
+      | _ -> false
+    in
+    List.iter
+      (fun (x, p, why) ->
+        let had = shared x in
+        if not (List.exists (fun (q, _) -> under q p) had) then
+          s.shares <-
+            (x, List.sort compare ((p, why) :: had)) :: List.remove_assoc x s.shares)
+      shares;
+    let listed (c : Copies.copy) = (file, line c.at.start, c.says) in
+    if not trusted then s.copies <- List.map listed found @ s.copies
+  in
   (match top with
   | Native { name; _ } ->
       Option.iter
         (fun (sc : Types.scheme) -> Hashtbl.replace s.worked name.name (Typed sc.ty))
         (Env.find_opt name.name st.env.vars)
   | _ -> ());
-  let file = Option.fold s.file ~none:"" ~some:fst in
-  let line (c : Copies.copy) = Diagnostic.line source c.at.start in
-  if not s.trusted then
-    s.copies <-
-      List.map (fun (c : Copies.copy) -> (file, line c, c.says)) found @ s.copies
+  if trusted then work () else s.noted <- work :: s.noted
 
-(* The copies the program's files place, as `vastra build` lists them. *)
+(* The copies the program's files place, as `vastra build` lists them. What
+   one form leaves a name of the state sharing, the forms before it find
+   too, as handlers run in any order: they are worked out again until no
+   form finds more. *)
 let copy_list s =
+  let rec settle () =
+    let was = List.sort compare s.shares in
+    s.copies <- [];
+    List.iter (fun work -> work ()) (List.rev s.noted);
+    if List.sort compare s.shares <> was then settle ()
+  in
+  settle ();
   List.map
     (fun (file, line, says) -> Printf.sprintf "%s:%d  %s" file line says)
     (List.sort_uniq compare s.copies)
@@ -1677,6 +1709,8 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       width = None;
       worked = Hashtbl.create 64;
       copies = [];
+      noted = [];
+      shares = [];
     }
   in
   if trace then s.trace <- Some [];

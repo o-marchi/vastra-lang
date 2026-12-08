@@ -210,9 +210,11 @@ let short s =
   let rec cut i = if i > 0 && Char.code s.[i] land 0xC0 = 0x80 then cut (i - 1) else i in
   if String.length s <= 50 then s else String.sub s 0 (cut 47) ^ "…"
 
-(* The copies a top-level form places, and, for a function, what it does.
-   [global] says what a global name is; [line] and [text] read the source. *)
-let top ~global ~line ~text (t : top) =
+(* The copies a top-level form places; for a function, what it does; and
+   where the file's state may hold what is held elsewhere. [global] says
+   what a global name is; [state], for a name of the file's state, the keys
+   to what its value may share, and why; [line] and [text] read the source. *)
+let top ~global ~state ~line ~text (t : top) =
   let heap = Dynarray.create () in
   let make ?origin ?base ?(fields = []) ?(held = []) ?(members = []) ?outer ?inside
       ?branch () =
@@ -281,7 +283,7 @@ let top ~global ~line ~text (t : top) =
   let reach id = List.sort_uniq compare (List.map fst (reach_on id)) in
   (* [id] seen at [span], at [key] or whole: the writes waiting on it there,
      on the branches it is seen on, copy. *)
-  let see ?key ?(on = []) st span id =
+  let see ?why ?key ?(on = []) st span id =
     let one st (a, on) =
       let seen (_, p, keys) =
         meets p (on @ !now)
@@ -291,13 +293,14 @@ let top ~global ~line ~text (t : top) =
       | None -> st
       | Some ws ->
           let copied, waiting = List.partition seen ws in
-          List.iter (fun (w, _, _) -> copy w (reads span)) copied;
+          let why = Option.value why ~default:(reads span) in
+          List.iter (fun (w, _, _) -> copy w why) copied;
           if waiting = [] then Ids.remove a st else Ids.add a waiting st
     in
     List.fold_left one st (atoms_on ~on id)
   in
-  let see_all st span id =
-    List.fold_left (fun st (a, on) -> see ~on st span a) st (reach_on id)
+  let see_all ?why st span id =
+    List.fold_left (fun st (a, on) -> see ?why ~on st span a) st (reach_on id)
   in
   (* [id], and all it holds, now held where the checker doesn't follow. *)
   let hold why id =
@@ -343,6 +346,94 @@ let top ~global ~line ~text (t : top) =
           f
   in
   let path id p = List.fold_left field id p in
+  (* The file's state in the form's own code, [own]: each name read or set!
+     there, as shown, and what it holds now. Elsewhere, in a function made
+     there, the state is read as that function runs: it holds what each name
+     it reads holds as it is made, and one that may change the state may do
+     so at any time from then on. *)
+  let own = ref false and memos = ref [] in
+  let inside_reads = ref [] and inside_changes = ref false and shares = ref [] in
+  let first x =
+    let v = make () in
+    List.iter
+      (fun (p, why) -> (get (path v p)).outer <- Some why)
+      (List.sort compare (Option.value (state x) ~default:[]));
+    v
+  in
+  let memo x shown =
+    match List.assoc_opt x !memos with
+    | Some (_, v) -> v
+    | None ->
+        let v = first x in
+        memos := (x, (shown, v)) :: !memos;
+        v
+  in
+  (* For each name of the state among [named], with what each holds: the keys
+     to what it shares with another, or that is held elsewhere, and why. *)
+  let share named =
+    let rec family a =
+      a :: Option.fold (get a).base ~none:[] ~some:(fun (b, _) -> family b)
+    in
+    let rec parts p id =
+      List.concat_map
+        (fun a ->
+          if a = plain then []
+          else
+            ((p, a) :: List.map (fun h -> (p, h)) (List.concat_map reach (get a).held))
+            @ List.concat_map (fun (k, f) -> parts (p @ [ k ]) f) (fields_of a))
+        (atoms id)
+    in
+    let found = List.map (fun (x, shown, v) -> (x, shown, parts [] v)) named in
+    let at = Hashtbl.create 16 in
+    List.iter
+      (fun (x, shown, ps) ->
+        List.iter
+          (fun (p, a) -> List.iter (fun f -> Hashtbl.add at f (x, shown, p)) (family a))
+          ps)
+      found;
+    let other x p (y, shown, q) =
+      let twice = if y = x then " twice" else "" in
+      if (y, q) = (x, p) then None
+      else Some (x, p, Printf.sprintf "the file's `%s` holds it%s" shown twice)
+    in
+    List.concat_map
+      (fun (x, _, ps) ->
+        if state x = None then []
+        else
+          List.concat_map
+            (fun (p, a) ->
+              match (get a).outer with
+              | Some why -> [ (x, p, why) ]
+              | None ->
+                  List.concat_map
+                    (fun f -> List.filter_map (other x p) (Hashtbl.find_all at f))
+                    (family a))
+            ps)
+      found
+  in
+  (* Where other code may read or change the file's state: at the end of the
+     form's own code, at an @, and where a call may change it. Each name's
+     value is seen there, and is from then on held by the name, as the other
+     code finds it; a call that [writes] writes it. [holders] are other names
+     of the file, with what they hold. *)
+  let holds_now x = Printf.sprintf "the file's `%s` holds it" x in
+  let checkpoint ?(holders = []) ?(writes = false) st (span : Reader.span) why =
+    let named = List.map (fun (x, (shown, v)) -> (x, shown, v)) !memos in
+    shares := share (named @ holders) @ !shares;
+    let st =
+      List.fold_left (fun st (_, x, v) -> see_all ~why:(why x) st span v) st named
+    in
+    let st =
+      if writes then List.fold_left (fun st (_, x, v) -> wait st (span, x, []) v) st named
+      else st
+    in
+    List.iter (fun (_, x, v) -> hold (holds_now x) v) named;
+    memos := [];
+    st
+  in
+  let may_change (at : Reader.span) x =
+    Printf.sprintf "the file's `%s` holds it, and line %d may change it" x (line at.start)
+  in
   (* [id] once written at [paths], the keys to each part written. *)
   let rec version ?inside id paths =
     let v = get id in
@@ -463,11 +554,12 @@ let top ~global ~line ~text (t : top) =
         mine
   in
   (* Each of [xs] by [f], as the branches of an if or a match: each runs as if
-     the others didn't, and what one holds is held after them. *)
+     the others didn't, and what one holds is held after them, as what each
+     name of the state holds after one is after them. *)
   let branches f xs =
     incr branched;
     let id = !branched and was = !now in
-    let start = !holds in
+    let start = !holds and known = !memos in
     let rec since l =
       if l == start then [] else match l with h :: l -> h :: since l | [] -> []
     in
@@ -475,16 +567,33 @@ let top ~global ~line ~text (t : top) =
       List.mapi
         (fun i x ->
           now := (id, i) :: was;
+          memos := known;
           let st, v = f x in
+          let left = !memos in
           now := was;
           let held = List.map (fun (a, was) -> (a, was, (get a).outer)) (since !holds) in
           List.iter (fun (a, was, _) -> (get a).outer <- was) held;
           holds := start;
-          ((st, make ~members:[ v ] ~branch:(id, i) ()), held))
+          ((st, make ~members:[ v ] ~branch:(id, i) ()), held, left))
         xs
     in
+    let names = List.concat_map (fun (_, _, left) -> left) ends in
+    memos :=
+      List.map
+        (fun (x, (shown, _)) ->
+          let before = lazy (first x) in
+          let after i (_, _, left) =
+            let v =
+              match List.assoc_opt x left with
+              | Some (_, v) -> v
+              | None -> Lazy.force before
+            in
+            make ~members:[ v ] ~branch:(id, i) ()
+          in
+          (x, (shown, union (List.mapi after ends))))
+        (List.sort_uniq (fun (x, _) (y, _) -> compare x y) names);
     List.iter
-      (fun (_, held) ->
+      (fun (_, held, _) ->
         List.iter
           (fun (a, was, now) ->
             if (get a).outer = None then (
@@ -492,7 +601,7 @@ let top ~global ~line ~text (t : top) =
               (get a).outer <- now))
           held)
       ends;
-    List.map fst ends
+    List.map (fun (e, _, _) -> e) ends
   in
   (* [e] in [scope]: the writes waiting after it, and its value. What a body
      ends with is given back, so it is seen where it is reached, in its own
@@ -535,10 +644,15 @@ let top ~global ~line ~text (t : top) =
           (typed e) path
           (fun st old what -> apply st e.span s f [ old ] [ what ])
           t
+    | Change { target = { kind = Var x; span; _ }; value } when !own ->
+        let st, v = walk scope st value in
+        memos := (x, (text span, v)) :: List.remove_assoc x !memos;
+        (st, plain)
     | Change { target; value } ->
         let st, v = walk scope st value in
         let st = see_all st e.span v in
-        hold (Printf.sprintf "the file's `%s` holds it" (text target.span)) v;
+        hold (holds_now (text target.span)) v;
+        inside_changes := true;
         (st, plain)
     | Send x ->
         let st, v = walk scope st x in
@@ -584,6 +698,11 @@ let top ~global ~line ~text (t : top) =
         }
       when e.origin = Some "@" ->
         let st, t = walk scope st task in
+        let waits x =
+          Printf.sprintf "the file's `%s` holds it while line %d waits" x
+            (line task.span.start)
+        in
+        let st = if !own then checkpoint st e.span waits else st in
         walk ~tail
           (List.map (fun (p : binding) -> (p.name, Val t)) l.params @ scope)
           st l.body
@@ -632,7 +751,15 @@ let top ~global ~line ~text (t : top) =
             }
           else s
         in
-        apply st e.span s f vs names
+        let st, v = apply st e.span s f vs names in
+        (* A function whose name ends in ! may read and change the state. *)
+        let changes =
+          match func.kind with Var x -> String.ends_with ~suffix:"!" x | _ -> false
+        in
+        if changes && !own then (checkpoint ~writes:true st e.span (may_change e.span), v)
+        else (
+          if changes then inside_changes := true;
+          (st, v))
     | Quasi q ->
         let hole st x =
           let st, v = walk scope st x in
@@ -669,7 +796,10 @@ let top ~global ~line ~text (t : top) =
     | None -> (
         match global x with
         | Held when Analyze.is_upper x -> plain
-        | Held -> make ~outer:(Printf.sprintf "the file's `%s` holds it" (text e.span)) ()
+        | Held when state x <> None && !own -> memo x (text e.span)
+        | Held ->
+            if state x <> None then inside_reads := (x, text e.span) :: !inside_reads;
+            make ~outer:(holds_now (text e.span)) ()
         | Worked s ->
             let c = make () in
             Hashtbl.replace fns c s;
@@ -748,23 +878,32 @@ let top ~global ~line ~text (t : top) =
      what it reads from outside, which is seen now and at each call. What a
      function made inside it reads from outside this one, it reads too. *)
   and closure ?self scope st (e : expr) (l : lambda) =
-    let s, holds = lambda ?self scope l in
+    (* A handler's body is the form's own code. *)
+    let s, holds = lambda ?self ~mine:(e.origin = Some "on") scope l in
     List.iter
       (fun h -> if List.mem (Outside h) (List.map snd scope) then ignore (outside h))
       holds;
-    let c = make ~held:holds () in
+    let reads, changes = if !own then (!inside_reads, !inside_changes) else ([], false) in
+    if !own then (
+      inside_reads := [];
+      inside_changes := false);
+    let c = make ~held:(holds @ List.map (fun (x, shown) -> memo x shown) reads) () in
     Hashtbl.replace fns c s;
-    (see_all st e.span c, c)
+    let st = see_all st e.span c in
+    ((if changes then checkpoint ~writes:true st e.span (may_change e.span) else st), c)
   (* What the body of [l] does with its parameters, and what it reads from
      outside. The body runs at each call: no write waits at its start. One
      that calls itself is worked out again, taking its calls to do what the
      last try found, until that holds. *)
-  and lambda ?self scope (l : lambda) =
+  and lambda ?self ?(mine = false) scope (l : lambda) =
     let outside =
       List.map (fun (n, x) -> (n, match x with Val v -> Outside v | x -> x)) scope
     in
     let try_with assumed =
       let was = (!copies, !waited, !kept, !captured) and was_now = !now in
+      let was_own = !own and was_memos = !memos in
+      own := mine;
+      memos := [];
       now := [];
       copies := Hashtbl.create 8;
       waited := [];
@@ -776,7 +915,8 @@ let top ~global ~line ~text (t : top) =
           l.params
       in
       let me = Option.to_list (Option.map (fun n -> (n, Local (assumed, plain))) self) in
-      let _, r = walk ~tail:true (params @ me @ outside) Ids.empty l.body in
+      let st, r = walk ~tail:true (params @ me @ outside) Ids.empty l.body in
+      if mine then ignore (checkpoint st l.body.span holds_now);
       let s = summarise r in
       let found = (!copies, List.map fst !captured) in
       let c, w, k, cap = was in
@@ -785,6 +925,8 @@ let top ~global ~line ~text (t : top) =
       kept := k;
       captured := cap;
       now := was_now;
+      own := was_own;
+      memos := was_memos;
       (s, found)
     in
     let rec settle assumed n =
@@ -875,9 +1017,16 @@ let top ~global ~line ~text (t : top) =
   let worked =
     match t with
     | Def { name; value = { kind = Fn l; _ }; _ } ->
-        Some (name.name, fst (lambda ~self:name.name [] l))
-    | Def { value = e; _ } | Expr e | On { handler = e; _ } | View { draw = e; _ } ->
-        ignore (walk ~tail:true [] Ids.empty e);
+        Some (name.name, fst (lambda ~self:name.name ~mine:true [] l))
+    | Def { name; value = e; _ } ->
+        own := true;
+        let st, v = walk ~tail:true [] Ids.empty e in
+        let holders = [ (name.name, text name.name_span, v) ] in
+        ignore (checkpoint ~holders st e.span holds_now);
+        None
+    | Expr e | On { handler = e; _ } | View { draw = e; _ } ->
+        own := true;
+        ignore (checkpoint (fst (walk ~tail:true [] Ids.empty e)) e.span holds_now);
         None
     | _ -> None
   in
@@ -904,4 +1053,4 @@ let top ~global ~line ~text (t : top) =
         Printf.sprintf "%s copies %s: %s" (short (text at)) (render (root, steps)) why;
     }
   in
-  (List.map say (List.filter outermost rows), worked)
+  (List.map say (List.filter outermost rows), worked, List.sort_uniq compare !shares)
