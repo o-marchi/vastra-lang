@@ -1,0 +1,907 @@
+(* Copies: where set and update would write a vector or a map in place, and
+   where they copy it, because something can still see the old value. Worked
+   out for every vector and map, after inference, with the types it wrote on
+   the code; the build lists the copies. Nothing is written in place yet.
+
+   A value is followed through the names and keys that hold it. A write waits
+   on the old value: whatever sees it later, on the same branches and at a key
+   the write changed, makes the write copy, and with nothing seeing it, the
+   write is in place. What a write gives is a new value, holding what wasn't
+   written as the old one does. *)
+
+open Ast
+module Ids = Map.Make (Int)
+
+(* What is at some keys of what a function gives: a part of a parameter, by
+   the keys to it, a value the function made, or one held elsewhere. *)
+type part = Of of (int * string list) | Made | Elsewhere of string
+
+(* What a function does with what it is given, as its callers need it: the
+   parameters it writes, by the keys to the part written; what it gives back,
+   which may be a parameter, by keys, a value it made, or one held elsewhere
+   ([outer]); [parts], what is at keys of what it gives; [inside], why the
+   keys of what it gives may hold what is held elsewhere, where [parts] don't
+   say; and the parameters it keeps where keys don't lead, as in a vector. *)
+type summary = {
+  writes : (int * string list) list;
+  gives : (int * string list) list;
+  made : bool;
+  outer : string option;
+  parts : (string list * part) list;
+  inside : string option;
+  keeps : int list;
+}
+
+let nothing =
+  {
+    writes = [];
+    gives = [];
+    made = false;
+    outer = None;
+    parts = [];
+    inside = None;
+    keeps = [];
+  }
+
+(* A function the checker can't see into, given [n] arguments, is taken to
+   write them, and to give them back or a new value. *)
+let unknown n =
+  let all = List.init n (fun i -> (i, [])) in
+  { nothing with writes = all; gives = all; made = true }
+
+let join a b =
+  let both x y = List.sort_uniq compare (x @ y) in
+  let first x y = if x = None then y else x in
+  {
+    writes = both a.writes b.writes;
+    gives = both a.gives b.gives;
+    made = a.made || b.made;
+    outer = first a.outer b.outer;
+    parts = both a.parts b.parts;
+    inside = first a.inside b.inside;
+    keeps = both a.keeps b.keeps;
+  }
+
+(* What a global name is: a function worked out, one known by its type (a
+   native, or the prelude's), or a value the file holds. *)
+type global = Worked of summary | Typed of Types.t | Held
+
+(* A native does what its type allows: it reads what it is given, writes and
+   keeps it only through the functions it is given, [given], as they do with
+   theirs, and gives back an argument of its result's type or a value it
+   makes. Where that type is inside another, as in a vector, what it gives
+   may be held there. Also gives the arguments whose elements it writes. *)
+let by_type name (ty : Types.t) (given : summary option list) =
+  match ty with
+  | Fun (params, ret, _) ->
+      let ret = match ret with Con ("Task", [ a; _ ]) -> a | r -> r in
+      let rec occurs v : Types.t -> bool = function
+        | Gen u -> u = v
+        | Con (_, ts) -> List.exists (occurs v) ts
+        | Fun (ps, r, _) -> List.exists (occurs v) (r :: ps)
+        | Record r -> occurs v r
+        | Row_extend (_, t, r) -> occurs v t || occurs v r
+        | _ -> false
+      in
+      let data =
+        List.filter
+          (fun (_, p) -> match p with Types.Fun _ -> false | _ -> true)
+          (List.mapi (fun j p -> (j, p)) params)
+      in
+      let top v =
+        List.filter_map (fun (j, p) -> if p = Types.Gen v then Some j else None) data
+      in
+      let inner v =
+        List.filter_map
+          (fun (j, p) -> if p <> Types.Gen v && occurs v p then Some j else None)
+          data
+      in
+      (* What the functions given do with what this one gives them, by type. *)
+      let fns =
+        List.concat
+          (List.mapi
+             (fun j p ->
+               match (p, List.nth_opt given j) with
+               | Types.Fun (fps, fret, _), s ->
+                   let s =
+                     match s with Some (Some s) -> s | _ -> unknown (List.length fps)
+                   in
+                   let var k =
+                     match List.nth_opt fps k with Some (Types.Gen v) -> [ v ] | _ -> []
+                   in
+                   [ (s, var, fret = ret) ]
+               | _ -> [])
+             params)
+      in
+      let writes =
+        List.concat_map
+          (fun (s, var, _) ->
+            List.concat_map
+              (fun (k, path) ->
+                List.concat_map (fun v -> List.map (fun j -> (j, path)) (top v)) (var k))
+              s.writes)
+          fns
+      in
+      let spread =
+        List.concat_map
+          (fun (s, var, _) ->
+            List.concat_map (fun (k, _) -> List.concat_map inner (var k)) s.writes)
+          fns
+      in
+      let keeps =
+        List.concat_map
+          (fun (j, p) ->
+            match p with Types.Gen v when p <> ret && occurs v ret -> [ j ] | _ -> [])
+          data
+        @ List.concat_map
+            (fun (s, var, _) ->
+              List.concat_map (fun k -> List.concat_map top (var k)) s.keeps)
+            fns
+      in
+      let held = Printf.sprintf "what `%s` was given holds it" name in
+      let gives, outer =
+        match ret with
+        | Gen v ->
+            ( List.map (fun j -> (j, [])) (top v),
+              if inner v = [] then None else Some held )
+        | _ -> ([], None)
+      in
+      let theirs = List.filter (fun (_, _, same) -> same) fns in
+      let first f =
+        List.fold_left (fun a (s, _, _) -> if a = None then f s else a) None theirs
+      in
+      let outer = if outer = None then first (fun s -> s.outer) else outer in
+      ( {
+          nothing with
+          writes;
+          gives;
+          made = gives = [];
+          outer;
+          inside = first (fun s -> s.inside);
+          keeps = List.sort_uniq compare keeps;
+        },
+        List.sort_uniq compare spread )
+  | _ -> (nothing, [])
+
+(* A value the checker follows. *)
+type value = {
+  origin : (int * string list) option; (* a parameter, and the keys to this part of it *)
+  base : (int * string list) option; (* what it was written from, and the keys written *)
+  mutable fields : (string * int) list;
+  mutable held : int list; (* what a function made inside reads from outside *)
+  members : int list; (* a value that may be any of these *)
+  mutable outer : string option; (* why each write of it copies: what holds it unseen *)
+  inside : string option; (* the same, for what its keys hold *)
+  branch : (int * int) option; (* what a branch of the if or match numbered gave *)
+}
+
+(* A name in scope: a value; a function made inside, with the value it is; or
+   a value from outside the function being worked out. *)
+type entry = Val of int | Local of summary * int | Outside of int
+
+(* A copy the build lists: the write, and what it copies and why. *)
+type copy = { at : Reader.span; says : string }
+
+let rec at_key (ty : Types.t) k =
+  match ty with
+  | Record r -> at_key r k
+  | Row_extend (k', t, r) -> if k = k' then Some t else at_key r k
+  | _ -> None
+
+let element : Types.t option -> Types.t option = function
+  | Some (Con ("Vector", [ a; _ ])) -> Some a
+  | Some (Con ("Dict", [ _; v ])) -> Some v
+  | _ -> None
+
+let is_dict = function Some (Types.Con ("Dict", _)) -> true | _ -> false
+let typed (e : expr) = match e.typed with Type t -> Some t | _ -> None
+
+(* A value of these types holds no vector or map. *)
+let scalar = function
+  | Some (Types.Con (("Int" | "Float" | "String" | "Bool" | "Unit" | "U32"), [])) -> true
+  | _ -> false
+
+(* Code on one line, cut to fit the list. *)
+let short s =
+  let words =
+    String.split_on_char ' ' (String.map (fun c -> if c = '\n' then ' ' else c) s)
+  in
+  let s = String.concat " " (List.filter (( <> ) "") words) in
+  let rec cut i = if i > 0 && Char.code s.[i] land 0xC0 = 0x80 then cut (i - 1) else i in
+  if String.length s <= 50 then s else String.sub s 0 (cut 47) ^ "…"
+
+(* The copies a top-level form places, and, for a function, what it does.
+   [global] says what a global name is; [line] and [text] read the source. *)
+let top ~global ~line ~text (t : top) =
+  let heap = Dynarray.create () in
+  let make ?origin ?base ?(fields = []) ?(held = []) ?(members = []) ?outer ?inside
+      ?branch () =
+    Dynarray.add_last heap { origin; base; fields; held; members; outer; inside; branch };
+    Dynarray.length heap - 1
+  in
+  let get = Dynarray.get heap in
+  let plain = make () in
+  let rec atoms id =
+    match (get id).members with [] -> [ id ] | ms -> List.concat_map atoms ms
+  in
+  let union = function [ v ] -> v | vs -> make ~members:vs () in
+  (* What [xs] are, for each member of [v], kept to its branch. *)
+  let like v xs =
+    if (get v).branch = None then union xs else make ~members:xs ?branch:(get v).branch ()
+  in
+  (* The branches taken where code is being worked out, innermost first, and
+     how many ifs and matches have been. A write waits on the branches it is
+     in, and only what is seen on them can see it. *)
+  let now = ref [] and branched = ref 0 in
+  let tagged on x = List.fold_left (fun x b -> make ~members:[ x ] ~branch:b ()) x on in
+  let meets p q =
+    List.for_all
+      (fun (k, i) -> Option.fold (List.assoc_opt k q) ~none:true ~some:(( = ) i))
+      p
+  in
+  (* The copies placed, by the write, and what it copies as named in the list:
+     an expression and the keys into it; the writes waiting, by value; the
+     parameters kept unseen; what the function being worked out reads from
+     outside, and its own value for each; and what the functions made do. *)
+  let copies = ref (Hashtbl.create 16) and waited = ref [] and kept = ref [] in
+  let captured = ref [] and fns = Hashtbl.create 16 in
+  let copy w why = if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why in
+  (* The values held so far, newest first, with what held them before. *)
+  let holds = ref [] in
+  let reads (span : Reader.span) = Printf.sprintf "line %d reads it" (line span.start) in
+  (* The keys [id] holds, those it shares with its old value included. *)
+  let rec fields_of id =
+    let v = get id in
+    v.fields
+    @
+    match v.base with
+    | Some (b, written) when v.inside = None ->
+        List.filter
+          (fun (k, _) -> not (List.mem k written || List.mem_assoc k v.fields))
+          (fields_of b)
+    | _ -> []
+  in
+  (* What [id] may be, or all it holds, each with the branches it is on. *)
+  let rec atoms_on ?(on = []) id =
+    let v = get id in
+    let on = Option.to_list v.branch @ on in
+    match v.members with [] -> [ (id, on) ] | ms -> List.concat_map (atoms_on ~on) ms
+  in
+  let reach_on id =
+    let rec go seen (id, on) =
+      if List.mem (id, on) seen then seen
+      else
+        let v = get id in
+        let on = Option.to_list v.branch @ on in
+        let holds = v.members @ List.map snd (fields_of id) @ v.held in
+        List.fold_left (fun seen x -> go seen (x, on)) ((id, on) :: seen) holds
+    in
+    go [] (id, [])
+  in
+  let reach id = List.sort_uniq compare (List.map fst (reach_on id)) in
+  (* [id] seen at [span], at [key] or whole: the writes waiting on it there,
+     on the branches it is seen on, copy. *)
+  let see ?key ?(on = []) st span id =
+    let one st (a, on) =
+      let seen (_, p, keys) =
+        meets p (on @ !now)
+        && match (key, keys) with Some k, Some ks -> List.mem k ks | _ -> true
+      in
+      match Ids.find_opt a st with
+      | None -> st
+      | Some ws ->
+          let copied, waiting = List.partition seen ws in
+          List.iter (fun (w, _, _) -> copy w (reads span)) copied;
+          if waiting = [] then Ids.remove a st else Ids.add a waiting st
+    in
+    List.fold_left one st (atoms_on ~on id)
+  in
+  let see_all st span id =
+    List.fold_left (fun st (a, on) -> see ~on st span a) st (reach_on id)
+  in
+  (* [id], and all it holds, now held where the checker doesn't follow. *)
+  let hold why id =
+    List.iter
+      (fun a ->
+        let v = get a in
+        if a <> plain && v.members = [] && v.outer = None then (
+          holds := (a, v.outer) :: !holds;
+          v.outer <- Some why);
+        Option.iter (fun (i, _) -> kept := i :: !kept) v.origin)
+      (reach id)
+  in
+  (* A write [w] of [id], at [keys] or whole: a copy now if something unseen
+     holds it, else waiting for anything to see the old value there. *)
+  let wait ?keys ?(on = []) st w id =
+    List.fold_left
+      (fun st (a, on) ->
+        match (get a).outer with
+        | _ when a = plain -> st
+        | Some why ->
+            copy w why;
+            st
+        | None ->
+            waited := (a, w) :: !waited;
+            let ws = Option.value (Ids.find_opt a st) ~default:[] in
+            Ids.add a ((w, on @ !now, keys) :: ws) st)
+      st (atoms_on ~on id)
+  in
+  (* What [id] holds at key [k]: what its old value holds there, unless written;
+     else a value found now, held as [id] is. *)
+  let rec field id k =
+    let v = get id in
+    if v.members <> [] then like id (List.map (fun m -> field m k) v.members)
+    else
+      match (List.assoc_opt k v.fields, v.base) with
+      | Some f, _ -> f
+      | None, Some (b, written) when v.inside = None && not (List.mem k written) ->
+          field b k
+      | None, _ ->
+          let origin = Option.map (fun (i, p) -> (i, p @ [ k ])) v.origin in
+          let f = make ?origin ?outer:(if v.outer = None then v.inside else v.outer) () in
+          v.fields <- (k, f) :: v.fields;
+          f
+  in
+  let path id p = List.fold_left field id p in
+  (* [id] once written at [paths], the keys to each part written. *)
+  let rec version ?inside id paths =
+    let v = get id in
+    if v.members <> [] then
+      like id (List.map (fun m -> version ?inside m paths) v.members)
+    else
+      let keys =
+        List.sort_uniq compare
+          (List.filter_map (function k :: _ -> Some k | [] -> None) paths)
+      in
+      let under k =
+        List.filter_map (function k' :: p when k' = k -> Some p | _ -> None) paths
+      in
+      let fields =
+        if inside <> None then []
+        else List.map (fun k -> (k, version (field id k) (under k))) keys
+      in
+      make ?origin:v.origin ~base:(id, keys) ~fields ?inside ()
+  in
+  (* A call at [w] of a function [f] doing [s] with [args], named [names] in the
+     list: it reads all it is given, then writes and gives back as [s] says. A
+     part it writes that it is also given another way copies, since the call
+     reads that meanwhile. *)
+  let apply st (w : Reader.span) s f args names =
+    let st = List.fold_left (fun st a -> see_all st w a) st (f :: args) in
+    let given = List.mapi (fun i a -> (i, a)) args in
+    let others i =
+      List.concat_map (fun (j, a) -> if j = i then [] else reach a) ((-1, f) :: given)
+    in
+    let st =
+      List.fold_left
+        (fun st (i, p) ->
+          match List.assoc_opt i given with
+          | None -> st
+          | Some a ->
+              let part = path a p
+              and twice = Printf.sprintf "line %d gives it twice" (line w.start) in
+              let root, steps = List.nth names i in
+              let w = (w, root, steps @ List.map (( ^ ) ":") p) in
+              if part = plain then st
+              else if List.exists (fun x -> List.mem x (others i)) (atoms part) then (
+                copy w twice;
+                st)
+              else wait st w part)
+        st s.writes
+    in
+    let after =
+      List.map
+        (fun (i, a) ->
+          match
+            List.filter_map (fun (j, p) -> if i = j then Some p else None) s.writes
+          with
+          | [] -> a
+          | ps -> version ?inside:s.inside a ps)
+        given
+    in
+    (* What it keeps is held as the call leaves it. *)
+    List.iter
+      (fun i ->
+        Option.iter (hold "what the call gives back holds it") (List.nth_opt after i))
+      s.keeps;
+    let gives =
+      List.filter_map
+        (fun (i, p) -> Option.map (fun a -> path a p) (List.nth_opt after i))
+        s.gives
+    in
+    let outer = Option.to_list (Option.map (fun why -> make ~outer:why ()) s.outer) in
+    let made =
+      if s.made || gives @ outer = [] then [ make ?inside:s.inside () ] else []
+    in
+    (* What it gives holds at keys what its summary says, put in the values the
+       call made, never in what it was given. *)
+    let written = List.filteri (fun i _ -> List.mem_assoc i s.writes) after in
+    let mine = List.concat_map atoms (made @ written) in
+    let fresh =
+      List.filter (fun a -> List.mem a mine) (List.concat_map atoms (gives @ made))
+    in
+    let value = function
+      | Of (i, q) -> Option.map (fun a -> path a q) (List.nth_opt after i)
+      | Made -> Some (make ())
+      | Elsewhere why -> Some (make ~outer:why ())
+    in
+    let rec put a p v =
+      match p with
+      | [] -> ()
+      | [ k ] -> (get a).fields <- (k, v) :: List.remove_assoc k (get a).fields
+      | k :: (k' :: _ as p) ->
+          let c = version (field a k) [ [ k' ] ] in
+          (get a).fields <- (k, c) :: List.remove_assoc k (get a).fields;
+          List.iter (fun c -> put c p v) (atoms c)
+    in
+    List.iter
+      (fun p ->
+        let at =
+          List.filter_map (fun (p', x) -> if p' = p then value x else None) s.parts
+        in
+        List.iter (fun a -> put a p (union at)) fresh)
+      (List.sort_uniq compare (List.map fst s.parts));
+    (st, union (gives @ made @ outer))
+  in
+  let either a b = Ids.union (fun _ x y -> Some (List.sort_uniq compare (x @ y))) a b in
+  let rec pattern v (p : pattern) =
+    match p.pat with
+    | PVar x -> [ (x, Val v) ]
+    | PCtor (_, ps) ->
+        List.concat_map (pattern (make ~outer:"a constructor holds it" ())) ps
+    | PVector ps -> List.concat_map (pattern (make ~outer:"a vector holds it" ())) ps
+    | _ -> []
+  in
+  (* The value, inside the function being worked out, of [v] from outside it,
+     which the function holds and may be called again: writing it copies. *)
+  let outside v =
+    match List.assoc_opt v !captured with
+    | Some mine -> mine
+    | None ->
+        let mine = make ~outer:"a function that can be called again holds it" () in
+        captured := (v, mine) :: !captured;
+        mine
+  in
+  (* Each of [xs] by [f], as the branches of an if or a match: each runs as if
+     the others didn't, and what one holds is held after them. *)
+  let branches f xs =
+    incr branched;
+    let id = !branched and was = !now in
+    let start = !holds in
+    let rec since l =
+      if l == start then [] else match l with h :: l -> h :: since l | [] -> []
+    in
+    let ends =
+      List.mapi
+        (fun i x ->
+          now := (id, i) :: was;
+          let st, v = f x in
+          now := was;
+          let held = List.map (fun (a, was) -> (a, was, (get a).outer)) (since !holds) in
+          List.iter (fun (a, was, _) -> (get a).outer <- was) held;
+          holds := start;
+          ((st, make ~members:[ v ] ~branch:(id, i) ()), held))
+        xs
+    in
+    List.iter
+      (fun (_, held) ->
+        List.iter
+          (fun (a, was, now) ->
+            if (get a).outer = None then (
+              holds := (a, was) :: !holds;
+              (get a).outer <- now))
+          held)
+      ends;
+    List.map fst ends
+  in
+  (* [e] in [scope]: the writes waiting after it, and its value. What a body
+     ends with is given back, so it is seen where it is reached, in its own
+     branch. *)
+  let rec walk ?(tail = false) scope st (e : expr) =
+    let st, v = step ~tail scope st e in
+    let v = if scalar (typed e) then plain else v in
+    match e.kind with
+    | If _ | Match _ | Let _ | Par_let _ -> (st, v)
+    | Call { func = { kind = Var "task/and-then"; _ }; _ } when e.origin = Some "@" ->
+        (st, v)
+    | _ when tail -> (see_all st e.span v, v)
+    | _ -> (st, v)
+  and step ~tail scope st (e : expr) =
+    match e.kind with
+    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> (st, plain)
+    | Var x -> (st, name scope x e)
+    | Vector items ->
+        let st, vs = walk_all scope st items in
+        let st = List.fold_left (fun st v -> see_all st e.span v) st vs in
+        List.iter (hold "a vector holds it") vs;
+        (st, make ())
+    | Record fs ->
+        let st, vs = walk_all scope st (List.map snd fs) in
+        (st, make ~fields:(List.combine (List.map fst fs) vs) ())
+    | Get { key; record } -> read scope st e record [ Key (key, e.span) ]
+    | Read { target; path } -> read scope st e target path
+    | Set { target; path; value } ->
+        let st, t = walk scope st target in
+        let st = indices scope st path in
+        let st, v = walk scope st value in
+        along st e (short (text target.span), []) (typed e) path (fun st _ _ -> (st, v)) t
+    | Update { target; path; func } ->
+        let st, t = walk scope st target in
+        let st = indices scope st path in
+        let st, f = walk scope st func in
+        let s = Option.value (Hashtbl.find_opt fns f) ~default:(unknown 1) in
+        along st e
+          (short (text target.span), [])
+          (typed e) path
+          (fun st old what -> apply st e.span s f [ old ] [ what ])
+          t
+    | Change { target; value } ->
+        let st, v = walk scope st value in
+        let st = see_all st e.span v in
+        hold (Printf.sprintf "the file's `%s` holds it" (text target.span)) v;
+        (st, plain)
+    | Send x ->
+        let st, v = walk scope st x in
+        (see_all st e.span v, plain)
+    | Fn l -> closure scope st e l
+    | Let { bindings; body; how } ->
+        let scope, st =
+          List.fold_left
+            (fun (scope, st) ((b : binding), (v : expr)) ->
+              match v.kind with
+              | Fn l ->
+                  let self = if how = Recursive then Some b.name else None in
+                  let st, c = closure ?self scope st v l in
+                  ((b.name, Local (Hashtbl.find fns c, c)) :: scope, st)
+              | _ ->
+                  let st, x = walk scope st v in
+                  ((b.name, Val x) :: scope, st))
+            (scope, st) bindings
+        in
+        walk ~tail scope st body
+    (* Its bindings are worked out one after the other, not as running
+       together. *)
+    | Par_let { bindings; body } ->
+        walk ~tail scope st { e with kind = Let { bindings; body; how = Names } }
+    | If { condition; then_branch; else_branch } -> (
+        let st, c = walk scope st condition in
+        let st = see st e.span c in
+        match branches (walk ~tail scope st) [ then_branch; else_branch ] with
+        | [ (st1, a); (st2, b) ] -> (either st1 st2, union [ a; b ])
+        | _ -> assert false)
+    | Match { scrutinee; clauses } ->
+        let st, v = walk scope st scrutinee in
+        let st = see st e.span v in
+        let ends =
+          branches (fun (p, body) -> walk ~tail (pattern v p @ scope) st body) clauses
+        in
+        (List.fold_left either Ids.empty (List.map fst ends), union (List.map snd ends))
+    (* The code after an @ runs once, as part of this function. *)
+    | Call
+        {
+          func = { kind = Var "task/and-then"; _ };
+          args = [ task; { kind = Fn l; origin = Some "@"; _ } ];
+        }
+      when e.origin = Some "@" ->
+        let st, t = walk scope st task in
+        walk ~tail
+          (List.map (fun (p : binding) -> (p.name, Val t)) l.params @ scope)
+          st l.body
+    | Call { func = { kind = Var c; _ }; args } when Analyze.is_upper c ->
+        let st, vs = walk_all scope st args in
+        let st = List.fold_left (fun st v -> see_all st e.span v) st vs in
+        List.iter (hold "a constructor holds it") vs;
+        (st, make ~inside:"a constructor holds it" ())
+    | Call { func; args } ->
+        let st, f = walk scope st func in
+        let st, vs = walk_all scope st args in
+        let names = List.map (fun (a : expr) -> (short (text a.span), [])) args in
+        let known v = Hashtbl.find_opt fns v in
+        let local = match func.kind with Var x -> List.assoc_opt x scope | _ -> None in
+        let native =
+          match (func.kind, local) with
+          | Var x, None -> ( match global x with Typed ty -> Some ty | _ -> None)
+          | _ -> None
+        in
+        let s =
+          match (local, native) with
+          | Some (Local (s, _)), _ -> s
+          | _, Some ty ->
+              let s, spread = by_type (text func.span) ty (List.map known vs) in
+              List.iter
+                (fun j ->
+                  copy
+                    (e.span, "each element of " ^ fst (List.nth names j), [])
+                    "a vector holds them")
+                spread;
+              s
+          | _ -> Option.value (known f) ~default:(unknown (List.length vs))
+        in
+        (* A function of the program's, given a function that keeps or gives back
+           what is held elsewhere, may too, with what it is given. *)
+        let unseen (g : summary) = g.outer <> None || g.inside <> None || g.keeps <> [] in
+        let s =
+          if
+            native = None
+            && List.exists (fun v -> Option.fold (known v) ~none:false ~some:unseen) vs
+          then
+            {
+              s with
+              outer = Some "what a function given to the call gives back holds it";
+              keeps = List.mapi (fun i _ -> i) vs;
+            }
+          else s
+        in
+        apply st e.span s f vs names
+    | Quasi q ->
+        let hole st x =
+          let st, v = walk scope st x in
+          see_all st e.span v
+        in
+        let rec template st = function
+          | Unquote x -> hole st x
+          | Coll (_, items) ->
+              List.fold_left
+                (fun st -> function Item q -> template st q | Splice x -> hole st x)
+                st items
+          | Leaf _ | Gensym _ -> st
+        in
+        (template st q, make ())
+    | Await x | Task_of x | Run x -> walk scope st x
+  and walk_all scope st es =
+    let st, vs =
+      List.fold_left
+        (fun (st, vs) e ->
+          let st, v = walk scope st e in
+          (st, v :: vs))
+        (st, []) es
+    in
+    (st, List.rev vs)
+  and indices scope st path =
+    List.fold_left
+      (fun st -> function At i -> fst (walk scope st i) | Key _ -> st)
+      st path
+  and name scope x (e : expr) =
+    match List.assoc_opt x scope with
+    | Some (Val v) -> v
+    | Some (Local (_, c)) -> c
+    | Some (Outside v) -> outside v
+    | None -> (
+        match global x with
+        | Held when Analyze.is_upper x -> plain
+        | Held -> make ~outer:(Printf.sprintf "the file's `%s` holds it" (text e.span)) ()
+        | Worked s ->
+            let c = make () in
+            Hashtbl.replace fns c s;
+            c
+        | Typed ty ->
+            let c = make () in
+            Hashtbl.replace fns c (fst (by_type x ty []));
+            c)
+  (* (get target path): each map on the way is seen, and what is read; past an
+     index, what is read is held by its vector. *)
+  and read scope st (e : expr) target path =
+    let st, t = walk scope st target in
+    let st, v, _ =
+      List.fold_left
+        (fun (st, v, ty) step ->
+          match step with
+          | Key (k, _) ->
+              (see ~key:k st e.span v, field v k, Option.bind ty (fun t -> at_key t k))
+          | At i ->
+              let st = see st e.span v in
+              let st, _ = walk scope st i in
+              let held =
+                if is_dict ty then "a dictionary holds it" else "a vector holds it"
+              in
+              (st, make ~outer:held (), element ty))
+        (st, t, typed target)
+        path
+    in
+    (see st e.span v, v)
+  (* Writing [id] at [w] along [steps], the last given what [last] makes of the
+     old value there. Each level is written but a dictionary, which is never
+     written in place; past an index, the element is held by its vector, and
+     copies. *)
+  and along st (w : expr) what ty steps last id =
+    let one (st, vs) (id, on) =
+      let st = see ~on st w.span id in
+      let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
+      let st =
+        if is_dict ty then st else wait ?keys ~on st (w.span, fst what, snd what) id
+      in
+      let st, v =
+        match steps with
+        | Key (k, _) :: rest ->
+            let what = (fst what, snd what @ [ ":" ^ k ]) in
+            (* What is there is on the branches [id] is on. *)
+            let old = tagged on (field id k) in
+            let st, child =
+              match rest with
+              | [] -> last st old what
+              | _ -> along st w what (Option.bind ty (fun t -> at_key t k)) rest last old
+            in
+            (st, make ?origin:(get id).origin ~base:(id, [ k ]) ~fields:[ (k, child) ] ())
+        | At i :: rest ->
+            let held =
+              if is_dict ty then "a dictionary holds it" else "a vector holds it"
+            in
+            let what = (fst what, snd what @ [ short (text i.span) ]) in
+            let old = make ~outer:held () in
+            let st =
+              match rest with
+              | [] ->
+                  let st, v = last st old what in
+                  let st = see_all st w.span v in
+                  hold held v;
+                  st
+              | _ -> fst (along st w what (element ty) rest last old)
+            in
+            (st, version id [ [] ])
+        | [] -> last st id what
+      in
+      (st, tagged on v :: vs)
+    in
+    let st, vs = List.fold_left one (st, []) (atoms_on id) in
+    (st, union (List.rev vs))
+  (* The function [l] made at [e]: what it does, and the value it is, holding
+     what it reads from outside, which is seen now and at each call. What a
+     function made inside it reads from outside this one, it reads too. *)
+  and closure ?self scope st (e : expr) (l : lambda) =
+    let s, holds = lambda ?self scope l in
+    List.iter
+      (fun h -> if List.mem (Outside h) (List.map snd scope) then ignore (outside h))
+      holds;
+    let c = make ~held:holds () in
+    Hashtbl.replace fns c s;
+    (see_all st e.span c, c)
+  (* What the body of [l] does with its parameters, and what it reads from
+     outside. The body runs at each call: no write waits at its start. One
+     that calls itself is worked out again, taking its calls to do what the
+     last try found, until that holds. *)
+  and lambda ?self scope (l : lambda) =
+    let outside =
+      List.map (fun (n, x) -> (n, match x with Val v -> Outside v | x -> x)) scope
+    in
+    let try_with assumed =
+      let was = (!copies, !waited, !kept, !captured) and was_now = !now in
+      now := [];
+      copies := Hashtbl.create 8;
+      waited := [];
+      kept := [];
+      captured := [];
+      let params =
+        List.mapi
+          (fun i (p : binding) -> (p.name, Val (make ~origin:(i, []) ())))
+          l.params
+      in
+      let me = Option.to_list (Option.map (fun n -> (n, Local (assumed, plain))) self) in
+      let _, r = walk ~tail:true (params @ me @ outside) Ids.empty l.body in
+      let s = summarise r in
+      let found = (!copies, List.map fst !captured) in
+      let c, w, k, cap = was in
+      copies := c;
+      waited := w;
+      kept := k;
+      captured := cap;
+      now := was_now;
+      (s, found)
+    in
+    let rec settle assumed n =
+      let s, found = try_with assumed in
+      let s = join assumed s in
+      if self = None || s = assumed || n = 0 then (s, found) else settle s (n - 1)
+    in
+    let s, (mine, holds) = settle nothing 10 in
+    Hashtbl.iter copy mine;
+    (s, holds)
+  (* What a function's body [r] gives, with what it wrote and kept, as its
+     callers need it, and what is at each key of what it gives. What keys
+     don't lead to, as what a function made inside reads from outside, is
+     foreign: the parameters there are kept, and the keys of what it gives
+     may hold what is held elsewhere. *)
+  and summarise r =
+    let writes =
+      List.filter_map
+        (fun (a, w) -> if Hashtbl.mem !copies w then None else (get a).origin)
+        !waited
+    in
+    let gives = ref [] and made = ref false and outer = ref None and inside = ref None in
+    let parts = ref [] and keeps = ref !kept in
+    let foreign id =
+      List.iter
+        (fun a ->
+          let v = get a in
+          Option.iter
+            (fun (i, _) ->
+              keeps := i :: !keeps;
+              if !inside = None then inside := Some "what the call was given holds it")
+            v.origin;
+          if !inside = None then inside := v.outer)
+        (reach id)
+    in
+    (* The keys [at] of what it gives hold [a]. *)
+    let rec part at a =
+      let v = get a in
+      match (v.outer, v.origin) with
+      | _ when a = plain -> ()
+      | Some why, _ -> parts := (at, Elsewhere why) :: !parts
+      | None, Some o ->
+          parts := (at, Of o) :: !parts;
+          from at o a
+      | None, None ->
+          parts := (at, Made) :: !parts;
+          List.iter (fun (k, f) -> List.iter (part (at @ [ k ])) (atoms f)) (fields_of a);
+          List.iter foreign v.held
+    (* [a], at the keys [at] of what it gives, is the part [p] of parameter [i]. *)
+    and from at (i, p) a =
+      List.iter
+        (fun (k, f) ->
+          List.iter
+            (fun b ->
+              if (get b).origin = Some (i, p @ [ k ]) then
+                from (at @ [ k ]) (i, p @ [ k ]) b
+              else part (at @ [ k ]) b)
+            (atoms f))
+        (fields_of a)
+    in
+    List.iter
+      (fun a ->
+        let v = get a in
+        match (v.outer, v.origin) with
+        | Some why, _ -> if !outer = None then outer := Some why
+        | None, Some o ->
+            gives := o :: !gives;
+            from [] o a
+        | None, None ->
+            made := true;
+            List.iter (fun (k, f) -> List.iter (part [ k ]) (atoms f)) (fields_of a);
+            List.iter foreign v.held)
+      (atoms r);
+    let sorted l = List.sort_uniq compare l in
+    {
+      writes = sorted writes;
+      gives = sorted !gives;
+      made = !made;
+      outer = !outer;
+      parts = sorted !parts;
+      inside = !inside;
+      keeps = sorted !keeps;
+    }
+  and render (root, steps) =
+    if steps = [] then root
+    else Printf.sprintf "(get %s %s)" root (String.concat " " steps)
+  in
+  let worked =
+    match t with
+    | Def { name; value = { kind = Fn l; _ }; _ } ->
+        Some (name.name, fst (lambda ~self:name.name [] l))
+    | Def { value = e; _ } | Expr e | On { handler = e; _ } | View { draw = e; _ } ->
+        ignore (walk ~tail:true [] Ids.empty e);
+        None
+    | _ -> None
+  in
+  let rows =
+    Hashtbl.fold
+      (fun (at, root, steps) why rows -> (at, root, steps, why) :: rows)
+      !copies []
+  in
+  (* Of the parts one write copies, the outermost: its copy holds the rest. *)
+  let rec prefix a b =
+    match (a, b) with [], _ -> true | x :: a, y :: b -> x = y && prefix a b | _ -> false
+  in
+  let outermost (at, root, steps, _) =
+    not
+      (List.exists
+         (fun (at', root', steps', _) ->
+           at = at' && root = root' && steps' <> steps && prefix steps' steps)
+         rows)
+  in
+  let say (at, root, steps, why) =
+    {
+      at;
+      says =
+        Printf.sprintf "%s copies %s: %s" (short (text at)) (render (root, steps)) why;
+    }
+  in
+  (List.map say (List.filter outermost rows), worked)
