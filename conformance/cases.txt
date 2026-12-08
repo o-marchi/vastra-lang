@@ -5942,3 +5942,17 @@ greet = "greet.vas"
 ;;;; file: greet.vas
 (ns greet (:require [vastra.console :as console]))
 @(console/print "hello")
+
+;;; run: a-project-stops-without-a-library-its-program-opens
+greet
+;;;; file: vastra.toml
+name = "greetings"
+
+[entries]
+greet = "greet.vas"
+
+[dependencies]
+nothing-here = { system = "libnothing-here.so.1" }
+;;;; file: greet.vas
+(ns greet (:require [vastra.console :as console]))
+@(console/print "hello")

@@ -144,7 +144,7 @@ let () =
     | "run" :: path :: args ->
         Builtins.program_args := args;
         (Builtins.ending := fun () -> exit !Builtins.exit_code);
-        run (Project.file_of path) ~program:true program
+        run (Project.file_of path ~js:false) ~program:true program
     | "build" :: rest -> (
         let flags = [ "--show"; "--js"; "--readable"; "--live" ] in
         let show = List.mem "--show" rest and js = List.mem "--js" rest in
@@ -157,7 +157,7 @@ let () =
             build ~show ~js ~readable ~live path
               (Filename.remove_extension path ^ if js then ".js" else "")
         | [ path; "-o"; out ] ->
-            build ~show ~js ~readable ~live (Project.file_of path) out
+            build ~show ~js ~readable ~live (Project.file_of path ~js) out
         | ([] | [ _ ]) as name ->
             build_project ~show ~js ~readable ~live (List.nth_opt name 0)
         | _ -> wrong ("vastra build: unknown arguments: " ^ String.concat " " rest))

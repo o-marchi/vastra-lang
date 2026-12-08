@@ -1016,7 +1016,7 @@
   "a-project-file-refuses-a-key-it-does-not-read": {
     "exit": 1,
     "mode": "run",
-    "stderr": "vastra.toml: it has no key `entires`: its keys are name, version, entries, js, native\n",
+    "stderr": "vastra.toml: it has no key `entires`: its keys are name, version, entries, js, native, dependencies\n",
     "stdout": ""
   },
   "a-project-runs-and-builds-an-entry-by-its-name": {
@@ -1024,6 +1024,12 @@
     "mode": "run",
     "stderr": "",
     "stdout": "hello, both platforms\n"
+  },
+  "a-project-stops-without-a-library-its-program-opens": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "vastra.toml: the program opens libnothing-here.so.1 (nothing-here), which isn't installed\n",
+    "stdout": ""
   },
   "a-qualified-name-is-suggested-by-its-own-name": {
     "exit": 1,
