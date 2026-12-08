@@ -1013,6 +1013,18 @@
     "stderr": "",
     "stdout": "0: first\n1: second\n2: last, without an end\nthe input ended after 3 lines\n"
   },
+  "a-project-file-refuses-a-key-it-does-not-read": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "vastra.toml: it has no key `entires`: its keys are name, version, entries, js, native\n",
+    "stdout": ""
+  },
+  "a-project-runs-and-builds-an-entry-by-its-name": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "hello, both platforms\n"
+  },
   "a-qualified-name-is-suggested-by-its-own-name": {
     "exit": 1,
     "mode": "file",

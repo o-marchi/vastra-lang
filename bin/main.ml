@@ -11,6 +11,9 @@ let usage =
   \                                    with --js, to JavaScript for a page or Node,\n\
   \                                    laid out for reading with --readable, or with\n\
   \                                    --live for a page that takes new definitions)\n\
+  \       vastra build [--js] [ENTRY]   build vastra.toml's entries, or the one named,\n\
+  \                                    where it says; run and build take an ENTRY's\n\
+  \                                    name where they take a FILE\n\
   \       vastra serve [--port N] [FOLDER]\n\
   \                                    develop a web page: serve FOLDER (default: this\n\
   \                                    folder) at http://localhost:8000 (or port N);\n\
@@ -109,12 +112,28 @@ let build ~show ~js ~readable ~live path out =
             prerr_endline ("vastra build: the OCaml compiler failed; see " ^ dir);
             1))
 
+(* Builds vastra.toml's entries for the platform asked, or the one named, each
+   where the project says, with a page's own files beside them. *)
+let build_project ~show ~js ~readable ~live name =
+  match Project.here () with
+  | None -> wrong "vastra build: which file? as in vastra build game.vas"
+  | Some p ->
+      let built ((e : Project.entry), out) =
+        Project.make_dir (Filename.dirname out);
+        build ~show ~js ~readable ~live e.file out = 0
+      in
+      if List.for_all built (Project.builds p name ~js) then (
+        if js then Project.copy_static p;
+        0)
+      else 1
+
 let () =
   Vastra_window.install ();
   Vastra_desktop.install ();
   Ocaml_plugin.install ();
   exit
-    (match List.tl (Array.to_list Sys.argv) with
+  @@ try
+    match List.tl (Array.to_list Sys.argv) with
     | [] ->
         let session = Session.create ~max_depth () in
         session.run_tasks <- true;
@@ -125,7 +144,7 @@ let () =
     | "run" :: path :: args ->
         Builtins.program_args := args;
         (Builtins.ending := fun () -> exit !Builtins.exit_code);
-        run path ~program:true program
+        run (Project.file_of path) ~program:true program
     | "build" :: rest -> (
         let flags = [ "--show"; "--js"; "--readable"; "--live" ] in
         let show = List.mem "--show" rest and js = List.mem "--js" rest in
@@ -134,11 +153,13 @@ let () =
         match rest with
         | _ when readable && not js -> wrong "vastra build: --readable is for --js"
         | _ when live && not js -> wrong "vastra build: --live is for --js"
-        | [ path ] ->
+        | [ path ] when Filename.check_suffix path ".vas" ->
             build ~show ~js ~readable ~live path
               (Filename.remove_extension path ^ if js then ".js" else "")
-        | [ path; "-o"; out ] -> build ~show ~js ~readable ~live path out
-        | [] -> wrong "vastra build: which file? as in vastra build game.vas"
+        | [ path; "-o"; out ] ->
+            build ~show ~js ~readable ~live (Project.file_of path) out
+        | ([] | [ _ ]) as name ->
+            build_project ~show ~js ~readable ~live (List.nth_opt name 0)
         | _ -> wrong ("vastra build: unknown arguments: " ^ String.concat " " rest))
     | "serve" :: rest -> (
         let port, rest =
@@ -157,4 +178,7 @@ let () =
         wrong
           (Printf.sprintf
              "vastra: `%s` is not a command: they are run, build and serve"
-             first))
+             first)
+  with Project.Wrong message ->
+    prerr_endline message;
+    1

@@ -5917,3 +5917,28 @@ b
 (let energy 0.5)
 (set! energy 0.25)
 (fill 0 energy 0)
+
+;;; run: a-project-runs-and-builds-an-entry-by-its-name
+greet
+;;;; file: vastra.toml
+name = "greetings"
+
+[entries]
+greet = "greet.vas"
+;;;; file: greet.vas
+(ns greet (:require [lib.words :as words] [vastra.console :as console]))
+@(console/print (words/greeting "both platforms"))
+;;;; file: lib/words.vas
+(ns lib.words)
+(fn greeting [who] (str "hello, " who))
+
+;;; run: a-project-file-refuses-a-key-it-does-not-read
+greet
+;;;; file: vastra.toml
+name = "greetings"
+
+[entires]
+greet = "greet.vas"
+;;;; file: greet.vas
+(ns greet (:require [vastra.console :as console]))
+@(console/print "hello")

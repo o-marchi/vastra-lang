@@ -11,6 +11,7 @@ depends: [
   "mtime"
   "ctypes"
   "ctypes-foreign"
+  "toml"
   "odoc" {with-doc}
 ]
 build: [

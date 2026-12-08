@@ -2,7 +2,7 @@
  (name main)
  (public_name vastra)
  (package vastra)
- (libraries vastra vastra.window vastra.desktop vastra.javascript terminal unix
+ (libraries vastra vastra.window vastra.desktop vastra.javascript terminal unix toml
   threads.posix tiny_httpd dynlink str)
  ; A plugin a program's OCaml call is compiled into may use any of vastra's modules.
  (link_flags (-linkall)))
