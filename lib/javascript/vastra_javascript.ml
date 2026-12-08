@@ -467,7 +467,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Error d -> raise (Refused (Diagnostic.render d text "prompt"))
       | Ok _ -> ())
     entry;
-  let entries = List.rev (Option.value s.trace ~default:[]) in
+  let entries = Rewrite.copies_in (List.rev (Option.value s.trace ~default:[])) in
   (* An OCaml value a program names runs only natively. *)
   List.iter
     (fun (top, _, _) ->
@@ -877,6 +877,28 @@ let program ~show ?(typed = []) ?entry path source =
     | Some (Types.Con ("Vector", [ a; _ ])), At _ :: rest -> at_path (Some a) rest
     | _ -> None
   in
+  (* Where the checker told a write or a call to copy: the levels of a path it
+     copies, which change is given; code it hasn't seen copies at each. *)
+  let told (e : expr) = Option.value !(e.copies) ~default:[] in
+  let copies (e : expr) l =
+    match (e.kind, !(e.copies)) with
+    (* A set of what a set gives back writes what no one else sees: what that
+       one copied, or what it was told nothing else sees. *)
+    | Set { target = { kind = Set _; _ }; _ }, _ when l = 0 -> false
+    | _, None -> true
+    | _, Some cs -> List.mem (Level l) cs
+  in
+  let levels (e : expr) =
+    match !(e.copies) with
+    | None -> ""
+    | Some cs ->
+        let level = function Level l -> Some (string_of_int l) | _ -> None in
+        p ", [%s]" (String.concat ", " (List.filter_map level cs))
+  in
+  let copied_part v keys =
+    let keys = String.concat ", " (List.map js_string keys) in
+    p "%s(%s, [%s])" (native "copied-part") v keys
+  in
   (* Keys only, none of them one that may be missing. *)
   let plain_keys = List.for_all (function Key (k, _) -> not (Util.may_miss k) | At _ -> false) in
   let keys_then_index path =
@@ -1189,22 +1211,55 @@ let program ~show ?(typed = []) ?entry path source =
             let _, m = bind env "it" in
             (p "((%s) => (%s))(%s)" m (String.concat ", " (List.map (write env m) steps @ [ m ])) (go base), call)
         | _ -> fail "a buffer set inside what is not a name")
+    (* A map is copied at the levels the checker says, and else written in place. *)
     | Set { target; path; value } when plain_keys path ->
-        let rec set target = function
+        let rec set level target path =
+          let levels = List.init (List.length path) (( + ) level) in
+          let here = List.for_all (fun l -> not (copies e l)) levels in
+          match path with
+          | _ when here -> p "(%s%s = %s, %s)" target (members path) (go value) target
           | [ Key (k, _) ] -> p "{ ...%s, %s: %s }" target (key k) (go value)
-          | Key (k, _) :: rest -> p "{ ...%s, %s: %s }" target (key k) (set (target ^ member k) rest)
+          | Key (k, _) :: rest ->
+              let inner = set (level + 1) (target ^ member k) rest in
+              if copies e level then p "{ ...%s, %s: %s }" target (key k) inner
+              else p "(%s%s = %s, %s)" target (member k) inner target
           | _ -> fail "a path of keys"
         in
-        (set (go ~level:call target) path, atom)
+        let t = go ~level:call target in
+        (* Written in place, it is named, to be given back. *)
+        if Str.string_match (Str.regexp "[A-Za-z_$][A-Za-z0-9_$.]*$") t 0 then
+          (set 0 t path, atom)
+        else
+          let _, it = bind env "it" in
+          (p "((%s) => (%s))(%s)" it (set 0 it path) t, call)
     (* An index, a dictionary's key, or a key that may be missing, on the way. *)
     | Set { target; path; value } ->
         let v = go value in
         (* { would open a block. *)
         let v = if String.starts_with ~prefix:"{" v then "(" ^ v ^ ")" else v in
-        (p "%s(%s, [%s], () => %s, true)" (native "change") (go target) (steps path) v, call)
+        ( p "%s(%s, [%s], () => %s, true%s)" (native "change") (go target) (steps path) v
+            (levels e),
+          call )
     | Update { target; path; func } ->
         let f = if bounces env func then p "%s(%s)" (native "settled") (go func) else go func in
-        (p "%s(%s, [%s], %s, false)" (native "change") (go target) (steps path) f, call)
+        (* What the function is given, with the parts it writes copied. *)
+        let f =
+          let given = function Arg (0, keys) -> Some keys | _ -> None in
+          match List.filter_map given (told e) with
+          | [] -> f
+          | parts ->
+              let old = List.fold_left copied_part "old" parts in
+              p "(old) => %s(%s)" (paren call (f, arrow)) old
+        in
+        ( p "%s(%s, [%s], %s, false%s)" (native "change") (go target) (steps path) f
+            (levels e),
+          call )
+    | Copy { value; all = true; _ } -> (p "%s(%s)" (native "copied-all") (go value), call)
+    | Copy { value; keys; _ }
+      when is_buffer
+             (at_path (type_of value) (List.map (fun k -> Key (k, value.span)) keys)) ->
+        expr env value
+    | Copy { value; keys; _ } -> (copied_part (go value) keys, call)
     | Fn l ->
         in_function (fun () ->
             let env, params = List.fold_left (fun (env, ps) (b : binding) -> let env, js = bind env b.name in (env, ps @ [ js ])) (env, []) l.params in
