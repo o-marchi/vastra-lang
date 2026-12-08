@@ -255,7 +255,8 @@ let rec note_copies s st (top : Ast.top) =
       let name = match top with Def d -> Some d.name.name | _ -> None in
       let changed = work ~again:false in
       (* A definition again takes the place of the one before. *)
-      s.noted <- (name, work) :: List.filter (fun (n, _) -> n = None || n <> name) s.noted;
+      let others = List.filter (fun (n, _) -> n = None || n <> name) s.noted in
+      s.noted <- (name, work) :: others;
       if changed then settle s
 
 (* The program's forms, worked out again until none changes what they found,
@@ -1600,6 +1601,16 @@ let running_elsewhere s (d : Diagnostic.t) =
       { d with file = there }
   | _ -> d
 
+(* The file's state, copied as a submission starts: what the submission
+   writes in place, a failed one puts back as it was. *)
+let saved_state st =
+  Env.fold
+    (fun q _ saved ->
+      match Env.find_opt (key st q) st.values with
+      | Some cell -> (cell, Value.copied_all !cell) :: saved
+      | None -> saved)
+    st.env.changing []
+
 (* With [keep] false, everything is put back even when the submission
    succeeds: for checking. [fresh] is what the save defined anew in the files
    it took before this one. *)
@@ -1620,11 +1631,13 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
   s.fresh <- fresh;
   s.notes <- [];
   s.results <- [];
+  let saved = ref [] in
   let attempt () =
     match Reader.read_all source with
     | Error e -> Error (Diagnostic.of_read_error e)
     | Ok nodes ->
         let st = changing s.state file source nodes in
+        if not s.check_only then saved := saved_state st;
         (* A file sets its messages again: a save may change their type. *)
         let st =
           if file = None then st else { st with env = { st.env with messages = None } }
@@ -1644,12 +1657,13 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
              "evaluation is nested too deeply (native stack exhausted)")
     | e -> Error (Diagnostic.bug Diagnostic.nowhere (Printexc.to_string e))
   in
-  (* An atomic submission: a failed one puts back the cells it replaced and the
-     names it changed. *)
+  (* An atomic submission: a failed one puts back the cells it replaced, the
+     file's state and the names it changed. *)
   let assigned = Option.value !Value.assigned ~default:[] in
   Value.assigned := None;
   if Result.is_error result || not keep then (
     List.iter (fun (cell, v) -> cell := v) assigned;
+    List.iter (fun (cell, v) -> cell := v) !saved;
     List.iter (fun (cell, v) -> cell := v) s.undo;
     s.expressions <- expressions);
   if not keep then s.state <- state;

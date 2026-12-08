@@ -250,12 +250,20 @@ let top ~global ~state ~line ~text (t : top) =
      where it copies. *)
   let copies = ref (Hashtbl.create 16) and waited = ref [] and kept = ref [] in
   let captured = ref [] and fns = Hashtbl.create 16 and seen = Hashtbl.create 64 in
+  (* Told afresh once in each working out: code made from one node, as
+     (+ a b c) is made of two calls, shares what it is told. *)
+  let tell (e : expr) =
+    let told (x : expr) = x.copies == e.copies in
+    if not (List.exists told (Hashtbl.find_all seen e.span)) then (
+      e.copies := Some [];
+      Hashtbl.add seen e.span e)
+  in
   let copy ((at, where, _, _) as w) why =
     if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why;
     List.iter
       (fun (e : expr) ->
-        match e.copies with
-        | Some cs when not (List.mem where cs) -> e.copies <- Some (where :: cs)
+        match !(e.copies) with
+        | Some cs when not (List.mem where cs) -> e.copies := Some (where :: cs)
         | _ -> ())
       (Hashtbl.find_all seen at)
   in
@@ -477,9 +485,8 @@ let top ~global ~state ~line ~text (t : top) =
   (* A call at [w] of a function [f] doing [s] with [args], named [names] in the
      list: it reads all it is given, then writes and gives back as [s] says. A
      part it writes that it is also given another way copies, since the call
-     reads that meanwhile. [where] says where a copy of an argument's part is
-     made. *)
-  let apply ~where st (w : Reader.span) s f args names =
+     reads that meanwhile. *)
+  let apply st (w : Reader.span) s f args names =
     let st = List.fold_left (fun st a -> see_all st w a) st (f :: args) in
     let given = List.mapi (fun i a -> (i, a)) args in
     let others i =
@@ -494,7 +501,7 @@ let top ~global ~state ~line ~text (t : top) =
               let part = path a p
               and twice = Printf.sprintf "line %d gives it twice" (line w.start) in
               let root, steps = List.nth names i in
-              let w = (w, where i p, root, steps @ List.map (( ^ ) ":") p) in
+              let w = (w, Arg (i, p), root, steps @ List.map (( ^ ) ":") p) in
               if part = plain then st
               else if List.exists (fun x -> List.mem x (others i)) (atoms part) then (
                 copy w twice;
@@ -638,11 +645,7 @@ let top ~global ~state ~line ~text (t : top) =
     | _ when tail -> (see_all st e.span v, v)
     | _ -> (st, v)
   and step ~tail scope st (e : expr) =
-    (match e.kind with
-    | Set _ | Update _ | Call _ | Fn _ ->
-        e.copies <- Some [];
-        if not (List.memq e (Hashtbl.find_all seen e.span)) then Hashtbl.add seen e.span e
-    | _ -> ());
+    (match e.kind with Set _ | Update _ | Call _ -> tell e | _ -> ());
     match e.kind with
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> (st, plain)
     | Var x -> (st, name scope x e)
@@ -670,7 +673,7 @@ let top ~global ~state ~line ~text (t : top) =
           (short (text target.span), [])
           (typed e) path
           (fun st old what ->
-            apply ~where:(fun _ p -> Given p) st e.span s f [ old ] [ what ])
+            apply st e.span s f [ old ] [ what ])
           t
     | Change { target = { kind = Var x; span; _ }; value } when !own ->
         let st, v = walk scope st value in
@@ -779,7 +782,7 @@ let top ~global ~state ~line ~text (t : top) =
             }
           else s
         in
-        let st, v = apply ~where:(fun i p -> Arg (i, p)) st e.span s f vs names in
+        let st, v = apply st e.span s f vs names in
         (* A function whose name ends in ! may read and change the state, as may
            one given a ! function, with the ! at the call. *)
         let changes =
@@ -870,7 +873,8 @@ let top ~global ~state ~line ~text (t : top) =
       let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
       let st =
         let level = Level (List.length (snd what)) in
-        if is_dict ty then st else wait ?keys ~on st (w.span, level, fst what, snd what) id
+        if is_dict ty then st
+        else wait ?keys ~on st (w.span, level, fst what, snd what) id
       in
       let st, v =
         match steps with
@@ -910,6 +914,7 @@ let top ~global ~state ~line ~text (t : top) =
      what it reads from outside, which is seen now and at each call. What a
      function made inside it reads from outside this one, it reads too. *)
   and closure ?self scope st (e : expr) (l : lambda) =
+    tell e;
     (* A handler's body is the form's own code. *)
     let s, holds = lambda ?self ~mine:(e.origin = Some "on") scope l in
     List.iter

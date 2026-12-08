@@ -263,13 +263,23 @@ let rec is_code = function
   | Running _ ->
       false
 
-(* A buffer the prompt gives back is kept as a vector, a copy: it may be the
-   file's state, which changes in place. *)
-let rec frozen = function
-  | Buffer items -> Vector (Array.copy items)
-  | Record fields -> Record (List.map (fun (k, v) -> (k, frozen v)) fields)
-  | Ctor (c, args) -> Ctor (c, List.map frozen args)
+(* [v] with each vector in it copied, all the way down; [frozen], with each
+   buffer kept as a vector. *)
+let rec copied_all ?(frozen = false) v =
+  let all = copied_all ~frozen in
+  match v with
+  | Vector items -> Vector (Array.map all items)
+  | Buffer items ->
+      let items = Array.map all items in
+      if frozen then Vector items else Buffer items
+  | Record fields -> Record (List.map (fun (k, v) -> (k, all v)) fields)
+  | Dict entries -> Dict (List.map (fun (k, v) -> (k, all v)) entries)
+  | Ctor (c, args) -> Ctor (c, List.map all args)
   | v -> v
+
+(* What the prompt gives back is kept as a copy: it may be the file's state,
+   which changes in place. *)
+let frozen = copied_all ~frozen:true
 
 (* As text, for str: strings as they are. *)
 let to_display = function Str s -> s | v -> to_string v
@@ -323,9 +333,12 @@ type step = Key of string | At of t
 (* [v] with what is at [path] replaced by [f (Some old)], or [f None] when
    [adds] (set) and the last step is missing. A missing index, dictionary key
    or key that may be missing leaves [v] unaltered; another missing map
-   key cannot happen, the types rule it out. *)
-let rec change ~adds v path f =
+   key cannot happen, the types rule it out. A vector is copied at the steps
+   of the path [copies] says, counted from 0, and a map and a dictionary are
+   made anew. *)
+let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
   let last = path <> [] && List.tl path = [] in
+  let inner = change ~copies ~level:(level + 1) ~adds in
   match (path, v) with
   | [], _ -> f (Some v)
   | Key k :: rest, Record fields -> (
@@ -333,7 +346,7 @@ let rec change ~adds v path f =
       | Some old ->
           Record
             (List.map
-               (fun (k', x) -> if k' = k then (k', change ~adds old rest f) else (k', x))
+               (fun (k', x) -> if k' = k then (k', inner old rest f) else (k', x))
                fields)
       | None when adds && last -> Record (fields @ [ (k, f None) ])
       | None when Util.may_miss k -> v
@@ -342,20 +355,33 @@ let rec change ~adds v path f =
       let n = Array.length items in
       let like items = match v with Buffer _ -> Buffer items | _ -> Vector items in
       if Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < n then (
-        (* No one else sees a buffer: it changes in place, once its new
-           element is made, so what makes it reads the old one. *)
-        let into = match v with Buffer _ -> items | _ -> Array.copy items in
-        into.(Z.to_int i) <- change ~adds items.(Z.to_int i) rest f;
+        (* One not copied, as a buffer, changes in place once its new element
+           is made, so what makes it reads the old one. *)
+        let x = inner items.(Z.to_int i) rest f in
+        let into =
+          match v with Vector _ when copies level -> Array.copy items | _ -> items
+        in
+        into.(Z.to_int i) <- x;
         like into)
       else if adds && last && Z.equal i (Z.of_int n) then
         like (Array.append items [| f None |])
       else v
   | At key :: rest, Dict entries -> (
       match List.find_opt (fun (k, _) -> compare k key = 0) entries with
-      | Some (_, old) -> Dict (dict_insert key (change ~adds old rest f) entries)
+      | Some (_, old) -> Dict (dict_insert key (inner old rest f) entries)
       | None when adds && last -> Dict (dict_insert key (f None) entries)
       | None -> v)
   | _ -> raise (Internal "a path through a value of the wrong kind")
+
+(* [v] with the vector at the keys [p] copied, and each map on the way made
+   anew, for a function to write in place. A map is made anew at each write
+   here, and a buffer is never copied. *)
+let rec copied v p =
+  match (p, v) with
+  | [], Vector items -> Vector (Array.copy items)
+  | k :: p, Record fields ->
+      Record (List.map (fun (k', x) -> (k', if k' = k then copied x p else x)) fields)
+  | _ -> v
 
 (* What is at [path] in [v], as an Option when a step can be missing (an
    index, a dictionary key, or a key that may be missing); another missing

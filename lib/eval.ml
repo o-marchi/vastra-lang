@@ -73,6 +73,36 @@ let field span key = function
   | Record fields -> ( try Value.field key fields with Internal m -> internal span m)
   | _ -> internal span "reading a key from a value that is not a map"
 
+(* Whether a set or an update copies the vector at step [k] of its path. *)
+let copies (e : Ast.expr) k =
+  match !(e.copies) with None -> true | Some cs -> List.mem (Ast.Level k) cs
+
+(* What a call is given, with the copies placed before it, or before a
+   function made: of parts of the file's state it may change, and of parts
+   of its arguments it writes. A call the checker hasn't seen copies all it
+   gives. *)
+let given ev (e : Ast.expr) args =
+  match !(e.copies) with
+  | None -> List.map copied_all args
+  | Some [] -> args
+  | Some cs ->
+      List.iter
+        (function
+          | Ast.State (x, p) ->
+              let cell = global ev e.span x in
+              cell := copied !cell p
+          | _ -> ())
+        cs;
+      List.mapi
+        (fun i a ->
+          List.fold_left
+            (fun a -> function
+              | Ast.Arg (j, p) when i = j -> copied a p
+              | Each j when i = j -> copied_all a
+              | _ -> a)
+            a cs)
+        args
+
 (* A closure's body scope: its captured locals, its own name, its arguments. *)
 let scope f (c : closure) args =
   let s = match c.name with Some n -> (n, f) :: c.locals | None -> c.locals in
@@ -161,15 +191,15 @@ and run ev (e : Ast.expr) locals =
   | Set { target; path; value } -> (
       let v = here target in
       let path = steps here path in
-      try Value.change ~adds:true v path (fun _ -> here value)
+      try Value.change ~copies:(copies e) ~adds:true v path (fun _ -> here value)
       with Internal m -> internal e.span m)
   | Update { target; path; func } -> (
       let v = here target in
       let path = steps here path in
       let f = here func in
       try
-        Value.change ~adds:false v path (function
-          | Some old -> apply ev f [ old ] e.span
+        Value.change ~copies:(copies e) ~adds:false v path (function
+          | Some old -> apply ev f (given ev e [ old ]) e.span
           | None -> internal e.span "update added a step")
       with Internal m -> internal e.span m)
   | Change { target = { kind = Var key; _ }; value } ->
@@ -183,6 +213,7 @@ and run ev (e : Ast.expr) locals =
       Value.send (here x);
       Unit
   | Fn lambda ->
+      ignore (given ev e []);
       let source = !source in
       generic e locals (fun locals ->
           Closure { name = None; lambda; locals; globals = ev.globals; source })
@@ -201,6 +232,7 @@ and run ev (e : Ast.expr) locals =
       | _ -> internal e.span "running a definition's value that is not a task")
   (* The interpreter runs a par/let's bindings one at a time. *)
   | Let { bindings = [ (b, ({ kind = Fn lambda; _ } as fn)) ]; body; how = Recursive } ->
+      ignore (given ev fn []);
       let source = !source in
       let closure locals =
         Closure { name = Some b.name; lambda; locals; globals = ev.globals; source }
@@ -267,7 +299,7 @@ and run ev (e : Ast.expr) locals =
       Form (template q)
   | Call { func; args } -> (
       let f = match here func with Global (cell, types) -> at !cell types | f -> f in
-      let args = Util.map_in_order here args in
+      let args = given ev e (Util.map_in_order here args) in
       match f with
       | Closure c ->
           if ev.globals != c.globals then ev.globals <- c.globals;
