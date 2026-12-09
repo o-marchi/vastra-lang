@@ -134,7 +134,7 @@ let open_ = function
   | [ Record config ] ->
       Task
         (fun k ->
-          let field key = List.assoc key config in
+          let field key = Value.field key config in
           let size key =
             match field key with Int n -> max 1 (Builtins.small n) | _ -> wrong ()
           in

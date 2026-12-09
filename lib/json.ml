@@ -240,7 +240,7 @@ let decode (shape : Shape.t) j =
           | None when Util.may_miss k -> None
           | None -> fail (Printf.sprintf "missing field \"%s\"" name)
         in
-        Record (List.filter_map field keys)
+        Record (Array.of_list (List.filter_map field keys))
     | Words words, _ -> (
         let given =
           match j with Ctor ("vastra.json/JString", [ Str w ]) -> Some w | _ -> None

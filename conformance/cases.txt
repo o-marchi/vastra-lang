@@ -2406,6 +2406,101 @@ state.vas
 (send! Reset)
 (send! Show)
 
+;;; file: a-map-read-after-a-set-is-copied
+(do
+  (let m {:x 0 :y 0})
+  (let after (set m :x 9))
+  [m after])
+(do
+  (let m {:x 0 :y 0})
+  (set m :x 9)
+  (update m :y inc)
+  m)
+(do
+  (let m {:x 0 :y 0})
+  (let t (if true (set m :x 1) m))
+  {:m m :t t})
+
+;;; file: a-map-a-function-holds-is-copied-at-a-set
+(do
+  (let m {:n 1})
+  (let peek (fn [] (get m :n)))
+  (let m2 (set m :n 2))
+  [(peek) (get m2 :n)])
+
+;;; file: a-map-held-twice-in-a-vector-is-copied-at-a-set
+(do
+  (let p {:x 1})
+  (let ps [p p])
+  (let qs (set ps 0 :x 5))
+  {:p p :qs qs})
+(do
+  (let ps (repeat 2 {:x 1}))
+  (set ps 0 :x 5))
+(do
+  (let ps (repeat 2 {:x 1}))
+  (update ps 1 (fn [q] (set q :x 7))))
+(do
+  (let row {:cells (repeat 2 0) :n 0})
+  (let grid (repeat 2 row))
+  (set grid 0 :cells 1 9))
+
+;;; file: a-key-added-to-a-map-gives-a-new-one
+(type Item {:a Int :b? Int})
+(fn add-b [i::Item] (set i :b? 2))
+(let item {:a 1})
+[(add-b item) item]
+(fn bump [i::Item] (update (add-b i) :a inc))
+[(bump item) item]
+
+;;; run: the-files-state-as-a-map-is-copied-where-something-else-holds-it
+state.vas
+;;;; file: state.vas
+(ns state (:require [vastra.console :as console]))
+(type Msg Step Swap Wait Reset Show)
+(let world {:a 0 :b 0 :c 0})
+(let before world)
+(let seen 0)
+(fn slow [w] (let t @(task/succeed 1)) (set w :c t))
+(fn reset! [] (set! world {:a 7 :b 7 :c 7}))
+(on Step
+  (let next (set world :a 1))
+  (set! seen (get next :a)))
+(on Swap (set! before world))
+(on Wait (set! world @(slow world)))
+(on Reset (set! world (set world :b (do (reset!) 1))))
+(on Show @(console/print (str world " " before " " seen)))
+(send! Step)
+(send! Show)
+(send! Swap)
+(send! Wait)
+(send! Show)
+(send! Reset)
+(send! Show)
+
+;;; run: a-map-sent-then-written-arrives-as-sent
+send.vas
+;;;; file: send.vas
+(ns send (:require [vastra.console :as console]))
+(type Msg (Got {:n Int}))
+(on (Got m) @(console/print (str "got " m)))
+(fn go! []
+  (let m {:n 1})
+  (send! (Got m))
+  (set m :n 2))
+(let after (go!))
+@(console/print (str "after " after))
+
+;;; repl: a-failed-submission-puts-back-a-map-written-in-place
+(ns app (:require [state]))
+(fn forever [n] (+ 1 (forever n)))
+(state/step!) (forever 1)
+state/world
+;;;; file: state.vas
+(ns state)
+(let world {:cells (repeat 2 0) :steps 0})
+(fn step! [] (set! world (update world :steps inc)))
+
 ;;; file: triangles-drawn-into-vectors
 ;; A game's triangles, drawn into a screen of vectors: a pixel is drawn where
 ;; it is nearer than what the screen shows there. The same code in C prints

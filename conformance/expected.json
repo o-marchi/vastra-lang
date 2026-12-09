@@ -227,6 +227,12 @@
     "stderr": "type error: this line gives [(Result file/Error Unit)], which may hold a failure, and nothing takes it\n --> a-dropped-value-may-not-hold-a-result-inside.vas:3:3\n  |\n3 |   @(task/concurrent (map #(file/write-text % \"x\") paths))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
+  "a-failed-submission-puts-back-a-map-written-in-place": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "runtime error: evaluation is nested too deeply (limit: 100000)\n --> repl:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
+    "stdout": "vastra> module app\nvastra> forever : (-> a number)\nvastra> vastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> \n"
+  },
   "a-failure-that-comes-first-wins-a-race": {
     "exit": 0,
     "mode": "run",
@@ -491,6 +497,12 @@
     "stderr": "",
     "stdout": "type Msg\non Retry\non Done\n"
   },
+  "a-key-added-to-a-map-gives-a-new-one": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Item\nadd-b : (-> {:a Int, :b? Int} {:a Int, :b? number})\nitem : {:a Int}\n[{:a 1, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\nbump : (-> {:a Int, :b? Int} {:a Int, :b? number})\n[{:a 2, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\n"
+  },
   "a-key-holds-what-the-program-stores-under-it": {
     "exit": 0,
     "mode": "file",
@@ -725,6 +737,12 @@
     "stderr": "",
     "stdout": "away : {:x Float, :y Float, :tag Int, :w Float}\nmark : (-> Float Float Int {:tag Int, :w Float, :y Float, :x Float})\nnearer : (-> {:x Float, :y Float, :tag Int, :w Float} {:x Float, :y Float | r} {:x Float, :y Float, :tag Int, :w Float})\nblend : (-> {:x Float, :y Float, :tag a | r} {:x Float, :y Float | s} Float {:x Float, :y Float, :tag a, :w Float})\nstep : (-> {:x Float, :y Float, :tag Int, :w Float} Int [Float])\n[[0.5 1.5 1.0 0.75 0.09375 0.46875 1.0] [1.0821917808219177 2.219178082191781 1.0 2.4015762807280914 -2.013565923854227 -1.6319723816696954 1.0] [-9.0 4.0 3.0 -36.0 -240.5 120.25 3.0] [0.11764705882352941 -0.47058823529411764 8.0 -0.05536332179930796 0.22504070832485243 0.15520048849989826 8.0] [0.5 4.0 2.0 2.0 -0.5 -3.5 2.0]] : [[Float]]\n"
   },
+  "a-map-a-function-holds-is-copied-at-a-set": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[1 2] : [Int]\n"
+  },
   "a-map-an-if-makes-read-only-by-its-keys-is-its-fields": {
     "exit": 0,
     "mode": "file",
@@ -737,11 +755,29 @@
     "stderr": "",
     "stdout": "placed : (-> Float {:x Float, :y Float, :z Float})\n{:x -1.0, :y -2.0, :z 0.0} : {:x Float, :y Float, :z Float}\n{:x 3.0, :y 1.0, :z 6.0} : {:x Float, :y Float, :z Float}\n"
   },
+  "a-map-held-twice-in-a-vector-is-copied-at-a-set": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "{:p {:x 1}, :qs [{:x 5} {:x 1}]} : {:p {:x Int}, :qs [{:x Int}]}\n[{:x 5} {:x 1}] : [{:x Int}]\n[{:x 1} {:x 7}] : [{:x Int}]\n[{:cells [0 9], :n 0} {:cells [0 0], :n 0}] : [{:cells [Int], :n Int}]\n"
+  },
   "a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "span : (-> Float Float Float)\n1.4545454545454546 : Float\n0.0 : Float\n0.0 : Float\n"
+  },
+  "a-map-read-after-a-set-is-copied": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[{:x 0, :y 0} {:x 9, :y 0}] : [{:x Int, :y Int}]\n{:x 9, :y 1} : {:x Int, :y Int}\n{:m {:x 0, :y 0}, :t {:x 1, :y 0}} : {:m {:x Int, :y Int}, :t {:x Int, :y Int}}\n"
+  },
+  "a-map-sent-then-written-arrives-as-sent": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "after {:n 2}\ngot {:n 1}\n"
   },
   "a-map-written-in-place-is-read-in-the-order-written": {
     "exit": 0,
@@ -3832,6 +3868,12 @@
     "mode": "run",
     "stderr": "",
     "stdout": "fast ended\nthe winner: fast\nthe slow one stopped at its wait: its next line never ran\n"
+  },
+  "the-files-state-as-a-map-is-copied-where-something-else-holds-it": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "{:a 0, :b 0, :c 0} {:a 0, :b 0, :c 0} 1\n{:a 0, :b 0, :c 1} {:a 0, :b 0, :c 0} 1\n{:a 0, :b 1, :c 1} {:a 0, :b 0, :c 0} 1\n"
   },
   "the-files-state-holds-a-vector-written-in-place": {
     "exit": 0,

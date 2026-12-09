@@ -261,11 +261,11 @@ let request url ended =
     let status = Option.value (int_of_string_opt (read code)) ~default:0 in
     let answer =
       Record
-        [
+        [|
           ("status", Int (Z.of_int status));
           ("headers", Dict (List.fold_left header [] lines));
           ("body", Str (read body));
-        ]
+        |]
     in
     if status >= 200 && status < 300 then Ok answer
     else Error (Ctor ("vastra.http/BadStatus", [ Int (Z.of_int status); answer ]))
@@ -505,7 +505,7 @@ let all =
                  (function Ctor (t, [ x ]) when t = tag -> Some x | _ -> None)
                  (Array.to_list v))
           in
-          Record [ ("ok", pick "Ok"); ("err", pick "Err") ]
+          Record [| ("ok", pick "Ok"); ("err", pick "Err") |]
       | _ -> wrong "result/partition");
     (* Dictionaries *)
     ("dict/empty", Dict []);
@@ -522,7 +522,7 @@ let all =
       | _ -> wrong "dict/count");
     fn "dict/entries" (function
       | [ Dict d ] ->
-          of_list (List.map (fun (k, v) -> Record [ ("key", k); ("value", v) ]) d)
+          of_list (List.map (fun (k, v) -> Record [| ("key", k); ("value", v) |]) d)
       | _ -> wrong "dict/entries");
     (* Tasks: [run] does the work and calls back with its value. *)
     fn "task/succeed" (function
@@ -608,7 +608,7 @@ let all =
             (fun k ->
               wait (request url) (function
                 | Ok answer ->
-                    k (ok (field "body" (match answer with Record fs -> fs | _ -> [])))
+                    k (ok (field "body" (match answer with Record fs -> fs | _ -> [||])))
                 | Error e -> k (err e)))
       | _ -> wrong "get-text");
     (* Told a written type, the body is decoded to it: a body that isn't JSON,
@@ -653,7 +653,7 @@ let all =
       Task
         (fun k ->
           let bits = Random.State.bits32 (Lazy.force entropy) in
-          k (Record [ ("state", Fixed (Num.U32, bits)) ])) );
+          k (Record [| ("state", Fixed (Num.U32, bits)) |])) );
     (* NaN is not more than zero either: it returns at once. *)
     fn "vastra.clock/sleep" (function
       | [ Float s ] ->

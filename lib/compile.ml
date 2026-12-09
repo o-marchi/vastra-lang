@@ -3118,7 +3118,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | _ ->
             let field (k, _) (c, h) = p "(%S, %s)" k (box h c) in
             ordered (List.map snd fields) (fun vs ->
-                ( p "(Value.Record [ %s ])"
+                ( p "(Value.Record [| %s |])"
                     (String.concat "; " (List.map2 field fields vs)),
                   RValue )))
     | Get { key; record } -> (

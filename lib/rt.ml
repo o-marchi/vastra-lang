@@ -119,10 +119,13 @@ let order keys =
           i)
 
 let record o fields =
-  Record (List.map (fun k -> (k, List.assoc k fields)) (Dynarray.get written o))
+  let keys = Array.of_list (Dynarray.get written o) in
+  Record (Array.map (fun k -> (k, List.assoc k fields)) keys)
 
 let fields = function
-  | Record fields -> (order (List.map fst fields), fields)
+  | Record fields ->
+      let fields = Array.to_list fields in
+      (order (List.map fst fields), fields)
   | _ -> internal "expected a map"
 
 (* A top-level expression: in a program its task runs, and the next line

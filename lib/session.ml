@@ -547,10 +547,10 @@ let rec fits (env : Infer.env) (v : Value.t) was (ty : Types.t) =
   | Record row, Record fields ->
       let types = Types.fields row in
       let was = match was with Some (Record w) -> Types.fields w | _ -> [] in
-      List.length types = List.length fields
+      List.length types = Array.length fields
       && List.for_all
            (fun (k, t) ->
-             match List.assoc_opt k fields with
+             match Value.at_key k fields with
              | Some v -> fits env v (List.assoc_opt k was) t
              | None -> false)
            types
@@ -573,12 +573,12 @@ let rec keep env (old : Value.t) was ty (start : Value.t) =
           (fun (k, s) ->
             match (List.assoc_opt k (Types.fields w), List.assoc_opt k (Types.fields t)) with
             | Some w, Some t ->
-                let v, reset = keep env (List.assoc k olds) w t s in
+                let v, reset = keep env (Option.get (Value.at_key k olds)) w t s in
                 ((k, v), List.map (fun path -> k :: path) reset)
             | _ -> ((k, s), []))
-          starts
+          (Array.to_list starts)
       in
-      (Value.Record (List.map fst kept), List.concat_map snd kept)
+      (Value.Record (Array.of_list (List.map fst kept)), List.concat_map snd kept)
   | _ -> if fits env old (Some was) ty then (old, []) else (start, [ [] ])
 
 (* What the REPL says of a name that kept what fits. *)

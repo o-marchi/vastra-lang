@@ -73,7 +73,7 @@ let field span key = function
   | Record fields -> ( try Value.field key fields with Internal m -> internal span m)
   | _ -> internal span "reading a key from a value that is not a map"
 
-(* Whether a set or an update copies the vector at step [k] of its path. *)
+(* Whether a set or an update copies the vector or map at step [k] of its path. *)
 let copies (e : Ast.expr) k =
   match !(e.copies) with None -> true | Some cs -> List.mem (Ast.Level k) cs
 
@@ -182,7 +182,8 @@ and run ev (e : Ast.expr) locals =
           | Closure _ | Builtin _ | Generic _ -> Global (cell, types e locals)
           | v -> v))
   | Vector items -> Vector (Array.of_list (Util.map_in_order here items))
-  | Record fields -> Record (Util.map_in_order (fun (k, v) -> (k, here v)) fields)
+  | Record fields ->
+      Record (Array.of_list (Util.map_in_order (fun (k, v) -> (k, here v)) fields))
   | Get { key; record } -> field e.span key (here record)
   | Read { target; path } -> (
       let v = here target in
