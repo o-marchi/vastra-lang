@@ -27,7 +27,7 @@ holds it, the one copy a buffer is given.
   (fn frame []
     (let screen (buffer (repeat 3 0)))
     (let before screen)              ; (buffer screen): a copy, asked for
-    (let after (set screen 0 9))     ; refused: before is read below
+    (let after (set screen 0 9))     ; refused, as before still holds it
     [before after])
 
 ## task-run-by-at

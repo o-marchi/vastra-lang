@@ -26,7 +26,7 @@
   "a-buffer-given-while-held-is-refused": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `b` is a buffer, and (plot b 0 1) would copy it: line 4 reads it\n --> a-buffer-given-while-held-is-refused.vas:4:6\n  |\n4 |   [b (plot b 0 1)])\n  |      ^^^^^^^^^^^^\n",
+    "stderr": "type error: `b` is a buffer, and (plot b 0 1) would copy it, as `b` still holds it\n --> a-buffer-given-while-held-is-refused.vas:4:6\n  |\n4 |   [b (plot b 0 1)])\n  |      ^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "a-buffer-is-a-vector": {
@@ -41,10 +41,16 @@
     "stderr": "",
     "stdout": "plot : (-> [Int] Int Int [Int])\nkeep : (-> [Int] [[Int]])\n[[0 0] [0 5]] : [[Int]]\nwrap : (-> [Int] {:b [Int]})\nheld : (-> [Int] [[Int]])\n[[3 3] [1 3]] : [[Int]]\ntotal : (-> [Int] Int)\nread : (-> [Int] [[Int]])\n[[1 2] [3]] : [[Int]]\n"
   },
+  "a-buffer-refusal-names-what-holds-it": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `screen` is a buffer, and (set screen 0 9) would copy it, as `(get saved :frame)` still holds it\n  | (fn by-key [n::Int] (let screen (buffer (repeat n 0))) (let saved {:frame screen}) (let after (set screen 0 9)) [(get saved :frame) after])\n  |                                                                                               ^^^^^^^^^^^^^^^^\ntype error: `screen` is a buffer, and (set screen 0 9) would copy it, as `peek` still holds it\n  | (fn by-closure [n::Int] (let screen (buffer (repeat n 0))) (let peek (fn [] (count screen))) (let after (set screen 0 9)) [(peek) (count after)])\n  |                                                                                                         ^^^^^^^^^^^^^^^^\ntype error: `screen` is a buffer, and (set screen 0 9) would copy it, as the file's `screen` holds it\n  | (fn by-state! [] (let after (set screen 0 9)) after)\n  |                             ^^^^^^^^^^^^^^^^\n",
+    "stdout": "vastra> vastra> vastra> screen : (Buffer Int)\nvastra> vastra> vastra> \n"
+  },
   "a-buffer-set-through-a-function-that-changes-it-is-refused": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `ws` is a buffer, and (set! ws i (set (bump! i) :flags n)) would copy it: the file's `ws` holds it\n --> a-buffer-set-through-a-function-that-changes-it-is-refused.vas:4:27\n  |\n4 | (fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))\n  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stderr": "type error: `ws` is a buffer, and (set! ws i (set (bump! i) :flags n)) would copy it, as the file's `ws` holds it\n --> a-buffer-set-through-a-function-that-changes-it-is-refused.vas:4:27\n  |\n4 | (fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))\n  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "a-buffer-set-through-a-function-that-reads-it": {
@@ -170,7 +176,7 @@
   "a-copy-of-a-buffer-is-refused": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `screen` is a buffer, and (draw screen) would copy it: line 6 reads it\n --> a-copy-of-a-buffer-is-refused.vas:5:16\n  |\n5 |   (set! screen (draw screen))\n  |                ^^^^^^^^^^^^^\n",
+    "stderr": "type error: `screen` is a buffer, and (draw screen) would copy it, as `before` still holds it\n --> a-copy-of-a-buffer-is-refused.vas:5:16\n  |\n5 |   (set! screen (draw screen))\n  |                ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "a-copy-reaches-a-later-function-as-its-original-does": {
@@ -494,7 +500,7 @@
   "a-key-of-a-named-type-holds-a-buffer": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `(get m :threads)` is a buffer, and (grow m) would copy it: line 4 reads it\n --> a-key-of-a-named-type-holds-a-buffer.vas:4:22\n  |\n4 | (fn both [m::Marsh] [(grow m) m])\n  |                      ^^^^^^^^\n",
+    "stderr": "type error: `(get m :threads)` is a buffer, and (grow m) would copy it, as `m` still holds it\n --> a-key-of-a-named-type-holds-a-buffer.vas:4:22\n  |\n4 | (fn both [m::Marsh] [(grow m) m])\n  |                      ^^^^^^^^\n",
     "stdout": ""
   },
   "a-key-of-one-map-type-holds-its-own-numbers": {
@@ -782,7 +788,7 @@
   "a-name-holding-a-buffer-shows-it": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: `s` is a buffer, and (set s 0 5) would copy it: the file's `s` holds it\n  | (set s 0 5)\n  | ^^^^^^^^^^^\n",
+    "stderr": "type error: `s` is a buffer, and (set s 0 5) would copy it, as the file's `s` holds it\n  | (set s 0 5)\n  | ^^^^^^^^^^^\n",
     "stdout": "vastra> s : (Buffer Int)\nvastra> [1 2] : (Buffer Int)\nvastra> b : (Buffer Float)\nvastra> plot : (-> [Int] Int Int [Int])\nvastra> vastra> vastra> \n"
   },
   "a-name-holding-an-action-ends-in-!": {

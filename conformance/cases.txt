@@ -2103,6 +2103,12 @@ s
 (fn plot [screen::(Buffer Int) i c] (set screen i c))
 (set s 0 5)
 
+;;; repl: a-buffer-refusal-names-what-holds-it
+(fn by-key [n::Int] (let screen (buffer (repeat n 0))) (let saved {:frame screen}) (let after (set screen 0 9)) [(get saved :frame) after])
+(fn by-closure [n::Int] (let screen (buffer (repeat n 0))) (let peek (fn [] (count screen))) (let after (set screen 0 9)) [(peek) (count after)])
+(let screen (buffer (repeat 4 0)))
+(fn by-state! [] (let after (set screen 0 9)) after)
+
 ;;; file: a-buffer-set-through-a-function-that-reads-it
 (type W {:flags Int})
 (let ws (buffer (map (fn [_] {:flags 0}) (range 4))))

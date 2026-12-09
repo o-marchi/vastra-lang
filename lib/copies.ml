@@ -220,6 +220,13 @@ let short s =
   let rec cut i = if i > 0 && Char.code s.[i] land 0xC0 = 0x80 then cut (i - 1) else i in
   if String.length s <= 50 then s else String.sub s 0 (cut 47) ^ "…"
 
+(* A part of [root], by the steps to it, as the list names it. *)
+let render (root, steps) =
+  if steps = [] then root else Printf.sprintf "(get %s %s)" root (String.concat " " steps)
+
+(* Why a copy is made where [x] reads the old value after the write. *)
+let still x = Printf.sprintf "`%s` still holds it" x
+
 (* The copies a top-level form places; for a function, what it does; and
    where the file's state may hold what is held elsewhere. [global] says
    what a global name is; [state], for a name of the file's state, the keys
@@ -289,13 +296,9 @@ let top ~global ~state ~key ~line ~text (t : top) =
     | Some id
       when List.exists (fun a -> (get a).buffer) (atoms id)
            && not (where = Arg (0, []) && Hashtbl.mem asked at) ->
-        let it =
-          if steps = [] then root
-          else Printf.sprintf "(get %s %s)" root (String.concat " " steps)
-        in
         Hashtbl.replace refused w
-          (Printf.sprintf "`%s` is a buffer, and %s would copy it: %s" it
-             (short (text at)) why)
+          (Printf.sprintf "`%s` is a buffer, and %s would copy it, as %s"
+             (render (root, steps)) (short (text at)) why)
     | _ -> ());
     if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why;
     List.iter
@@ -311,7 +314,6 @@ let top ~global ~state ~key ~line ~text (t : top) =
   in
   (* The values held so far, newest first, with what held them before. *)
   let holds = ref [] in
-  let reads (span : Reader.span) = Printf.sprintf "line %d reads it" (line span.start) in
   (* The keys [id] holds, those it shares with its old value included. *)
   let rec fields_of id =
     let v = get id in
@@ -354,7 +356,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
       | None -> st
       | Some ws ->
           let copied, waiting = List.partition seen ws in
-          let why = Option.value why ~default:(reads span) in
+          let why = Option.value why ~default:(still (short (text span))) in
           List.iter (fun (w, _, _) -> copy ~of_:a w why) copied;
           if waiting = [] then Ids.remove a st else Ids.add a waiting st
     in
@@ -362,6 +364,9 @@ let top ~global ~state ~key ~line ~text (t : top) =
   in
   let see_all ?why st span id =
     List.fold_left (fun st (a, on) -> see ?why ~on st span a) st (reach_on id)
+  in
+  let see_each st xs vs =
+    List.fold_left2 (fun st (x : expr) v -> see_all st x.span v) st xs vs
   in
   (* [id], and all it holds, now held where the checker doesn't follow. *)
   let hold why id =
@@ -573,7 +578,10 @@ let top ~global ~state ~key ~line ~text (t : top) =
      part it writes that it is also given another way copies, since the call
      reads that meanwhile. *)
   let apply ?(types = []) st (w : Reader.span) s f args names =
-    let st = List.fold_left (fun st a -> see_all st w a) st (f :: args) in
+    let st = see_all st w f in
+    let st =
+      List.fold_left2 (fun st a n -> see_all ~why:(still (render n)) st w a) st args names
+    in
     let given = List.mapi (fun i a -> (i, a)) args in
     let others i =
       List.concat_map (fun (j, a) -> if j = i then [] else reach a) ((-1, f) :: given)
@@ -738,7 +746,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
     | Var x -> (st, name scope x e)
     | Vector items ->
         let st, vs = walk_all scope st items in
-        let st = List.fold_left (fun st v -> see_all st e.span v) st vs in
+        let st = see_each st items vs in
         List.iter (hold "a vector holds it") vs;
         (st, make ())
     | Record fs ->
@@ -768,13 +776,13 @@ let top ~global ~state ~key ~line ~text (t : top) =
         (st, plain)
     | Change { target; value } ->
         let st, v = walk scope st value in
-        let st = see_all st e.span v in
+        let st = see_all st value.span v in
         hold (holds_now (text target.span)) v;
         inside_changes := true;
         (st, plain)
     | Send x ->
         let st, v = walk scope st x in
-        (see_all st e.span v, plain)
+        (see_all st x.span v, plain)
     | Fn l -> closure scope st e l
     | Let { bindings; body; how } ->
         let scope, st =
@@ -805,7 +813,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
         | _ -> assert false)
     | Match { scrutinee; clauses } ->
         let st, v = walk scope st scrutinee in
-        let st = see st e.span v in
+        let st = see st scrutinee.span v in
         let go (p, b) =
           walk ~tail (pattern v p @ scope) (let_go scope (List.map snd clauses) b st) b
         in
@@ -829,7 +837,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
           st l.body
     | Call { func = { kind = Var c; _ }; args } when Analyze.is_upper c ->
         let st, vs = walk_all scope st args in
-        let st = List.fold_left (fun st v -> see_all st e.span v) st vs in
+        let st = see_each st args vs in
         List.iter (hold "a constructor holds it") vs;
         (st, make ~inside:"a constructor holds it" ())
     | Call { func; args } ->
@@ -881,6 +889,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
               { nothing with writes = [ (0, []) ]; gives = [ (0, []) ] }
           | _ -> s
         in
+        let st = see_all st func.span f in
         let st, v = apply ~types:(List.map typed args) st e.span s f vs names in
         (* A function whose name ends in ! may read and change the state, as may
            one given a ! function, with the ! at the call. One of the file's
@@ -899,7 +908,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
     | Quasi q ->
         let hole st x =
           let st, v = walk scope st x in
-          see_all st e.span v
+          see_all st x.span v
         in
         let rec template st = function
           | Unquote x -> hole st x
@@ -974,7 +983,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
      copies. *)
   and along st (w : expr) what ty steps last id =
     let one (st, vs) (id, on) =
-      let st = see ~on st w.span id in
+      let st = see ~why:(still (render what)) ~on st w.span id in
       let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
       let st =
         let level = Level (List.length (snd what)) in
@@ -1004,7 +1013,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
               match rest with
               | [] ->
                   let st, v = last st old what in
-                  let st = see_all st w.span v in
+                  let st = see_all ~why:(still (render what)) st w.span v in
                   hold held v;
                   st
               | _ -> fst (along st w what (element ty) rest last old)
@@ -1171,9 +1180,6 @@ let top ~global ~state ~key ~line ~text (t : top) =
       inside = !inside;
       keeps = sorted !keeps;
     }
-  and render (root, steps) =
-    if steps = [] then root
-    else Printf.sprintf "(get %s %s)" root (String.concat " " steps)
   in
   let worked =
     match t with
