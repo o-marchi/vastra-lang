@@ -15,7 +15,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "fill : (-> (vector number) number (vector number))\n[10 1 0] : [Int]\n2.0 : Float\n7 : Int\n"
+    "stdout": "fill : (-> [number] number [number])\n[10 1 0] : [Int]\n2.0 : Float\n7 : Int\n"
   },
   "a-branch-line-that-changes-nothing": {
     "exit": 1,
@@ -23,71 +23,11 @@
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-branch-line-that-changes-nothing.vas:2:3\n  |\n2 |   (if (> x 1) unit unit)\n  |   ^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
     "stdout": ""
   },
-  "a-buffer-a-map-holds-set-inside-it-gives-back-the-map-as-it-is": {
+  "a-call-copies-what-the-function-given-with-it-reads": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Frame\npaint : (-> {:px (Buffer Float), :n Int} Int Float {:px (Buffer Float), :n Int})\npainted : (-> Int Float String)\n\"[0.0 2.5 0.0] 3\" : String\n\"[0.0 0.0 0.0 4.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\nstripes : (-> {:px (Buffer Float), :n Int} Int {:px (Buffer Float), :n Int})\nstriped : (-> Int String)\n\"[0.0 1.0 2.0 3.0 4.0 5.0] 6\" : String\n\"[0.0 1.0 2.0 3.0 4.0 5.0 0.5 0.5] 6\" : String\n"
-  },
-  "a-buffer-given-back-is-kept-as-a-vector": {
-    "exit": 0,
-    "mode": "repl",
-    "stderr": "",
-    "stdout": "vastra> [5 5] : [Int]\nvastra> [5 5 6] : [Int]\nvastra> [Int]\nvastra> vastra> \n"
-  },
-  "a-buffer-given-twice": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `s` is a buffer, and `buffer/freeze` used it up before this\n --> a-buffer-given-twice.vas:3:37\n  |\n3 |   [(buffer/freeze s) (buffer/freeze s)])\n  |                   -                 ^\n  |                   used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
-  },
-  "a-buffer-handed-on-read-and-used-on-each-path": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "[9 1 0] : [Int]\n[3 2 3] : [Int]\n[0 2 3] : [Int]\n[5 0] : [Int]\n"
-  },
-  "a-buffer-holds-no-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a vector cannot hold a buffer\n --> a-buffer-holds-no-buffer.vas:1:18\n  |\n1 | (buffer/repeat 2 (buffer/repeat 2 0))\n  |                  ^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `buffer/repeat`\n",
-    "stdout": ""
-  },
-  "a-buffer-is-used-once": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `screen` is a buffer, and `set` used it up before this\n --> a-buffer-is-used-once.vas:4:4\n  |\n3 |   (let after (set screen 0 9))\n  |                   ------ used up here\n4 |   [screen after])\n  |    ^^^^^^\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
-  },
-  "a-buffer-of-one-value-in-a-record-is-made-as-an-array-of-its-ints": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "type Slots\nfill : (-> {:big (Buffer Int), :small (Buffer Int)} Int Int {:big (Buffer Int), :small (Buffer Int)})\nslots : (-> Int {:big [Int], :small [Int]})\n{:big [3000000000006000000000000 1000000000004000000000000 2000000000005000000000000], :small [306 304 305]} : {:big [Int], :small [Int]}\n{:big [0 0 0], :small [0 0 0]} : {:big [Int], :small [Int]}\n"
-  },
-  "a-buffer-of-zeros-that-holds-more-than-bytes": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "fill : (-> (vector Int) Int (vector Int))\n[0 300 600 900] : [Int]\n"
-  },
-  "a-buffer-read-after-its-use": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `s` is a buffer, and `set` used it up before this\n --> a-buffer-read-after-its-use.vas:4:8\n  |\n3 |   (let t (set s 0 1))\n  |               - used up here\n4 |   (get s 0))\n  |        ^\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
-  },
-  "a-buffer-set-in-a-branch": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "mark : (-> number {:cells [number], :marks number1})\n{:cells [7 0 0], :marks 1} : {:cells [Int], :marks Int}\n{:cells [0 0 0], :marks 0} : {:cells [Int], :marks Int}\n"
-  },
-  "a-buffer-used-in-one-branch-is-used-after": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `s` is a buffer, and `set` used it up before this\n --> a-buffer-used-in-one-branch-is-used-after.vas:4:8\n  |\n3 |   (let t (if true (set s 0 1) s))\n  |                        - used up here\n4 |   (get s 0))\n  |        ^\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
+    "stdout": "spread : (-> {:x [number] | r} Int {:x [number] | r})\n{:x [6 6 6]} : {:x [Int]}\n"
   },
   "a-call-given-an-action-shows-a-!": {
     "exit": 1,
@@ -95,22 +35,10 @@
     "stderr": "type error: `map` acts here because the function given does: write `map!`\n --> a-call-given-an-action-shows-a-!.vas:2:1\n  |\n2 | (map (fn [points] (set! score (+ score points))) [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! (fn [points] (set! score (+ score points))) [1 2 3])\n",
     "stdout": ""
   },
-  "a-call-may-not-give-back-a-function-reading-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `id` may give back the function it is given, which reads `b`\n --> a-call-may-not-give-back-a-function-reading-a-buffer.vas:2:29\n  |\n2 | (fn peek [b::(Buffer Int)] ((id (fn [i] (get b i))) 0))\n  |                             ^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
   "a-call-of-an-unnamed-action": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this call changes the file's names, but shows no !\n --> a-call-of-an-unnamed-action.vas:4:1\n  |\n4 | ((:jump moves) 2)\n  | ^^^^^^^^^^^^^^^^^\n  = name the function first, with a !: (let jump! (:jump moves))\n",
-    "stdout": ""
-  },
-  "a-call-takes-what-the-function-given-with-it-reads": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `reduce` takes `g`, and the function given with it reads `g`\n --> a-call-takes-what-the-function-given-with-it-reads.vas:2:64\n  |\n2 |   (reduce (fn [g2 i] (set g2 :x i (option/or (get g :x 0) 0))) g (range 0 n)))\n  |                                                                ^\n",
     "stdout": ""
   },
   "a-call-that-acts-shows-a-!": {
@@ -227,29 +155,11 @@
     "stderr": "type error: `Reset`'s handler sends `Reset`, and would never stop\n --> a-cycle-through-a-!-function.vas:3:1\n  |\n3 | (on Reset (again!))\n  | ^^^^^^^^^^^^^^^^^^^\n  = a handler that waits first, with an @, is a retry, and is fine\n",
     "stdout": ""
   },
-  "a-definition-holds-no-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a definition cannot hold a buffer: a buffer lives only while code runs\n --> a-definition-holds-no-buffer.vas:1:6\n  |\n1 | (let screen (buffer/repeat 3 0))\n  |      ^^^^^^\n  = buffer/freeze gives it as a vector\n",
-    "stdout": ""
-  },
-  "a-definition-would-share-the-states-buffers": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `before` and `world` would share `world`'s buffers\n --> a-definition-would-share-the-states-buffers.vas:3:13\n  |\n3 | (let before world)\n  |             ^^^^^\n  = buffer/freeze gives a copy as a vector\n",
-    "stdout": ""
-  },
   "a-desktop-window-shows-a-page": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "module d\n#<fn open> : (-> {:title String, :width Int, :height Int, :page String} (Task (Result desktop/Error Unit)))\n\"cannot open a window: no display to open it on\" : String\n"
-  },
-  "a-dictionary-holds-no-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a dictionary cannot hold a buffer\n --> a-dictionary-holds-no-buffer.vas:1:16\n  |\n1 | (dict/insert 1 (buffer/repeat 2 0) dict/empty)\n  |                ^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `dict/insert`\n",
-    "stdout": ""
   },
   "a-disagreement-names-what-fixed-the-type": {
     "exit": 0,
@@ -327,7 +237,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "weight : (-> &(vector Int) Int Int)\ntotal : (-> [Int] Int Int Int)\n454 : Int\n7 : Int\n"
+    "stdout": "weight : (-> [Int] Int Int)\ntotal : (-> [Int] Int Int Int)\n454 : Int\n7 : Int\n"
   },
   "a-function-calling-a-!-function-ends-in-!": {
     "exit": 1,
@@ -345,13 +255,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "scaled-at : (-> &(vector integer) Int integer integer)\nsoft : (-> &(vector integer) integer)\nhard : (-> &(vector integer) integer)\n2 : Int\n922337203685477580800 : Int\n"
-  },
-  "a-function-cannot-use-up-a-buffer-from-outside": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a function cannot use up `screen` from outside, since it holds a buffer\n --> a-function-cannot-use-up-a-buffer-from-outside.vas:3:37\n  |\n3 |   (map (fn [i] (option/or (get (set screen i 7) i) 0)) [0 1 2]))\n  |                                     ^^^^^^\n  = a function made inside may read a buffer from outside\n",
-    "stdout": ""
+    "stdout": "scaled-at : (-> [integer] Int integer integer)\nsoft : (-> [integer] integer)\nhard : (-> [integer] integer)\n2 : Int\n922337203685477580800 : Int\n"
   },
   "a-function-changing-a-name-is-not-generic-in-it": {
     "exit": 1,
@@ -371,23 +275,11 @@
     "stderr": "",
     "stdout": "next : (-> integer integer)\nunit : (-> integer Float)\nwalk : (-> integer number Int Int)\n3912544032920596608797808 : Int\ntwice : (-> integer integer)\n2348810339 : U32\n77371253608257771788042240 : Int\n"
   },
-  "a-function-given-a-buffer-uses-it-once": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `x` is a buffer, and a map used it up before this\n --> a-function-given-a-buffer-uses-it-once.vas:1:19\n  |\n1 | ((fn [x] {:a x :b x}) (buffer/repeat 2 0))\n  |              -    ^\n  |              used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
-  },
   "a-function-given-an-int-a-test-bounds-is-copied-for-that-part": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "spread : (-> number number number)\nplace : (-> Float Int Int)\n12000057 : Int\n-3000008999999999999993 : Int\n1000002999999999983222733668366 : Int\n"
-  },
-  "a-function-given-as-an-argument-keeps-its-&": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "add-at : (-> &(vector number) number Int number)\ntwice : (-> (-> &(Buffer Int) a Int a) &(Buffer Int) a a)\nagain : (-> (-> &(Buffer Int) Int Int Int) &(Buffer Int) Int)\n[11 6] : [Int]\n"
   },
   "a-function-gives-what-its-body-can": {
     "exit": 0,
@@ -395,29 +287,29 @@
     "stderr": "",
     "stdout": "level : (-> Float Int)\ngrow : (-> number number)\nlight : (-> Float Int)\n26 : Int\n201 : Int\n-9999999999999998758486015 : Int\n1000000000000000000000000000001 : Int\n"
   },
-  "a-function-made-inside-holds-no-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a function uses up `x` from outside, at line 1, so it cannot be a buffer\n --> a-function-made-inside-holds-no-buffer.vas:2:8\n  |\n2 | (const (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `const`\n",
-    "stdout": ""
-  },
-  "a-function-made-inside-reads-a-buffer-from-outside": {
+  "a-function-made-inside-reads-a-vector-from-outside": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "draw-rain : (-> (vector number) &{:drops (vector1 number), :raining Int | r} (vector number))\nrows : (-> &{:scent (vector number) | r} [number])\n[7 8 0] : [Int]\n[1 2 3] : [Int]\n{:seen [4 6], :screen [4 5 6]} : {:seen [Int], :screen [Int]}\nkeep : (-> [a] (-> Int (Option a)))\n"
+    "stdout": "draw-rain : (-> [number] {:drops [number], :raining Int | r} [number])\nrows : (-> {:scent [number] | r} [number])\n[7 8 0] : [Int]\n[1 2 3] : [Int]\n{:seen [4 6], :screen [4 5 6]} : {:seen [Int], :screen [Int]}\nkeep : (-> [a] (-> Int (Option a)))\n"
+  },
+  "a-function-made-inside-reads-the-vector-as-it-was": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "{:peek (Some 0), :after [9 0 0]} : {:peek (Option Int), :after [Int]}\n"
+  },
+  "a-function-made-inside-writes-a-copy-of-what-it-holds": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "{:each [[7 0 0] [0 7 0] [0 0 7]], :screen [0 0 0]} : {:each [[Int]], :screen [Int]}\n"
   },
   "a-function-map-is-given-by-name-takes-the-vectors-numbers": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "type Spot\nspot : (-> Int {:x Int, :y Int})\nreach : (-> {:x Int, :y Int} Int)\n[0 3000000 24000000 81000000 192000000 375000000 648000000 1029000000 1536000000] : [Int]\ngrow : (-> {:x Int, :y Int} {:x Int, :y Int})\n[300000000000000000000000000000000000000000 6561000000] : [Int]\n"
-  },
-  "a-function-on-vectors-is-not-given-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `mark` takes a [number], and this is a (Buffer number)\n --> a-function-on-vectors-is-not-given-a-buffer.vas:4:7\n  |\n4 | (mark (buffer/repeat 3 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `mark`\n",
-    "stdout": ""
   },
   "a-function-only-a-function-written-in-place-calls-goes-into-its-copy": {
     "exit": 0,
@@ -429,25 +321,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "twice : (->? (->? a a) a a)\nsquare : (-> number number)\nkeep : (-> a a)\npaint : (-> (vector a) Int a (vector a))\neach : (->? a (->? a number a) number a)\n100000000000000000000 : Int\n7 : Int\n9223372037000250000 : Int\n[0 300 600] : [Int]\n[0 1180591620717411303424 2361183241434822606848] : [Int]\n"
-  },
-  "a-function-reading-a-buffer-is-not-given-back": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: gives back a function that reads `g`\n --> a-function-reading-a-buffer-is-not-given-back.vas:1:39\n  |\n1 | (fn reader [g::{:drops (Buffer Int)}] (fn [i] (get g :drops i)))\n  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a function reading a buffer from outside is called, or given to a call, where it is made\n",
-    "stdout": ""
-  },
-  "a-function-reading-a-buffer-is-not-stored": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a map keeps a function that reads `b`\n --> a-function-reading-a-buffer-is-not-stored.vas:1:38\n  |\n1 | (fn readers [b::(Buffer Int)] {:peek (fn [i] (get b i))})\n  |                                      ^^^^^^^^^^^^^^^^^^\n  = a function reading a buffer from outside is called, or given to a call, where it is made\n",
-    "stdout": ""
-  },
-  "a-function-reads-a-buffer-only-while-it-is-unchanged": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `set` used `screen` up on line 4, and `peek` still reads it\n --> a-function-reads-a-buffer-only-while-it-is-unchanged.vas:5:4\n  |\n4 |   (let after (set screen 0 9))\n  |                   ------ used up here\n5 |   (peek 0))\n  |    ^^^^\n",
-    "stdout": ""
+    "stdout": "twice : (->? (->? a a) a a)\nsquare : (-> number number)\nkeep : (-> a a)\npaint : (-> [a] Int a [a])\neach : (->? a (->? a number a) number a)\n100000000000000000000 : Int\n7 : Int\n9223372037000250000 : Int\n[0 300 600] : [Int]\n[0 1180591620717411303424 2361183241434822606848] : [Int]\n"
   },
   "a-function-reads-a-let-below-it": {
     "exit": 0,
@@ -455,17 +329,17 @@
     "stderr": "",
     "stdout": "prices : [Int]\ntotal : (-> Int)\n7 : Int\n"
   },
-  "a-function-reads-or-takes-what-it-is-given": {
+  "a-function-reads-or-writes-what-it-is-given": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "at : (-> &(vector Float) Int Float)\nclear : (-> (vector Float) Int (vector Float))\n{:x 1.0, :s [1.0 0.0 3.0]} : {:x Float, :s [Float]}\nsum-from : (-> &(vector number) Int number number)\nfill : (-> (vector Int) Int (vector Int))\n{:total 6, :b [1 2 3]} : {:total Int, :b [Int]}\n[0 1 2] : [Int]\n#<fn buffer/to-vector> : (-> &(Buffer a) [a])\n{:v [1 2 3], :b [9 2 3]} : {:v [Int], :b [Int]}\ntwice : (->? (->? a a) a a)\n[1 0] : [Int]\n"
+    "stdout": "at : (-> [Float] Int Float)\nclear : (-> [Float] Int [Float])\n{:x 1.0, :s [1.0 0.0 3.0]} : {:x Float, :s [Float]}\nsum-from : (-> [number] Int number number)\nfill : (-> [Int] Int [Int])\n{:total 6, :b [1 2 3]} : {:total Int, :b [Int]}\n[0 1 2] : [Int]\ntwice : (->? (->? a a) a a)\n[1 0] : [Int]\n"
   },
-  "a-function-redefined-to-take-rechecks-its-callers": {
+  "a-function-redefined-to-write-is-given-copies-by-its-callers": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: redefining `peek` breaks `g`\n  | (fn peek [v] (option/or (get (set v 1 0) 0) 0))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in `g`: `b` is a buffer, and `peek` used it up before this\n  = redefine `g` in the same submission to change both\n",
-    "stdout": "vastra> peek : (-> &(vector number) number)\nvastra> g : (-> (Buffer number) [number])\nvastra> vastra> vastra> \n"
+    "stderr": "",
+    "stdout": "vastra> peek : (-> [number] number)\nvastra> g : (-> [number] [number])\nvastra> v : [Int]\nvastra> [1 2] : [Int]\nvastra> peek : (-> [number] number)\nvastra> [1 2] : [Int]\nvastra> [1 2] : [Int]\nvastra> vastra> \n"
   },
   "a-function-taking-functions-shares-no-name-with-its-!": {
     "exit": 1,
@@ -491,23 +365,17 @@
     "stderr": "type error: `cancel` changes the file's names: name it `cancel!`\n --> a-function-that-stops-a-task-ends-in-!.vas:1:22\n  |\n1 | (fn cancel [running] (stop! running))\n  |                      ^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
-  "a-function-that-takes-does-not-fit-an-&": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `twice` takes a function that only reads its argument 1, and this one takes it\n --> a-function-that-takes-does-not-fit-an-&.vas:2:8\n  |\n2 | (twice (fn [b n] (option/or (get (buffer/freeze b) 0) n)) (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
-  "a-function-that-takes-uses-a-buffer-up": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `s` is a buffer, and `clear` used it up before this\n --> a-function-that-takes-uses-a-buffer-up.vas:5:8\n  |\n4 |   (let t (clear s 1))\n  |                 - used up here\n5 |   (get s 0))\n  |        ^\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
-  },
   "a-function-that-writes-a-!-call-ends-in-!": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: `hit-all` changes the file's names: name it `hit-all!`\n --> a-function-that-writes-a-!-call-ends-in-!.vas:3:22\n  |\n3 | (fn hit-all [points] (map! hit! points))\n  |                      ^^^^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
+  },
+  "a-function-that-writes-is-given-a-copy-of-what-is-read-after": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "clear : (-> [Float] Int [Float])\n[[1.0 2.0 3.0] [1.0 0.0 3.0]] : [[Float]]\n"
   },
   "a-function-value-given-the-name": {
     "exit": 0,
@@ -562,12 +430,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Msg\non Go\n"
-  },
-  "a-handler-takes-the-state-only-to-set-it-back": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: takes `world`, and never sets it back\n --> a-handler-takes-the-state-only-to-set-it-back.vas:6:18\n  |\n6 |   (let next (set world 0 1))\n  |                  ^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
-    "stdout": ""
   },
   "a-handler-that-waits-first-is-a-retry": {
     "exit": 0,
@@ -707,12 +569,6 @@
     "stderr": "",
     "stdout": "grid : (-> Int [[Int]])\n[[0 1 2] [100 101 102] [200 201 202]] : [[Int]]\nspread : (-> Int [Int])\n[6 3541774862152233910272] : [Int]\npassed : (-> Int [Int])\n[10 11805916207174113034250] : [Int]\nsums : (-> Int Int)\n63410682753376583680 : Int\n"
   },
-  "a-local-function-using-a-value-twice-is-not-given-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `x` is used twice, at line 1, so it cannot be a buffer\n --> a-local-function-using-a-value-twice-is-not-given-a-buffer.vas:1:35\n  |\n1 | (do (let dup (fn [x] [x x])) (dup (buffer/repeat 2 0)))\n  |                                   ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `dup`\n",
-    "stdout": ""
-  },
   "a-local-plus-is-called-as-written": {
     "exit": 0,
     "mode": "file",
@@ -735,7 +591,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "blend : (-> [Float] [Float] Float [Float])\n[6.0 12.0 18.0] : [Float]\n[6.0 1.5 2.5] : [Float]\npicks : (-> [Int] Int Int Int)\n10 : Int\n207 : Int\n201 : Int\nshadow : (-> [Float] [Float] [Float])\n[10.0 2.5] : [Float]\ntype V\nattr : (-> &(vector Float) Int Float)\nmixed : (-> {:az [Float], :iz Float} {:az [Float], :iz Float} Float [Float])\n[3.5 5.0] : [Float]\n[3.5 1.0] : [Float]\n"
+    "stdout": "blend : (-> [Float] [Float] Float [Float])\n[6.0 12.0 18.0] : [Float]\n[6.0 1.5 2.5] : [Float]\npicks : (-> [Int] Int Int Int)\n10 : Int\n207 : Int\n201 : Int\nshadow : (-> [Float] [Float] [Float])\n[10.0 2.5] : [Float]\ntype V\nattr : (-> [Float] Int Float)\nmixed : (-> {:az [Float], :iz Float} {:az [Float], :iz Float} Float [Float])\n[3.5 5.0] : [Float]\n[3.5 1.0] : [Float]\n"
   },
   "a-loop-counting-from-near-2-to-the-31-or-past-2-to-the-62-is-the-same": {
     "exit": 0,
@@ -771,7 +627,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "paint : (-> (vector Float) Int Int (vector Float))\nbase : [Float]\n[[1.0 1.0 1.0] [0.0 0.0 0.0]] : [[Float]]\n"
+    "stdout": "paint : (-> [Float] Int Int [Float])\nbase : [Float]\n[[1.0 1.0 1.0] [0.0 0.0 0.0]] : [[Float]]\n"
   },
   "a-loop-taking-floats-called-from-one-place-is-written-out-there": {
     "exit": 0,
@@ -820,12 +676,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "placed : (-> Float {:x Float, :y Float, :z Float})\n{:x -1.0, :y -2.0, :z 0.0} : {:x Float, :y Float, :z Float}\n{:x 3.0, :y 1.0, :z 6.0} : {:x Float, :y Float, :z Float}\n"
-  },
-  "a-map-holding-a-buffer-is-used-once": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `screen` is a buffer, and `:color` used it up before this\n --> a-map-holding-a-buffer-is-used-once.vas:3:42\n  |\n3 |   {:color (:color screen) :depth (:depth screen)})\n  |                   ------                 ^^^^^^\n  |                   used up here\n  = a buffer changes in place, so one place holds it: buffer/freeze makes a vector to share\n",
-    "stdout": ""
   },
   "a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read": {
     "exit": 0,
@@ -893,12 +743,6 @@
     "stderr": "type error: unexpected key :extra?\n  | (set! model :extra? 1)\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = `model` keeps its type: set! and update! cannot change it\n  = expected: {:count Int, :note? String}\n  = found:    {:count Int, :note? String, :extra? number}\n",
     "stdout": "vastra> vastra> vastra> model : {:count Int, :note? String}\nvastra> unit : Unit\nvastra> {:count 0, :note? \"bye\"} : {:count Int, :note? String}\nvastra> unit : Unit\nvastra> {:count 1} : {:count Int, :note? String}\nvastra> vastra> ada : {:name String}\nvastra> None : (Option a)\nvastra> unit : Unit\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
-  "a-name-whose-task-holds-a-buffer-says-so": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "frame : (-> (Buffer Int) (Task [Int]))  ; its task holds a buffer: @ it once\nplain : (Task Int)\n"
-  },
   "a-named-fn-in-an-expression": {
     "exit": 1,
     "mode": "file",
@@ -923,11 +767,11 @@
     "stderr": "",
     "stdout": "[4294967295 2 1]\n[1.5 2.0]\n6 1.5\n[2 3]\n"
   },
-  "a-par-let-binding-cannot-use-a-buffer-from-outside": {
-    "exit": 1,
+  "a-par-let-binding-writes-a-copy-of-a-vector-from-outside": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: a par/let binding cannot use `b` from outside, since it holds a buffer\n --> a-par-let-binding-cannot-use-a-buffer-from-outside.vas:3:31\n  |\n3 |   (par/let [x (option/or (get b 0) 0)\n  |                               ^\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "{:x 1, :b [1 2 3], :c [9 2 3]} : {:x Int, :b [Int], :c [Int]}\n"
   },
   "a-par-let-body-is-one-expression": {
     "exit": 1,
@@ -965,11 +809,11 @@
     "stderr": "type error: `cart/items` changes only in its own file\n --> a-path-change-of-another-files-name.vas:3:19\n  |\n3 | (on Cheaper (set! cart/items 0 :price 1))\n  |                   ^^^^^^^^^^\n  = it is defined at shop/cart.vas:2\n  = call one of that file's ! functions to change it\n",
     "stdout": ""
   },
-  "a-path-into-a-parameter-takes-a-vector-or-a-buffer": {
+  "a-path-into-a-parameter-takes-a-vector": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "at : (-> &(vector Float) Int Float)\nplot : (-> {:depth (vector Float), :color (vector1 a) | r} Int Float a {:depth (vector Float), :color (vector1 a) | r})\ncopy-cell : (-> &(vector number) (vector1 number) Int (vector1 number))\n2.0 : Float\n2.0 : Float\n{:depth [0.0 0.5], :color [0 7]} : {:depth [Float], :color [Int]}\n{:depth [0.0 0.5], :color [0 7]} : {:depth [Float], :color [Int]}\n[0 2] : [Int]\n#<fn> : (-> [number] [number] Bool)\n"
+    "stdout": "at : (-> [Float] Int Float)\nplot : (-> {:depth [Float], :color [a] | r} Int Float a {:depth [Float], :color [a] | r})\ncopy-cell : (-> [number] [number] Int [number])\n2.0 : Float\n{:depth [0.0 0.5], :color [0 7]} : {:depth [Float], :color [Int]}\n[0 2] : [Int]\n#<fn> : (-> [number] [number] Bool)\n"
   },
   "a-path-through-two-indexes-checks-each": {
     "exit": 0,
@@ -1043,11 +887,11 @@
     "stderr": "name error: unknown name `string/repeat`\n --> a-qualified-name-is-suggested-by-its-own-name.vas:1:2\n  |\n1 | (string/repeat \"a\" 3)\n  |  ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
-  "a-race-cannot-stop-a-task-holding-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `frame`'s task holds `w`, and a race may stop it\n --> a-race-cannot-stop-a-task-holding-a-buffer.vas:2:37\n  |\n2 | (fn f [w::(Buffer Int)] @(task/race (task/map (frame w) count) (task/succeed 0)))\n  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
+  "a-race-may-stop-a-task-that-writes-a-vector": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "2 [0 0]\n"
   },
   "a-race-of-three-tasks": {
     "exit": 0,
@@ -1059,12 +903,6 @@
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: `task/race` takes two or more arguments, but was given 1\n --> a-race-takes-two-or-more-tasks.vas:1:1\n  |\n1 | (task/race (task/succeed 1))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
-  "a-read-after-an-@-in-a-branch-holds-the-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a read of `w` after the @ on line 2, inside a branch, holds it until the task ends\n --> a-read-after-an-@-in-a-branch-holds-the-buffer.vas:3:23\n  |\n2 |   (let n (if wait (do (let t @(task/succeed 1)) (+ t (option/or (get w 0) 0))) 2))\n  |                              ----------------- this @\n3 |   (buffer/freeze (set w 1 n)))\n  |                       ^\n  = read it before the branch, and use what was read after\n",
     "stdout": ""
   },
   "a-read-fixes-a-names-type": {
@@ -1113,7 +951,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "put : (-> [Float] Int Float [Float])\n[10.0 2.0] : [Float]\n[1.0 2.0 10.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\nsmall : (-> [Int] Int [Int])\n[1 8 3] : [Int]\n[1 2 3 10] : [Int]\ngrow : (-> Int (Buffer Float))\n[0.0 1.0 2.0 3.0] : [Float]\n"
+    "stdout": "put : (-> [Float] Int Float [Float])\n[10.0 2.0] : [Float]\n[1.0 2.0 10.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\nsmall : (-> [Int] Int [Int])\n[1 8 3] : [Int]\n[1 2 3 10] : [Int]\ngrow : (-> Int [Float])\n[0.0 1.0 2.0 3.0] : [Float]\n"
   },
   "a-set-that-rebinds-a-map-keeps-it-typed": {
     "exit": 0,
@@ -1169,23 +1007,17 @@
     "stderr": "",
     "stdout": "score : Int\nhit! : (->! Int Unit)\nlater-hit : (Task Unit)\n0 : Int\n"
   },
-  "a-task-giving-a-buffer-it-was-given-is-used-once": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `t` is a task holding a buffer, and `@` used it up before this\n --> a-task-giving-a-buffer-it-was-given-is-used-once.vas:4:11\n  |\n3 |   (let a @t)\n  |           - used up here\n4 |   (let b @t)\n  |           ^\n  = a task holding a buffer runs once\n",
-    "stdout": ""
-  },
-  "a-task-holding-a-buffer-is-used-once": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `next` is a task holding a buffer, and `@` used it up before this\n --> a-task-holding-a-buffer-is-used-once.vas:5:11\n  |\n4 |   (let a @next)\n  |           ---- used up here\n5 |   (let b @next)\n  |           ^^^^\n  = a task holding a buffer runs once\n",
-    "stdout": ""
-  },
   "a-task-on-a-line-without-at-does-nothing": {
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
+  },
+  "a-task-run-twice-gives-each-run-its-value": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[[1 0] [0 0]]\n"
   },
   "a-test-a-let-names-tells-what-it-tests-while-its-names-stand": {
     "exit": 0,
@@ -1198,12 +1030,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Tally\ntally : (-> [Float] {:hits Int, :sum Float} Int {:hits Int, :sum Float})\n{:hits 3, :sum 8.0} : {:hits Int, :sum Float}\ngrow : (-> {:hits Int, :sum Float} number {:hits Int, :sum Float})\n{:hits 105, :sum 0.5} : {:hits Int, :sum Float}\n"
-  },
-  "a-timeout-cannot-stop-a-task-holding-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `frame`'s task holds `w`, and a race may stop it\n --> a-timeout-cannot-stop-a-task-holding-a-buffer.vas:3:45\n  |\n3 | (fn f [w::(Buffer Int)] @(clock/timeout 1.0 (frame w)))\n  |                                             ^^^^^^^^^\n  = in argument 2 of `clock/timeout`\n",
-    "stdout": ""
   },
   "a-type-a-macro-writes-follows-the-same-rules": {
     "exit": 0,
@@ -1259,29 +1085,41 @@
     "stderr": "",
     "stdout": "weigh : (-> [Float] Float Float)\nwalk : (-> [Float] Int Float [Float] {:acc Float, :keep [Float]})\n{:acc 9.0, :keep [1.0 2.0]} : {:acc Float, :keep [Float]}\n{:acc 1.0, :keep []} : {:acc Float, :keep [Float]}\n"
   },
+  "a-vector-a-map-holds-set-inside-it-gives-back-the-map-as-it-is": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Frame\npaint : (-> {:px [Float], :n Int} Int Float {:px [Float], :n Int})\npainted : (-> Int Float String)\n\"[0.0 2.5 0.0] 3\" : String\n\"[0.0 0.0 0.0 4.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\n\"[0.0 0.0 0.0] 3\" : String\nstripes : (-> {:px [Float], :n Int} Int {:px [Float], :n Int})\nstriped : (-> Int String)\n\"[0.0 1.0 2.0 3.0 4.0 5.0] 6\" : String\n\"[0.0 1.0 2.0 3.0 4.0 5.0 0.5 0.5] 6\" : String\n"
+  },
   "a-vector-every-call-gives-a-parameter-at-one-length-is-read-and-set-unchecked": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "squares : (-> (Buffer Int) Int (Buffer Int))\ntotal : (-> [Int] Int Int Int)\n55 : Int\nthird : (-> [Int] Int)\n[-1 3] : [Int]\nsecond : (-> [Int] Int)\n[-1 7 2] : [Int]\ntype Lim\ninner : (-> [Int] {:hi Int, :k Int} Int Int)\nouter : (-> [Int] Int Int Int)\n-23 : Int\n"
+    "stdout": "squares : (-> [Int] Int [Int])\ntotal : (-> [Int] Int Int Int)\n55 : Int\nthird : (-> [Int] Int)\n[-1 3] : [Int]\nsecond : (-> [Int] Int)\n[-1 7 2] : [Int]\ntype Lim\ninner : (-> [Int] {:hi Int, :k Int} Int Int)\nouter : (-> [Int] Int Int Int)\n-23 : Int\n"
   },
   "a-vector-every-map-of-its-type-holds-at-one-length-is-read-and-set-unchecked": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Screen\npaint : (-> {:px (Buffer Float), :n Int} Int Float {:px (Buffer Float), :n Int})\nat : (-> &{:px (Buffer Float), :n Int} Int Float)\npainted : (-> Int String)\n[\"2.0 [0.5 0.5 0.5 2.0]\" \"-2.0 [0.5 0.5 0.5 0.5]\" \"-2.0 [0.5 0.5 0.5 0.5]\"] : [String]\ntype Row\nthird : (-> {:xs [Int]} Int)\n[-1 3] : [Int]\ntype Col\nthird-y : (-> {:ys [Int]} number Int)\nput-at : (-> {:ys (vector number) | r} Int number1 {:ys (vector number) | r})\n[-1 9] : [Int]\n[5 9] : [Int]\ntype Split\nsecond-ok : (-> {:ok [Int], :err [String]} number Int)\n[-1 2] : [Int]\n"
+    "stdout": "type Screen\npaint : (-> {:px [Float], :n Int} Int Float {:px [Float], :n Int})\nat : (-> {:px [Float], :n Int} Int Float)\npainted : (-> Int String)\n[\"2.0 [0.5 0.5 0.5 2.0]\" \"-2.0 [0.5 0.5 0.5 0.5]\" \"-2.0 [0.5 0.5 0.5 0.5]\"] : [String]\ntype Row\nthird : (-> {:xs [Int]} Int)\n[-1 3] : [Int]\ntype Col\nthird-y : (-> {:ys [Int]} number Int)\nput-at : (-> {:ys [number] | r} Int number1 {:ys [number] | r})\n[-1 9] : [Int]\n[5 9] : [Int]\ntype Split\nsecond-ok : (-> {:ok [Int], :err [String]} number Int)\n[-1 2] : [Int]\n"
   },
-  "a-vector-holds-no-buffer": {
-    "exit": 1,
+  "a-vector-made-by-repeat-copies-a-row-it-writes": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: a vector cannot hold a buffer\n --> a-vector-holds-no-buffer.vas:2:7\n  |\n2 | (wrap (buffer/repeat 2 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `wrap`\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "[[0 9] [0 0] [0 0]] : [[Int]]\n[[0 7] [5 0]] : [[Int]]\n"
   },
   "a-vector-of-bytes-keeps-every-value-and-grows-past-255": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "counts : (-> Int [number])\nflip : (-> (Buffer Int) Int (Buffer Int))\nwidened : (-> [Int] [Int])\nadded : (-> (Buffer Int) [Int])\n[255 255 255] : [Int]\n[255 0 255] : [Int]\n[255 255 256] : [Int]\n[1 1 1 7] : [Int]\ntrue : Bool\n[256 256] : [Int]\n510 : Int\n"
+    "stdout": "counts : (-> Int [number])\nflip : (-> [Int] Int [Int])\nwidened : (-> [Int] [Int])\nadded : (-> [Int] [Int])\n[255 255 255] : [Int]\n[255 0 255] : [Int]\n[255 255 256] : [Int]\n[1 1 1 7] : [Int]\ntrue : Bool\n[256 256] : [Int]\n510 : Int\n"
+  },
+  "a-vector-of-one-value-in-a-record-is-made-as-an-array-of-its-ints": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Slots\nfill : (-> {:big [Int], :small [Int]} Int Int {:big [Int], :small [Int]})\nslots : (-> Int {:big [Int], :small [Int]})\n{:big [3000000000006000000000000 1000000000004000000000000 2000000000005000000000000], :small [306 304 305]} : {:big [Int], :small [Int]}\n{:big [0 0 0], :small [0 0 0]} : {:big [Int], :small [Int]}\n"
   },
   "a-vector-of-small-ints-holds-what-is-stored-in-it": {
     "exit": 0,
@@ -1289,11 +1127,29 @@
     "stderr": "",
     "stdout": "[2 2 1 2 2] 1 2 18\n[2 2 1 2 2 7] [2 3 4 5] 0\n[1 2 1180591620717411303424]\n"
   },
-  "a-vector-or-buffer-used-twice-is-a-vector": {
+  "a-vector-of-zeros-that-holds-more-than-bytes": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "mark : (-> [number] [[number]])\nkeep : (-> [a] (-> Int (Option a)))\n"
+    "stdout": "fill : (-> [Int] Int [Int])\n[0 300 600 900] : [Int]\n"
+  },
+  "a-vector-read-after-a-set-is-copied": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[[0 0 0] [9 0 0]] : [[Int]]\n(Some 0) : (Option Int)\n{:s [0 0 0], :t [1 0 0]} : {:s [Int], :t [Int]}\n"
+  },
+  "a-vector-set-in-a-branch": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "mark : (-> number {:cells [number], :marks number1})\n{:cells [7 0 0], :marks 1} : {:cells [Int], :marks Int}\n{:cells [0 0 0], :marks 0} : {:cells [Int], :marks Int}\n"
+  },
+  "a-vector-set-on-each-path": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[9 1 0] : [Int]\n[3 2 3] : [Int]\n[0 2 3] : [Int]\n[5 0] : [Int]\n"
   },
   "a-view-calls-no-!-function": {
     "exit": 1,
@@ -1367,13 +1223,7 @@
     "stderr": "",
     "stdout": "frame 1\nframe 2\nframe 3\nclosing\n"
   },
-  "a-window-view-cannot-take-the-files-buffer": {
-    "exit": 1,
-    "mode": "run",
-    "stderr": "type error: takes `pixels`, and never sets it back\n --> window.vas:6:19\n  |\n6 | (view screen (set pixels 1 (to-u32 2)))\n  |                   ^^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
-    "stdout": ""
-  },
-  "a-window-view-gives-a-buffer-it-reads": {
+  "a-window-view-gives-a-vector-it-reads": {
     "exit": 0,
     "mode": "run",
     "stderr": "",
@@ -1443,7 +1293,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "tens : (-> (Buffer Int) Int (Buffer Int))\n[0 10 20 30] : [Int]\npeek : (-> [Int] Int Int)\n[1 4 -1 -1] : [Int]\n"
+    "stdout": "tens : (-> [Int] Int [Int])\n[0 10 20 30] : [Int]\npeek : (-> [Int] Int Int)\n[1 4 -1 -1] : [Int]\n"
   },
   "an-int-a-loop-compares-with-a-float-it-keeps-is-compared-as-an-int": {
     "exit": 0,
@@ -1479,7 +1329,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Rows\nmade : (-> Int {:order (Buffer Int), :n Int})\nfilled : (-> {:order (Buffer Int), :n Int} Int {:order (Buffer Int), :n Int})\nfrozen : (-> Int {:order [Int], :n Int})\n[0 3 6 9] : [Int]\n5 : Int\n{:xs [1 2 3], :n 1180591620717411303425} : {:xs [Int], :n Int}\n{:xs [1 2 3], :n 0} : {:xs [Int], :n Int}\n"
+    "stdout": "type Rows\nmade : (-> Int {:order [Int], :n Int})\nfilled : (-> {:order [Int], :n Int} Int {:order [Int], :n Int})\nsorted : (-> Int {:order [Int], :n Int})\n[0 3 6 9] : [Int]\n5 : Int\n{:xs [1 2 3], :n 1180591620717411303425} : {:xs [Int], :n Int}\n{:xs [1 2 3], :n 0} : {:xs [Int], :n Int}\n"
   },
   "and-or-comment": {
     "exit": 0,
@@ -1636,18 +1486,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "shl : (-> integer Int integer)\nshr : (-> integer Int integer)\nchannel : (-> integer integer)\n4611686018427387904 : Int\n13835058055282163712 : Int\n-4611686018427387904 : Int\n5902958103587056517120 : Int\n1024 : Int\n-4 : Int\n112 : Int\n171 : Int\n1180591620717411303432 : Int\n"
-  },
-  "buffer-step-of-the-wrong-kind": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a step into a buffer is an index (an Int), not a key like :first\n --> buffer-step-of-the-wrong-kind.vas:1:26\n  |\n1 | (set (buffer/repeat 2 0) :first 1)\n  |                          ^^^^^^\n",
-    "stdout": ""
-  },
-  "buffers-take-a-vectors-paths": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "[0 0 0] : [Int]\n[0 7 0] : [Int]\n[0 0 0 7] : [Int]\n[0 0 0] : [Int]\n[2 2 3] : [Int]\n(Some 2) : (Option Int)\nNone : (Option Int)\n{:depth [1.5 0.0], :color [0 0]} : {:depth [Float], :color [Int]}\n[1 2] : [Int]\n[1 2] : [Int]\n#<fn> : (-> Int (Buffer Float))\ntally : (-> [Int] [number])\n[1 0 2 0 0 3] : [Int]\n"
   },
   "c-double-conversions": {
     "exit": 0,
@@ -1919,12 +1757,6 @@
     "stderr": "type error: the file's handlers don't take every message\n --> every-message-has-an-on.vas:3:1\n  |\n3 | (on Inc (set! n (inc n)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: Reset (add an on for it)\n",
     "stdout": ""
   },
-  "first-of-cannot-stop-a-task-holding-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `frame`'s task holds `w`, and a race may stop it\n --> first-of-cannot-stop-a-task-holding-a-buffer.vas:2:41\n  |\n2 | (fn f [w::(Buffer Int)] @(task/first-of [(frame w)]))\n  |                                         ^^^^^^^^^^^\n  = in argument 1 of `task/first-of`\n",
-    "stdout": ""
-  },
   "first-of-races-a-vector": {
     "exit": 0,
     "mode": "run",
@@ -2051,17 +1883,17 @@
     "stderr": "syntax error: fn needs a parameter vector and a body\n --> fn-without-params.vas:1:1\n  |\n1 | (fn)\n  | ^^^^\n  = for example: (fn [params] body)\n",
     "stdout": ""
   },
-  "for-cannot-use-up-a-buffer-from-outside": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: a function cannot use up `screen` from outside, since it holds a buffer\n --> for-cannot-use-up-a-buffer-from-outside.vas:3:41\n  |\n3 |   (for [i [0 1 2]] (option/or (get (set screen i 7) i) 0)))\n  |                                         ^^^^^^\n  = a function made inside may read a buffer from outside\n  = in this use of `for`\n",
-    "stdout": ""
-  },
   "for-two-bindings": {
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: for needs one binding and a body\n --> for-two-bindings.vas:1:1\n  |\n1 | (for [x [1] y [2]] x)\n  | ^^^^^^^^^^^^^^^^^^^^^\n  = for example: (for [x xs] body)\n",
     "stdout": ""
+  },
+  "for-writes-a-copy-of-a-vector-from-outside": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "{:each [[7 0 0] [0 7 0] [0 0 7]], :screen [0 0 0]} : {:each [[Int]], :screen [Int]}\n"
   },
   "forgotten-question-mark-in-a-map": {
     "exit": 1,
@@ -2105,18 +1937,6 @@
     "stderr": "",
     "stdout": "is-odd : (-> Int Bool)\nis-even : (-> Int Bool)\ntrue : Bool\ntrue : Bool\n"
   },
-  "generic-code-passes-a-buffer-on": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "pick : (-> Bool a a a)\n#<fn> : (-> a [a])\n[1 1] : [Int]\n[1 2 0] : [Int]\n[5] : [Int]\n"
-  },
-  "generic-code-using-a-value-twice-is-not-given-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `x` is used twice, at line 1, so it cannot be a buffer\n --> generic-code-using-a-value-twice-is-not-given-a-buffer.vas:2:7\n  |\n2 | (both (buffer/repeat 2 0))\n  |       ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `both`\n",
-    "stdout": ""
-  },
   "generic-functions-in-builds": {
     "exit": 0,
     "mode": "file",
@@ -2127,7 +1947,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int), :owner {:name String, :address {:city String}}}\n\"Porto\" : String\n(Some \"Bo\") : (Option String)\n(Some 22) : (Option Int)\n(Some 3) : (Option Int)\n#<fn> : (-> &{:users (vector {:name a | r}) | s} (Option a))\n#<fn> : (-> {:owner {:address {:city a | r} | s} | t} a)\n"
+    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int), :owner {:name String, :address {:city String}}}\n\"Porto\" : String\n(Some \"Bo\") : (Option String)\n(Some 22) : (Option Int)\n(Some 3) : (Option Int)\n#<fn> : (-> {:users [{:name a | r}] | s} (Option a))\n#<fn> : (-> {:owner {:address {:city a | r} | s} | t} a)\n"
   },
   "get-is-not-a-value": {
     "exit": 1,
@@ -2482,12 +2302,6 @@
     "mode": "repl",
     "stderr": "",
     "stdout": "vastra> base : Int\nvastra> add-base : (-> Int Int)\nvastra> base : Int\nvastra> 101 : Int\nvastra> vastra> \n"
-  },
-  "later-cannot-take-a-task-holding-a-buffer": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `frame`'s task holds `w`, and stop! may end it\n --> later-cannot-take-a-task-holding-a-buffer.vas:2:38\n  |\n2 | (fn start! [w::(Buffer Int)] @(later (frame w)))\n  |                                      ^^^^^^^^^\n  = in this use of `later`\n",
-    "stdout": ""
   },
   "later-gives-the-running-task": {
     "exit": 0,
@@ -3095,12 +2909,6 @@
     "stderr": "runtime error: usage: copy FROM TO\n",
     "stdout": "first: notes.txt\n"
   },
-  "other-functions-take-vectors": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `count` takes a [_], and this is a (Buffer number)\n --> other-functions-take-vectors.vas:1:8\n  |\n1 | (count (buffer/repeat 2 0))\n  |        ^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `count`\n",
-    "stdout": ""
-  },
   "outside-words-are-unique": {
     "exit": 1,
     "mode": "file",
@@ -3167,11 +2975,11 @@
     "stderr": "type error: `par/map` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> par_map-takes-no-action.vas:3:11\n  |\n3 | (par/map! hit! [1 2 3])\n  |           ^^^^\n  = in argument 1 of `par/map`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
-  "part-of-a-map-is-lent-to-a-function-that-reads-it": {
+  "part-of-a-map-given-to-a-function-that-reads-it": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "at : (-> &(vector number) Int number)\nends : (-> &{:scent (vector number) | r} number)\n[4 2 3] : [Int]\n"
+    "stdout": "at : (-> [number] Int number)\nends : (-> {:scent [number] | r} number)\n[4 2 3] : [Int]\n"
   },
   "paths-through-keys-that-may-be-missing": {
     "exit": 0,
@@ -3413,6 +3221,12 @@
     "stderr": "",
     "stdout": "day : Int\nhour : (-> Int Int)\nhalf : (-> integer integer)\nmix : (-> integer integer integer)\nspread : (-> integer Int integer)\n7195 : Int\n100 : Int\n-3 : Int\n-253 : Int\n22271 : Int\n-384 : Int\n737869762948382064640 : Int\n"
   },
+  "repeat-makes-a-vector": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[0 0 0] : [Int]\n[] : [Int]\n[] : [Int]\n[0 7 0] : [Int]\n[0 0 0 7] : [Int]\n[0 0 0] : [Int]\n{:depth [1.5 0.0], :color [0 0]} : {:depth [Float], :color [Int]}\n#<fn> : (-> Int [Float])\ntally : (-> [Int] [number])\n[1 0 2 0 0 3] : [Int]\n"
+  },
   "repl-atomic-submission": {
     "exit": 0,
     "mode": "repl",
@@ -3627,7 +3441,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\nrename : (-> (vector {:name a | r}) Int a (vector {:name a | r}))\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
+    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\nrename : (-> [{:name a | r}] Int a [{:name a | r}])\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
   },
   "set-as-a-line-needs-a-name": {
     "exit": 1,
@@ -3929,17 +3743,11 @@
     "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:6\n  |\n4 |     @(later (task/succeed \"text\")\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
     "stdout": ""
   },
-  "the-code-after-an-@-holds-its-functions-buffers": {
+  "the-code-after-an-@-writes-its-functions-vectors": {
     "exit": 0,
     "mode": "run",
     "stderr": "",
     "stdout": "[6 0]\n5\n[7 0]\n[[1 1] [1 1]]\n"
-  },
-  "the-code-after-an-@-holds-no-buffer-from-outside-its-function": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: the code after this @ reads `w`, a buffer from outside its function\n --> the-code-after-an-@-holds-no-buffer-from-outside-its-function.vas:2:24\n  |\n2 |   (let g (fn [] (let t @(task/succeed 1)) (option/or (get w 0) t)))\n  |                        ^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
   },
   "the-faster-task-wins-a-race": {
     "exit": 0,
@@ -3947,11 +3755,17 @@
     "stderr": "",
     "stdout": "fast ended\nthe winner: fast\nthe slow one stopped at its wait: its next line never ran\n"
   },
-  "the-files-state-may-hold-a-buffer": {
+  "the-files-state-holds-a-vector-written-in-place": {
     "exit": 0,
     "mode": "run",
     "stderr": "",
     "stdout": "4 4 [3 0 0]\n"
+  },
+  "the-files-state-is-copied-where-something-else-holds-it": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[0 0 0] [0 0 0] 1\n[0 0 1] [0 0 0] 1\n[0 1 1] [0 0 0] 1\n"
   },
   "the-first-on-that-matches-takes-the-message": {
     "exit": 1,
@@ -3971,28 +3785,16 @@
     "stderr": "type error: the type `Shape` changes only in its file\n  | (type Shape (Circle Float) (Square Float) (Triangle Float))\n  |       ^^^^^\n  = it is defined at shapes.vas:3\ntype error: the type of `tally` changes only in its file\n  | (let tally {:circles 0 :squares \"none\"})\n  |      ^^^^^\n  = it is defined at shapes.vas:5\n",
     "stdout": "vastra> module app\nvastra> module shapes\nvastra> vastra> type Shape\nvastra> vastra> unit : Unit\nvastra> tally : {:circles Int, :squares Int}\nvastra> {:circles 0, :squares 0} : {:circles Int, :squares Int}\nvastra> \n"
   },
-  "the-prompt-reads-the-files-state-as-a-vector": {
+  "the-prompt-keeps-a-copy-of-the-files-state": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: `snap` and `state/world` would share `state/world`'s buffers\n  | (let snap state/world)\n  |           ^^^^^^^^^^^\n  = buffer/freeze gives a copy as a vector\ntype error: takes `state/world`, and never sets it back\n  | (state/step state/world)\n  |             ^^^^^^^^^^^\n  = the file's state holds buffers: code takes one only to set! it back\n",
-    "stdout": "vastra> module app\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> unit : Unit\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> {:cells [1 0], :steps 1} : {:cells [Int], :steps Int}\nvastra> [1 0] : [Int]\nvastra> vastra> vastra> \n"
+    "stderr": "",
+    "stdout": "vastra> module app\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> unit : Unit\nvastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> {:cells [1 0], :steps 1} : {:cells [Int], :steps Int}\nvastra> snap : {:cells [Int], :steps Int}\nvastra> {:cells [2 0], :steps 2} : {:cells [Int], :steps Int}\nvastra> {:cells [1 0], :steps 1} : {:cells [Int], :steps Int}\nvastra> \n"
   },
   "the-results-of-later-share-a-type": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this result is a String, and the one before a number\n --> the-results-of-later-share-a-type.vas:3:14\n  |\n3 |   [(Err why) why])\n  |              ^^^\n",
-    "stdout": ""
-  },
-  "the-state-is-not-taken-across-a-!-call": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `world` is taken, and `reset!` may change it\n --> the-state-is-not-taken-across-a-!-call.vas:4:40\n  |\n4 | (on Step (set! world (set world 0 (do (reset!) 1))))\n  |                           -----        ^^^^^^\n  |                           taken here\n",
-    "stdout": ""
-  },
-  "the-state-is-not-taken-across-an-@": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `world` is taken across this @, while the view and the other handlers may read it\n --> the-state-is-not-taken-across-an-@.vas:4:22\n  |\n4 | (on Step (set! world @(slow world)))\n  |                      ^^^^^^^^^^^^^ taken here\n",
     "stdout": ""
   },
   "there-is-no-nil": {
@@ -4049,17 +3851,11 @@
     "stderr": "type error: redefining `unit-price` breaks `price`\n  | (let unit-price \"ten\")\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = in `price`: `*` takes a number, and this is a String\n  = redefine `price` in the same submission to change both\n",
     "stdout": "vastra> unit-price : Int\nvastra> price : (-> Int Int)\nvastra> total : (-> [Int] Int)\nvastra> vastra> 30 : Int\nvastra> vastra> \n"
   },
-  "triangles-drawn-into-buffers": {
+  "triangles-drawn-into-vectors": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "width : Int\nheight : Int\nedge : (-> {:sx number, :sy number | r} {:sx number, :sy number | s} number number number)\nplot : (-> {:depth (vector Float), :color (vector1 a) | r} Int Float a {:depth (vector Float), :color (vector1 a) | r})\nrow : (-> {:depth (vector Float), :color (vector1 a) | r} {:v0 {:iz Float, :sy Float | s}, :v1 {:iz Float, :sy Float | t}, :v2 {:iz Float, :sy Float | u}, :per Float, :color a | v} Int Int Float Float Float Float {:depth (vector Float), :color (vector1 a) | r})\nrows : (-> {:depth (vector Float), :color (vector1 a) | r} {:v0 {:iz Float, :sy Float, :sx Float | s}, :v1 {:iz Float, :sy Float, :sx Float | t}, :v2 {:iz Float, :sy Float, :sx Float | u}, :per Float, :color a | v} Int Float Float Float {:depth (vector Float), :color (vector1 a) | r})\nfill : (-> {:depth (vector Float), :color (vector1 a) | r} {:sx Float, :sy Float, :iz Float | s} {:sx Float, :sy Float, :iz Float | t} {:sx Float, :sy Float, :iz Float | u} a {:depth (vector Float), :color (vector1 a) | r})\nv : (-> a b c {:sx a, :sy b, :iz c})\ndraw : (-> [{:a {:sx Float, :sy Float, :iz Float | r}, :b {:sx Float, :sy Float, :iz Float | s}, :c {:sx Float, :sy Float, :iz Float | t}, :color number | u}] {:depth (Buffer Float), :color (Buffer number)})\n\"0100022220000000\\n0011122222000000\\n0011222222233000\\n0011222222331000\\n0012222223122000\\n0011111111222220\\n0001111122222222\\n0021112222222222\\n0001100000000000\\n0000000000000000\\n32739482\\n\" : String\n"
-  },
-  "two-names-of-the-state-would-share-its-buffers": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `before` and `world` would share `world`'s buffers\n --> two-names-of-the-state-would-share-its-buffers.vas:4:23\n  |\n4 | (on Step (set! before world))\n  |                       ^^^^^\n  = buffer/copy copies a buffer\n",
-    "stdout": ""
+    "stdout": "width : Int\nheight : Int\nedge : (-> {:sx number, :sy number | r} {:sx number, :sy number | s} number number number)\nplot : (-> {:depth [Float], :color [a] | r} Int Float a {:depth [Float], :color [a] | r})\nrow : (-> {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float | s}, :v1 {:iz Float, :sy Float | t}, :v2 {:iz Float, :sy Float | u}, :per Float, :color a | v} Int Int Float Float Float Float {:depth [Float], :color [a] | r})\nrows : (-> {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float, :sx Float | s}, :v1 {:iz Float, :sy Float, :sx Float | t}, :v2 {:iz Float, :sy Float, :sx Float | u}, :per Float, :color a | v} Int Float Float Float {:depth [Float], :color [a] | r})\nfill : (-> {:depth [Float], :color [a] | r} {:sx Float, :sy Float, :iz Float | s} {:sx Float, :sy Float, :iz Float | t} {:sx Float, :sy Float, :iz Float | u} a {:depth [Float], :color [a] | r})\nv : (-> a b c {:sx a, :sy b, :iz c})\ndraw : (-> [{:a {:sx Float, :sy Float, :iz Float | r}, :b {:sx Float, :sy Float, :iz Float | s}, :c {:sx Float, :sy Float, :iz Float | t}, :color number | u}] {:depth [Float], :color [number]})\n\"0100022220000000\\n0011122222000000\\n0011222222233000\\n0011222222331000\\n0012222223122000\\n0011111111222220\\n0001111122222222\\n0021112222222222\\n0001100000000000\\n0000000000000000\\n32739482\\n\" : String\n"
   },
   "type-constructor-taken": {
     "exit": 1,
@@ -4184,7 +3980,7 @@
   "unknown-name-lists-its-group": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: unknown name `buffer`\n --> unknown-name-lists-its-group.vas:1:2\n  |\n1 | (buffer)\n  |  ^^^^^^\n  = names starting with buffer/: buffer/copy, buffer/freeze, buffer/from, buffer/repeat, buffer/to-vector\n",
+    "stderr": "name error: unknown name `bit`\n --> unknown-name-lists-its-group.vas:1:2\n  |\n1 | (bit)\n  |  ^^^\n  = names starting with bit/: bit/and, bit/not, bit/or, bit/shift-left, bit/shift-right, bit/xor\n",
     "stdout": ""
   },
   "unknown-name-suggests-local": {
@@ -4359,7 +4155,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "parse-age : (-> String (Result String Int))\nages : (-> String String (Result String Int))\n(Ok 7) : (Result String Int)\n(Err \"not a number: four\") : (Result String Int)\nfirst-plus : (-> &(vector Int) String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result a [Int])\n(Err \"b\") : (Result String [Int])\n"
+    "stdout": "parse-age : (-> String (Result String Int))\nages : (-> String String (Result String Int))\n(Ok 7) : (Result String Int)\n(Err \"not a number: four\") : (Result String Int)\nfirst-plus : (-> [Int] String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result a [Int])\n(Err \"b\") : (Result String [Int])\n"
   },
   "with-steps-take-_": {
     "exit": 0,

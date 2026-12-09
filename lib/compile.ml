@@ -261,7 +261,7 @@ type rep =
   | RStr
   | RUnit
   | RFixed of Num.fixed (* an int, with the bits Num.wrap keeps *)
-  | RArray of rep * bool (* a vector, or a buffer when true *)
+  | RArray of rep (* a vector *)
   | RByte (* an Int from 0 to 255, as a vector of them holds it: in a byte *)
   | RRecord of int (* a record type the printed program declares *)
   | RVariant of int (* a type with constructors, at its arguments' types *)
@@ -1265,8 +1265,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     match (r, if typed = None then Hashtbl.find_opt keys k else typed) with
     | RInt, Some range when Ranges.safe range -> RSmall
-    | RArray (RInt, b), Some range when Ranges.safe range ->
-        RArray ((if range.lo >= 0. && range.hi <= 255. then RByte else RSmall), b)
+    | RArray RInt, Some range when Ranges.safe range ->
+        RArray (if range.lo >= 0. && range.hi <= 255. then RByte else RSmall)
     | _ -> r
   in
   let rec rep_of t = rep_closed (close t)
@@ -1276,8 +1276,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Con ("String", []) -> RStr
     | Con ("Unit", []) -> RUnit
     | Con (c, []) when Num.is_name c -> num_rep (Num.of_name c)
-    | Con ("Vector", [ a; Con ("unique", []) ]) -> RArray (rep_closed a, true)
-    | Con ("Vector", [ a; Con ("shared", []) ]) -> RArray (rep_closed a, false)
+    | Con ("Vector", [ a ]) -> RArray (rep_closed a)
     | Record row
       when closed row
            && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
@@ -1327,7 +1326,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      which keeps the order it was written in, or a function. *)
   let rec plain ?(seen = []) = function
     | RFloat | RInt | RSmall | RByte | RBool | RStr | RUnit | RFixed _ -> true
-    | RArray (r, _) -> plain ~seen r
+    | RArray r -> plain ~seen r
     | RVariant i ->
         List.mem i seen
         || List.for_all
@@ -1352,9 +1351,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RStr -> Some Types.str
     | RUnit -> Some Types.unit
     | RFixed f -> Some (Types.con (Num.name (Fixed f)))
-    | RArray (r, unique) ->
-        let mode = if unique then Types.unique else Types.shared in
-        Option.map (Types.vector ~mode) (type_of_rep r)
+    | RArray r -> Option.map Types.vector (type_of_rep r)
     | RRecord i -> Hashtbl.find_opt record_types i
     | RVariant i ->
         Hashtbl.fold
@@ -1373,9 +1370,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     else if t = Types.int then Some RSmall
     else
       match close t with
-      | Con ("Vector", [ a; Con (("unique" | "shared") as m, []) ]) when a = Types.int ->
-          let e = if r.lo >= 0. && r.hi <= 255. then RByte else RSmall in
-          Some (RArray (e, m = "unique"))
+      | Con ("Vector", [ a ]) when a = Types.int ->
+          Some (RArray (if r.lo >= 0. && r.hi <= 255. then RByte else RSmall))
       | _ -> None
   in
   let small t node = small_rep t (range node) <> None in
@@ -1402,8 +1398,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RStr -> "string"
     | RUnit -> "unit"
     | RFixed _ -> "int"
-    | RArray (RByte, _) -> "Bytes.t"
-    | RArray (r, _) -> p "(%s array)" (ocaml_type r)
+    | RArray RByte -> "Bytes.t"
+    | RArray r -> p "(%s array)" (ocaml_type r)
     | RByte -> "int"
     | RRecord i -> p "r%d" i
     | RVariant i -> p "v%d" i
@@ -1552,7 +1548,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     if apart i k then p "%s.r%d'f.%s <- %s" x i (field i k) v
     else p "%s.%s <- %s" x (field i k) v
   in
-  let kind buffer = if buffer then "Buffer" else "Vector" in
   let rec box r code =
     match r with
     | RValue -> code
@@ -1563,11 +1558,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RStr -> p "(Value.Str %s)" code
     | RUnit -> p "(let () = %s in Value.Unit)" code
     | RFixed f -> p "(Rt.fixed_value Num.%s %s)" (Num.name (Fixed f)) code
-    | RArray (RValue, b) -> p "(Value.%s %s)" (kind b) code
-    | RArray (RByte, b) -> box (RArray (RSmall, b)) (p "(ints_of %s)" code)
-    | RArray (r, b) ->
+    | RArray RValue -> p "(Value.Vector %s)" code
+    | RArray RByte -> box (RArray RSmall) (p "(ints_of %s)" code)
+    | RArray r ->
         let x = name "x" in
-        p "(Value.%s (Array.map (fun %s -> %s) %s))" (kind b) x (box r x) code
+        p "(Value.Vector (Array.map (fun %s -> %s) %s))" x (box r x) code
     | RByte -> box RSmall code
     | RRecord i -> p "(box_r%d %s)" i code
     | RVariant i -> p "(box_v%d %s)" i code
@@ -1588,9 +1583,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RStr -> p "(Rt.str %s)" code
     | RUnit -> p "(ignore %s)" code
     | RFixed f -> p "(Rt.fixed Num.%s %s)" (Num.name (Fixed f)) code
-    | RArray (RValue, _) -> p "(Rt.items %s)" code
-    | RArray (RByte, b) -> p "(bytes_of %s)" (unbox (RArray (RSmall, b)) code)
-    | RArray (r, _) ->
+    | RArray RValue -> p "(Rt.items %s)" code
+    | RArray RByte -> p "(bytes_of %s)" (unbox (RArray RSmall) code)
+    | RArray r ->
         let x = name "x" in
         p "(Array.map (fun %s -> %s) (Rt.items %s))" x (unbox r x) code
     | RByte -> unbox RSmall code
@@ -1612,15 +1607,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | RInt, RSmall -> p "(Z.to_int %s)" code
       | RByte, r -> coerce RSmall r code
       | r, RByte -> coerce r RSmall code
-      | RArray (RByte, b), RArray (c, d) when b = d ->
-          coerce (RArray (RSmall, b)) (RArray (c, d)) (p "(ints_of %s)" code)
-      | RArray (a, b), RArray (RByte, d) when b = d ->
-          p "(bytes_of %s)" (coerce (RArray (a, b)) (RArray (RSmall, d)) code)
+      | RArray RByte, RArray c ->
+          coerce (RArray RSmall) (RArray c) (p "(ints_of %s)" code)
+      | RArray a, RArray RByte ->
+          p "(bytes_of %s)" (coerce (RArray a) (RArray RSmall) code)
       | RFn (ps, r), RFn (qs, s) when List.length ps = List.length qs ->
           let f = name "f" and xs = List.map (fun _ -> name "x") qs in
           let args = List.map2 (fun (q, p') x -> coerce q p' x) (List.combine qs ps) xs in
           p "(let %s = %s in fun %s -> %s)" f code (params xs) (coerce r s (call f args))
-      | RArray (a, b), RArray (c, d) when b = d ->
+      | RArray a, RArray c ->
           let x = name "x" in
           p "(Array.map (fun %s -> %s) %s)" x (coerce a c x) code
       | _ -> unbox want (box have code)
@@ -1940,7 +1935,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Storage a call keeps for its next (Rt.take). A function that acts on
      nothing, takes no function, calls itself nowhere and no function of the
      program last holds its lets' values only until it returns, unless what it
-     gives back may hold them: no buffer, cell or task outlives it otherwise. A
+     gives back may hold them: no cell or task outlives it otherwise. A
      let there whose value has a vector a loop makes is [kept]; what makes that
      value, the records, vectors and loops at its ends through lets, branches and
      the program's functions, is [made]; and its next call makes them again in
@@ -1980,7 +1975,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     else
       let all = List.fold_left held (r :: seen) in
       match r with
-      | RArray (h, _) -> all [ h ]
+      | RArray h -> all [ h ]
       | RRecord i -> all (List.map snd (Dynarray.get record_fields i))
       | RVariant i -> all (List.concat_map snd (Dynarray.get variant_ctors i))
       | _ -> r :: seen
@@ -2099,13 +2094,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             List.iter (fun v -> Ranges.Nodes.replace kept v (); ends made [] [] v) values)
       | _ -> ())
     entries;
-  (* The buffer/repeats a window's view reaches, through the program's functions,
+  (* The repeats a window's view reaches, through the program's functions,
      which take what they made the frame before while it draws (Rt.draw). *)
   let drawn = Ranges.Nodes.create 8 and draws = ref 0 in
   let rec reach seen (e : expr) =
     (match e.kind with
-    | Call { func = { kind = Var "buffer/repeat"; _ }; _ } ->
-        Ranges.Nodes.replace drawn e ()
+    | Call { func = { kind = Var "repeat"; _ }; _ } -> Ranges.Nodes.replace drawn e ()
     | Call { func = { kind = Var f; _ }; _ } when not (List.mem f !seen) -> (
         seen := f :: !seen;
         match Hashtbl.find_opt bodies f with Some l -> reach seen l.body | None -> ())
@@ -2117,7 +2111,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       match top with
       | View { draw; _ } -> (
           match rep_e draw with
-          | RFn ([], RArray (RFixed _, _)) -> reach (ref []) draw
+          | RFn ([], RArray (RFixed _)) -> reach (ref []) draw
           | _ -> ())
       | _ -> ())
     entries;
@@ -2196,7 +2190,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let original e = Option.value (Ranges.Nodes.find_opt origins e) ~default:e in
   let reused (e : expr) r =
     Ranges.Nodes.mem made (original e)
-    && (match r with RRecord _ -> true | RArray (h, false) -> h <> RByte | _ -> false)
+    && (match r with RRecord _ -> true | RArray h -> h <> RByte | _ -> false)
     && not (List.mem r !outlive)
   in
   (* [fresh], made again in what this place made the last time, [b], where [fits b]:
@@ -2231,11 +2225,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         p "(let %s = %s in if %s != %s then %s)" x v get x (set x)
   in
   (* [code] of [r] with the vector or map at [keys] copied, and each map on
-     the way, as Value.copied does it; a buffer is never copied. *)
+     the way, as Value.copied does it. *)
   let rec copied_part r keys code =
     let x = name "r" in
     match (r, keys) with
-    | RArray (h, false), [] -> copied h code
+    | RArray h, [] -> copied h code
     | RRecord i, [] -> p "(let %s = %s in %s)" x code (with_fields i x [])
     | RRecord i, k :: rest when List.mem_assoc k (Dynarray.get record_fields i) ->
         let part = copied_part (field_rep i k) rest (read i k x) in
@@ -2249,9 +2243,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let rec copied_all r code =
     let x = name "r" in
     match r with
-    | RArray (h, _) when holds h ->
+    | RArray h when holds h ->
         p "(Array.map (fun %s -> %s) %s)" x (copied_all h x) code
-    | RArray (h, _) -> copied h code
+    | RArray h -> copied h code
     | RRecord i ->
         let deep (k, _) =
           let r = field_rep i k in
@@ -2291,15 +2285,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A byte vector is an int array to every native but these. *)
     let xs =
       let takes =
-        [ "count"; "empty?"; "buffer/from"; "buffer/freeze"; "buffer/to-vector";
-          "buffer/copy"; "take"; "drop"; "first" ]
+        [ "count"; "empty?"; "take"; "drop"; "first" ]
       in
       if List.mem n takes then xs
       else
         List.map
           (function
-            | c, (RArray (RByte, b) as r) ->
-                (coerce r (RArray (RSmall, b)) c, RArray (RSmall, b))
+            | c, (RArray RByte as r) -> (coerce r (RArray RSmall) c, RArray RSmall)
             | x -> x)
           xs
     in
@@ -2370,7 +2362,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         Some (wrap f (fst (List.hd xs)), RFixed f)
     | "to-string", [ RSmall ] -> Some (p "(string_of_int %s)" (fst (List.hd xs)), RStr)
-    | "count", [ RArray (r, _) ] when result = RSmall ->
+    | "count", [ RArray r ] when result = RSmall ->
         Some (p "(%s)" (length_of r (fst (List.hd xs))), RSmall)
     (* A shift by an amount the ranges keep small, as OCaml's; past 32 every
        bit is gone either way. One from 0 to 31 needs no test, and to the right
@@ -2417,16 +2409,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 x a k b k ahead x k back x k
             in
             if result = RSmall then (p "(Z.to_int %s)" code, RSmall) else (code, RInt))
-    | "buffer/repeat", [ ((RSmall | RInt) as kr); r ]
-      when result = RArray (RByte, true) ->
+    | "repeat", [ ((RSmall | RInt) as kr); r ] when result = RArray RByte ->
         both (fun k x ->
             let k = if kr = RInt then p "(Builtins.small %s)" k else k in
             ( p "(Bytes.make (max 0 %s) (Char.unsafe_chr %s))" k (coerce r RSmall x),
-              RArray (RByte, true) ))
-    | "buffer/repeat", [ RSmall; r ] ->
-        both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray (r, true)))
+              RArray RByte ))
+    | "repeat", [ RSmall; r ] ->
+        both (fun k x -> (p "(Array.make (max 0 %s) %s)" k x, RArray r))
     (* The part of a vector they keep, copied as one piece. *)
-    | ("take" | "drop"), [ ((RSmall | RInt) as kr); RArray (r, _) ] ->
+    | ("take" | "drop"), [ ((RSmall | RInt) as kr); RArray r ] ->
         both (fun k v ->
             let k = if kr = RInt then p "(Builtins.small %s)" k else k in
             let a = name "a" and m = name "n" in
@@ -2437,8 +2428,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (length_of r a) k
                 (if r = RByte then "Bytes" else "Array")
                 a kept,
-              RArray (r, false) ))
-    | "first", [ RArray (r, _) ]
+              RArray r ))
+    | "first", [ RArray r ]
       when match optional result with Some (_, r') -> elem r = r' | None -> false ->
         let v, _ = Option.get (optional result) and a = name "a" in
         Some
@@ -2447,10 +2438,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               (construct v "Some" [ get_at r a "0" ])
               (construct v "None" []),
             result )
-    | "conj", [ RArray (r, _); r' ] when r = r' ->
-        both (fun v x -> (p "(Array.append %s [| %s |])" v x, RArray (r, false)))
-    | "cons", [ r'; RArray (r, _) ] when r = r' ->
-        both (fun x v -> (p "(Array.append [| %s |] %s)" x v, RArray (r, false)))
+    | "conj", [ RArray r; r' ] when r = r' ->
+        both (fun v x -> (p "(Array.append %s [| %s |])" v x, RArray r))
+    | "cons", [ r'; RArray r ] when r = r' ->
+        both (fun x v -> (p "(Array.append [| %s |] %s)" x v, RArray r))
     (* Anything else on a small Int takes it as a Z.t. *)
     | _ when small ->
         typed_native ~result n
@@ -2598,23 +2589,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | RBool -> Some (p "(string_of_bool %s)" a, RStr)
         | RFixed _ -> Some (p "(string_of_int %s)" a, RStr)
         | r -> Some (p "(Value.to_display %s)" (box r a), RStr))
-    | "count", [ RArray (r, _) ] ->
+    | "count", [ RArray r ] ->
         Some (p "(Z.of_int (%s))" (length_of r (fst (List.hd xs))), RInt)
-    | "empty?", [ RArray (r, _) ] ->
+    | "empty?", [ RArray r ] ->
         Some (p "(%s = 0)" (length_of r (fst (List.hd xs))), RBool)
-    | "vector/concat", [ RArray (r, _); RArray (r', _) ] when r = r' ->
-        both (fun a b -> (p "(Array.append %s %s)" a b, RArray (r, false)))
-    | "nth", [ RArray (r, _); RInt ] ->
+    | "vector/concat", [ RArray r; RArray r' ] when r = r' ->
+        both (fun a b -> (p "(Array.append %s %s)" a b, RArray r))
+    | "nth", [ RArray r; RInt ] ->
         let x = name "x" in
         both (fun v i -> (p "(Rt.nth (fun %s -> %s) %s %s)" x (box r x) v i, RValue))
     (* A function given to one: as the vector's elements need it. *)
-    | ("map" | "par/map"), [ (RFn ([ _ ], b) as fr); RArray (a, _) ] ->
+    | ("map" | "par/map"), [ (RFn ([ _ ], b) as fr); RArray a ] ->
         both (fun f v ->
             let f = coerce fr (RFn ([ a ], b)) f in
             ( p "(%s %s %s)" (if n = "map" then "Array.map" else "Rt.par_map") f v,
-              RArray (b, false) ))
+              RArray b ))
     (* A loop, its index an int where the function takes one. *)
-    | "map-indexed", [ (RFn ([ ix; _ ], b) as fr); RArray (a, _) ] ->
+    | "map-indexed", [ (RFn ([ ix; _ ], b) as fr); RArray a ] ->
         both (fun f v ->
             let ix = if ix = RSmall then RSmall else RInt in
             let f = coerce fr (RFn ([ ix; a ], b)) f in
@@ -2625,39 +2616,32 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                  else let %s = Array.make (Array.length %s) %s in for %s = 1 to \
                  Array.length %s - 1 do Array.unsafe_set %s %s %s done; %s)"
                 g f w v w r w (at "0") i w r i (at i) r,
-              RArray (b, false) ))
-    | ("filter" | "remove"), [ (RFn ([ _ ], _) as fr); RArray (a, _) ] ->
+              RArray b ))
+    | ("filter" | "remove"), [ (RFn ([ _ ], _) as fr); RArray a ] ->
         both (fun f v ->
             let f = coerce fr (RFn ([ a ], RBool)) f in
             let keep =
               if n = "filter" then f else p "(let f = %s in fun x -> not (f x))" f
             in
-            (p "(Rt.filter %s %s)" keep v, RArray (a, false)))
-    | "reduce", [ (RFn ([ _; _ ], _) as fr); b; RArray (a, _) ] -> (
+            (p "(Rt.filter %s %s)" keep v, RArray a))
+    | "reduce", [ (RFn ([ _; _ ], _) as fr); b; RArray a ] -> (
         match xs with
         | [ (f, _); (init, _); (v, _) ] ->
             Some
               (p "(Array.fold_left %s %s %s)" (coerce fr (RFn ([ b; a ], b)) f) init v, b)
         | _ -> None)
-    | "range", [ RSmall; RSmall ] when result = RArray (RSmall, false) ->
+    | "range", [ RSmall; RSmall ] when result = RArray RSmall ->
         both (fun a b ->
             let x = name "a" in
             ( p "(let %s = %s in Array.init (max 0 (%s - %s)) (fun i -> %s + i))"
                 x a b x x,
-              RArray (RSmall, false) ))
+              RArray RSmall ))
     | "range", [ RInt; RInt ] ->
-        both (fun a b -> (p "(Rt.range %s %s)" a b, RArray (RInt, false)))
-    | "buffer/repeat", [ RInt; r ] ->
+        both (fun a b -> (p "(Rt.range %s %s)" a b, RArray RInt))
+    | "repeat", [ RInt; r ] ->
         both (fun k x ->
-            (p "(Array.make (max 0 (Builtins.small %s)) %s)" k x, RArray (r, true)))
-    | "buffer/from", [ RArray (r, _) ] ->
-        Some (copied r (fst (List.hd xs)), RArray (r, true))
-    | "buffer/freeze", [ RArray (r, _) ] -> Some (fst (List.hd xs), RArray (r, false))
-    | "buffer/to-vector", [ RArray (r, _) ] ->
-        Some (copied r (fst (List.hd xs)), RArray (r, false))
-    | "buffer/copy", [ RArray (r, _) ] ->
-        Some (copied r (fst (List.hd xs)), RArray (r, true))
-    | "sort", [ RArray (((RInt | RFloat | RStr | RFixed _) as r), _) ] ->
+            (p "(Array.make (max 0 (Builtins.small %s)) %s)" k x, RArray r))
+    | "sort", [ RArray ((RInt | RFloat | RStr | RFixed _) as r) ] ->
         let compare =
           match r with
           | RInt -> "Z.compare"
@@ -2665,7 +2649,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | RStr -> "String.compare"
           | _ -> "Int.compare"
         in
-        Some (p "(Rt.sorted %s %s)" compare (fst (List.hd xs)), RArray (r, false))
+        Some (p "(Rt.sorted %s %s)" compare (fst (List.hd xs)), RArray r)
     | _ -> None
   in
   (* A native used as a value, at OCaml types where its uses fix them. *)
@@ -3043,7 +3027,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 | _ -> global n)))
     | Vector items -> (
         match rep_e e with
-        | RArray (r, _) as a when reused e a && items <> [] ->
+        | RArray r as a when reused e a && items <> [] ->
             ordered items (fun xs ->
                 let xs = List.map (fun (c, h) -> (name "y", coerce h (elem r) c)) xs in
                 let at b j = p "Array.unsafe_get %s %d" b j in
@@ -3061,12 +3045,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                        ~fill
                        (p "[| %s |]" (String.concat "; " (List.map fst xs)))),
                   a ))
-        | RArray (r, b) ->
+        | RArray r ->
             ordered items (fun xs ->
                 let item (c, h) = coerce h (elem r) c in
                 let items = String.concat "; " (List.map item xs) in
                 let made = p "[| %s |]" items in
-                ((if r = RByte then p "(bytes_of %s)" made else made), RArray (r, b)))
+                ((if r = RByte then p "(bytes_of %s)" made else made), RArray r))
         | _ -> ordered items (fun xs -> (p "(Value.Vector [| %s |])" (boxed xs), RValue)))
     | Record fields -> (
         match rep_e e with
@@ -3182,8 +3166,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let f = name "f" in
         let fc, fr = gen env func in
         let c, h = gen env target in
-        (* A native is called at the types of what it is given: buffer/freeze
-           on an int array gives one, with no Z.t array made between. *)
+        (* A native is called at the types of what it is given: sort on an int
+           array gives one, with no Z.t array made between. *)
         let native old was r =
           match func.kind with
           | Var n
@@ -3473,21 +3457,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         }
       when (not (List.mem_assoc "empty?" env || List.mem_assoc "filter" env))
            && (match f.kind with Fn l -> not (acts l.body) | _ -> false)
-           && match rep_e v with RArray (r, _) -> r <> RByte | _ -> false ->
-        let r = match rep_e v with RArray (r, _) -> r | _ -> assert false in
+           && match rep_e v with RArray r -> r <> RByte | _ -> false ->
+        let r = match rep_e v with RArray r -> r | _ -> assert false in
         ordered ~wants:[ RFn ([ r ], RBool); rep_e v ] [ f; v ] (function
           | [ (f, _); (v, _) ] -> (p "(not (Array.exists %s %s))" f v, RBool)
           | _ -> assert false)
     | Call { func = { kind = Var (("map" | "map-indexed" | "reduce") as n); _ }; args }
       when (not (List.mem_assoc n env)) && loopable env n e args ->
         looped env n e args
-    | Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] }
+    | Call { func = { kind = Var "repeat"; _ }; args = [ k; x ] }
       when Ranges.Nodes.mem drawn (original e)
-           && (not (List.mem_assoc "buffer/repeat" env))
+           && (not (List.mem_assoc "repeat" env))
            && rep_e k = RSmall
-           && match rep_e e with RArray (h, _) -> h <> RByte | _ -> false -> (
+           && match rep_e e with RArray h -> h <> RByte | _ -> false -> (
         match rep_e e with
-        | RArray (h, _) as r -> (redrawn r (want env RSmall k) (want env h x), r)
+        | RArray h as r -> (redrawn r (want env RSmall k) (want env h x), r)
         | _ -> assert false)
     | Call { func = { kind = Var n; typed; _ } as func; args }
       when (not (List.mem_assoc n env))
@@ -3636,7 +3620,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (named, List.rev bound)
   (* [e]'s code as [r] holds it. A typed function wanted as a Value.t is its
      own, which prints with its name. *)
-  (* A buffer [r] of [n] times [x], made again, while a view draws, in what this
+  (* A vector [r] of [n] times [x], made again, while a view draws, in what this
      place made the frame before. *)
   and redrawn r n x =
     let i = !draws and b = name "b" and k = name "n" and v = name "v" in
@@ -3648,13 +3632,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       k n v x b i b b k b (ocaml_type r) b b k v b i k v
   and want env r (e : expr) =
     match (r, e.kind) with
-    (* A buffer of one small value, wanted as an array of ints or of Z.t, is
+    (* A vector of one small value, wanted as an array of ints or of Z.t, is
        made as one. *)
-    | ( RArray (((RSmall | RInt) as r), true),
-        Call { func = { kind = Var "buffer/repeat"; _ }; args = [ k; x ] } )
-      when (not (List.mem_assoc "buffer/repeat" env)) && rep_e k = RSmall ->
+    | ( RArray ((RSmall | RInt) as r),
+        Call { func = { kind = Var "repeat"; _ }; args = [ k; x ] } )
+      when (not (List.mem_assoc "repeat" env)) && rep_e k = RSmall ->
         if Ranges.Nodes.mem drawn (original e) then
-          redrawn (RArray (r, true)) (want env RSmall k) (want env r x)
+          redrawn (RArray r) (want env RSmall k) (want env r x)
         else p "(Array.make (max 0 %s) %s)" (want env RSmall k) (want env r x)
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem values n ->
         Hashtbl.find values n
@@ -3735,8 +3719,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | None ->
           let code, r =
             match (gen env v, rep_e v) with
-            | (c, RArray (r, _)), _ -> (c, r)
-            | (c, h), (RArray (r, _) as want) -> (coerce h want c, r)
+            | (c, RArray r), _ -> (c, r)
+            | (c, h), (RArray r as want) -> (coerce h want c, r)
             | _ -> assert false
           in
           ( p "let %s = %s in " a code,
@@ -3778,7 +3762,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       | Read { target; path = [ At ({ kind = Var j; _ } as at) ] }, Some ix
         when j = ix -> (
           match (outside aliases target, rep_e target) with
-          | Some t, (RArray (r, _) as rt) -> [ (t, rt, r, x, at) ]
+          | Some t, (RArray r as rt) -> [ (t, rt, r, x, at) ]
           | _ -> [])
       | _ -> List.concat_map (reads aliases) (Ast.children x)
     in
@@ -3844,7 +3828,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (p "(let %s = ref %s in %s%s; !%s)" acc init start loop acc, b)
     | _ ->
         let made = rep_e e in
-        let r = match made with RArray (r, _) -> r | _ -> assert false in
+        let r = match made with RArray r -> r | _ -> assert false in
         let out = name "r" and again = reused e made in
         let start, length, loop =
           checked (fun j (x, h) ->
@@ -3941,7 +3925,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match split [] path with
     | Some (keys, i, after) -> (
         match keys_only h keys with
-        | Some (code, RArray (r, _)) -> (
+        | Some (code, RArray r) -> (
             match (keys_only r after, indexed r after) with
             | Some (read, v), _ -> Some (code, [ (i, r, read) ], v)
             | None, Some (inner, steps, v) -> Some (code, (i, r, inner) :: steps, v)
@@ -3960,7 +3944,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Call { func = { kind = Var "nth"; _ }; args = [ xs; i ] }
       when not (List.mem_assoc "nth" env) -> (
         match gen env xs with
-        | c, RArray (r, _) -> Some (c, [ (i, r, Fun.id) ], r)
+        | c, RArray r -> Some (c, [ (i, r, Fun.id) ], r)
         | _ -> None)
     | _ -> None
   and element_clauses env (m : expr) scrutinee clauses =
@@ -4090,20 +4074,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | None -> divided env o
   (* A set or update along a path through typed records and vectors: what makes
      the new value, from the target's code; [leaf] makes what goes at the end.
-     As Value.change: a buffer changes in place, a vector or a map is copied at
-     the steps [copies] says, from [level], and else changed in place, an index
+     As Value.change: a vector or a map is copied at the steps [copies] says,
+     from [level], and else changed in place, an index
      outside leaves it as it was, but one just past its end, at the end of a
      set's path, adds. *)
   and changed ~copies ?(level = 0) env h path leaf ~adds =
     let deeper = changed ~copies ~level:(level + 1) env in
     match (h, path) with
     | _, [] -> Some (fun c -> leaf c h)
-    (* A buffer a map holds, set at an index inside it, changes in place: the
-       map is given back as it is, with no test of what its key holds after. *)
+    (* A vector a map holds, set at an index inside it, with neither copied,
+       changes in place: the map is given back as it is, with no test of what its
+       key holds after. *)
     | RRecord i, [ Key (k, _); At index ]
       when adds && (not (Util.may_miss k))
-           && (match field_rep i k with RArray (_, buffer) -> buffer | _ -> false) ->
-        let r = match field_rep i k with RArray (r, _) -> r | r -> r in
+           && (not (copies level || copies (level + 1)))
+           && match field_rep i k with RArray _ -> true | _ -> false ->
+        let r = match field_rep i k with RArray r -> r | r -> r in
         Some
           (fun c ->
             let x = name "r" in
@@ -4117,7 +4103,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             let x = name "r" and v = name "v" in
             let old = read i k x in
             let copy = with_fields i x [ (k, v) ] in
-            (* A buffer changed in place is the same array, and a key given the
+            (* A vector changed in place is the same array, and a key given the
                value it holds changes nothing: the map stays as it is. A Float
                is left out, since comparing two would box them. *)
             let kept =
@@ -4133,10 +4119,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 (write (field_rep i k) old (set_field i k x) (inner old))
                 x))
           (deeper (field_rep i k) rest leaf ~adds)
-    | RArray (r, buffer), [ At index ] when adds ->
-        let here = buffer || not (copies level) in
+    | RArray r, [ At index ] when adds ->
+        let here = not (copies level) in
         Some (fun c -> set_last env r here c index (leaf "(assert false)" (elem r)))
-    | RArray (r, buffer), At index :: rest ->
+    | RArray r, At index :: rest ->
         Option.map
           (fun inner c ->
             let a = vector c and b = name "b" in
@@ -4153,26 +4139,27 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             in
             let inside i =
               p "let %s = %s in %s; %s" b
-                (if buffer || not (copies level) then a else copied r a)
+                (if copies level then copied r a else a)
                 (set_at r b i (inner (get_at r a i)))
                 b
             in
             p "(let %s = %s in %s)" a c (slot env ~r a index ~inside ~outside))
           (deeper (elem r) rest leaf ~adds)
     | _ -> None
-  (* A set at the last index of its path, into vector [c] of [r]: [value] is
-     made once, for the element there or for the end, where it adds. *)
-  and set_last ?held env r buffer c index value =
+  (* A set at the last index of its path, into vector [c] of [r], [here] in
+     place: [value] is made once, for the element there or for the end, where it
+     adds. *)
+  and set_last ?held env r here c index value =
     let a = vector c and b = name "b" and v = name "v" and n = name "n" in
     let length = length_of r a in
     let put i =
-      p "let %s = %s in %s; %s" b (if buffer then a else copied r a) (set_at r b i v) b
+      p "let %s = %s in %s; %s" b (if here then a else copied r a) (set_at r b i v) b
     in
     let added =
       if r = RByte then p "Bytes.cat %s (Bytes.make 1 (Char.unsafe_chr %s))" a v
       else p "Array.append %s [| %s |]" a v
     in
-    (* [held]: the map [x] holding the buffer, and the map made with another. *)
+    (* [held]: the map [x] holding the vector, and the map made with another. *)
     let put, added, same =
       match held with
       | Some (x, copy) -> ((fun i -> p "%s; %s" (set_at r a i v) x), copy added, x)
@@ -4229,7 +4216,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | _ -> None)
       | PStr s, RStr -> Some (p "%S" s)
       | PBool b, RBool -> Some (p "%b" b)
-      | PVector ps, RArray (r, _) when r <> RByte ->
+      | PVector ps, RArray r when r <> RByte ->
           let each = List.map (go r) ps in
           if List.mem None each then None
           else Some (p "[| %s |]" (String.concat "; " (List.map Option.get each)))
@@ -4261,7 +4248,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RStr -> "\"\""
     | RUnit -> "()"
     | RFixed _ -> "0"
-    | RArray (RByte, _) -> "Bytes.empty"
+    | RArray RByte -> "Bytes.empty"
     | RArray _ -> "[||]"
     | RByte -> "0"
     | RRecord _ | RVariant _ | RFn _ -> "(Obj.magic 0)"
@@ -4533,7 +4520,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (List.map2
            (fun q (source, kept) ->
              match q with
-             | RArray (r, _) when kept && not (Hashtbl.mem lengths source) ->
+             | RArray r when kept && not (Hashtbl.mem lengths source) ->
                  let n = name "len" in
                  let code = p "let %s = %s in " n (length_of r source) in
                  Hashtbl.add lengths source n;
@@ -4821,7 +4808,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | Str -> RStr
           | Bool -> RBool
           | Unit -> RUnit
-          | Vector k -> RArray (rep k, false)
+          | Vector k -> RArray (rep k)
         in
         let rec into (k : Ocaml_calls.kind) code =
           match k with
@@ -4888,7 +4875,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (* A window's pixels go to it as they are, not boxed one by one. *)
         let draw =
           match rep_e draw with
-          | RFn ([], RArray (RFixed U32, _)) as r ->
+          | RFn ([], RArray (RFixed U32)) as r ->
               p "(let f = %s in Value.Builtin { builtin_name = \"\"; \
                  run = (fun _ -> Value.Opaque (Rt.Pixels (Rt.draw f))) })"
                 (want [] r draw)

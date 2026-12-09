@@ -87,6 +87,7 @@
 (native take (-> Int [a] [a]))
 (native drop (-> Int [a] [a]))
 (native range (-> Int Int [Int]))
+(native repeat (-> Int a [a]))
 ; These call their function once for each element, in order, so they take an
 ; action, and act when it does: (map! hit! enemies).
 (native map (->? (->? a b) [a] [b]))
@@ -98,16 +99,6 @@
 ; Calls its key and its order any number of times, so they take no action.
 (native sort-by (-> (-> a comparable) (-> comparable comparable Bool) [a] [a]))
 (native frequencies (-> [comparable] (Dict comparable Int)))
-
-; Buffers: a vector one name holds, so set and update change it in place.
-; freeze uses the buffer up and gives it as a vector, without a copy; to-vector
-; copies it, and only reads it (&).
-(native buffer/repeat (-> Int a (Buffer a)))
-(native buffer/from (-> [a] (Buffer a)))
-(native buffer/freeze (-> (Buffer a) [a]))
-(native buffer/to-vector (-> &(Buffer a) [a]))
-; A new buffer with what a buffer holds, which it only reads.
-(native buffer/copy (-> &(Buffer a) (Buffer a)))
 
 ; Dictionaries: keys are comparable, entries come sorted by key.
 (native dict/empty (Dict comparable v))

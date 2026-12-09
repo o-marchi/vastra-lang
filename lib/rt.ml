@@ -26,7 +26,7 @@ let constructor name = fn name (fun args -> Ctor (name, args))
 let int = function Int n -> n | _ -> internal "expected an Int"
 let float = function Float x -> x | _ -> internal "expected a Float"
 let str = function Str s -> s | _ -> internal "expected a String"
-let items = function Vector a | Buffer a -> a | _ -> internal "expected a vector"
+let items = function Vector a -> a | _ -> internal "expected a vector"
 
 (* A fixed width's bits as an int: a U32 read unsigned, the others signed. *)
 let fixed (f : Num.fixed) = function

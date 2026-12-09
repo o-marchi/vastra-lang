@@ -75,7 +75,7 @@ type global = Worked of summary | Typed of Types.t | Held
 let by_type name (ty : Types.t) (given : summary option list) =
   match ty with
   | Fun (params, ret, _) ->
-      let ret = match ret with Con ("Task", [ a; _ ]) -> a | r -> r in
+      let ret = match ret with Con ("Task", [ a ]) -> a | r -> r in
       let rec occurs v : Types.t -> bool = function
         | Gen u -> u = v
         | Con (_, ts) -> List.exists (occurs v) ts
@@ -190,7 +190,7 @@ let rec at_key (ty : Types.t) k =
   | _ -> None
 
 let element : Types.t option -> Types.t option = function
-  | Some (Con ("Vector", [ a; _ ])) -> Some a
+  | Some (Con ("Vector", [ a ])) -> Some a
   | Some (Con ("Dict", [ _; v ])) -> Some v
   | _ -> None
 

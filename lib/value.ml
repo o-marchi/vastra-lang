@@ -11,7 +11,6 @@ type t =
   | Str of string
   | Unit
   | Vector of t array (* never mutated *)
-  | Buffer of t array (* a vector that one name holds, changed in place *)
   | Dict of (t * t) list (* sorted by key *)
   | Record of (string * t) list
   | Ctor of string * t list
@@ -224,7 +223,7 @@ let rec to_doc ?name v : Pretty.t =
   | Bool b -> text (string_of_bool b)
   | Str s -> text ("\"" ^ escape s ^ "\"")
   | Unit -> text "unit"
-  | Vector items | Buffer items -> group "[" (Array.to_list (Array.map doc items)) " " "]"
+  | Vector items -> group "[" (Array.to_list (Array.map doc items)) " " "]"
   | Dict entries ->
       let entry (k, v) = group "" [ doc k; doc v ] " " "" in
       group "{" (List.map entry entries) ", " "}"
@@ -256,30 +255,21 @@ let to_string ?name ?width v = Pretty.render ?width (to_doc ?name v)
 let rec is_code = function
   | Int _ | Fixed _ | Bool _ | Str _ | Unit | Keyword _ | Form _ -> true
   | Float f -> Float.is_finite f
-  | Vector items | Buffer items -> Array.for_all is_code items
+  | Vector items -> Array.for_all is_code items
   | Record fields -> List.for_all (fun (_, v) -> is_code v) fields
   | Ctor (_, args) -> List.for_all is_code args
   | Dict _ | Opaque _ | Task _ | Closure _ | Builtin _ | Generic _ | Told _ | Global _
   | Running _ ->
       false
 
-(* [v] with each vector in it copied, all the way down; [frozen], with each
-   buffer kept as a vector. *)
-let rec copied_all ?(frozen = false) v =
-  let all = copied_all ~frozen in
+(* [v] with each vector in it copied, all the way down. *)
+let rec copied_all v =
   match v with
-  | Vector items -> Vector (Array.map all items)
-  | Buffer items ->
-      let items = Array.map all items in
-      if frozen then Vector items else Buffer items
-  | Record fields -> Record (List.map (fun (k, v) -> (k, all v)) fields)
-  | Dict entries -> Dict (List.map (fun (k, v) -> (k, all v)) entries)
-  | Ctor (c, args) -> Ctor (c, List.map all args)
+  | Vector items -> Vector (Array.map copied_all items)
+  | Record fields -> Record (List.map (fun (k, v) -> (k, copied_all v)) fields)
+  | Dict entries -> Dict (List.map (fun (k, v) -> (k, copied_all v)) entries)
+  | Ctor (c, args) -> Ctor (c, List.map copied_all args)
   | v -> v
-
-(* What the prompt gives back is kept as a copy: it may be the file's state,
-   which changes in place. *)
-let frozen = copied_all ~frozen:true
 
 (* As text, for str: strings as they are. *)
 let to_display = function Str s -> s | v -> to_string v
@@ -351,20 +341,17 @@ let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
       | None when adds && last -> Record (fields @ [ (k, f None) ])
       | None when Util.may_miss k -> v
       | None -> raise (Internal ("missing key :" ^ k)))
-  | At (Int i) :: rest, (Vector items | Buffer items) ->
+  | At (Int i) :: rest, Vector items ->
       let n = Array.length items in
-      let like items = match v with Buffer _ -> Buffer items | _ -> Vector items in
       if Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < n then (
-        (* One not copied, as a buffer, changes in place once its new element
-           is made, so what makes it reads the old one. *)
+        (* One not copied changes in place once its new element is made, so what
+           makes it reads the old one. *)
         let x = inner items.(Z.to_int i) rest f in
-        let into =
-          match v with Vector _ when copies level -> Array.copy items | _ -> items
-        in
+        let into = if copies level then Array.copy items else items in
         into.(Z.to_int i) <- x;
-        like into)
+        Vector into)
       else if adds && last && Z.equal i (Z.of_int n) then
-        like (Array.append items [| f None |])
+        Vector (Array.append items [| f None |])
       else v
   | At key :: rest, Dict entries -> (
       match List.find_opt (fun (k, _) -> compare k key = 0) entries with
@@ -375,7 +362,7 @@ let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
 
 (* [v] with the vector at the keys [p] copied, and each map on the way made
    anew, for a function to write in place. A map is made anew at each write
-   here, and a buffer is never copied. *)
+   here. *)
 let rec copied v p =
   match (p, v) with
   | [], Vector items -> Vector (Array.copy items)
@@ -395,7 +382,7 @@ let get v path =
         | Some x -> find x rest
         | None when Util.may_miss k -> None
         | None -> raise (Internal ("missing key :" ^ k)))
-    | At (Int i) :: rest, (Vector items | Buffer items) ->
+    | At (Int i) :: rest, Vector items ->
         if Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < Array.length items then
           find items.(Z.to_int i) rest
         else None

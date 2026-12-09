@@ -42,7 +42,6 @@ type definition = {
   text : string;
   user : bool;
   at : (string * int) option;
-  line : int -> int; (* the line of a byte of the source that defines it *)
 }
 
 type suspension = {
@@ -158,12 +157,6 @@ let short st = Infer.shown st.env
 let show st ?width ?col (scheme : Types.scheme) =
   Types.show_scheme ~shown:(short st) ?width ?col
     { scheme with ty = Infer.resolved st.env scheme.ty }
-
-(* A name's type as shown here, and a note when its task holds a buffer, as
-   a buffer's type says it is one. *)
-let show_name st ?width ?col (scheme : Types.scheme) =
-  show st ?width ?col scheme
-  ^ if Types.runs_once scheme.ty then "  ; its task holds a buffer: @ it once" else ""
 
 (* How an error names a form that fixed a name's unknown: where it is in
    its file, or as typed at the prompt. *)
@@ -289,15 +282,10 @@ let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
   let scheme, env =
-    Infer.check_expr ~disputed:s.disputed ~use:(use st top text at)
-      ~line:(Diagnostic.line s.source) st.env top
+    Infer.check_expr ~disputed:s.disputed ~use:(use st top text at) st.env top
   in
   own_changes s st top;
   note_copies s { st with env } top;
-  (* A buffer an expression gives back is shown, and kept, as a vector. *)
-  let scheme =
-    match top with Expr _ -> { scheme with ty = Types.frozen scheme.ty } | _ -> scheme
-  in
   (scheme, { st with env })
 
 let resolve_type ?own st = Ast.rename_type (resolve ?own st)
@@ -421,7 +409,7 @@ let remember s st name top text deps (span : Reader.span) =
     st with
     defs =
       Env.add name
-        { top; deps; text; user = not s.trusted; at; line = Diagnostic.line s.source }
+        { top; deps; text; user = not s.trusted; at }
         st.defs;
     order;
   }
@@ -530,8 +518,8 @@ let rec fits (env : Infer.env) (v : Value.t) was (ty : Types.t) =
       match Infer.Ints.find u env.unknowns with
       | Fixed (t, _) -> fits env v was t
       | Open _ -> false)
-  | Con ("Vector", [ e; _ ]), Vector vs ->
-      let was = match was with Some (Con ("Vector", [ w; _ ])) -> Some w | _ -> None in
+  | Con ("Vector", [ e ]), Vector vs ->
+      let was = match was with Some (Con ("Vector", [ w ])) -> Some w | _ -> None in
       Array.for_all (fun v -> fits env v was e) vs
   | Con ("Dict", [ k; e ]), Dict entries ->
       let wk, we =
@@ -792,7 +780,7 @@ and run_top s st text node top =
       | st, [ outcome ] -> (st, outcome)
       | _ -> assert false)
   | Native { name; ty; ocaml } ->
-      let scheme = Infer.native_scheme ~name:name.name st.env ty in
+      let scheme = Infer.native_scheme st.env ty in
       let value =
         match (ocaml, List.assoc_opt name.name (Builtins.all @ !Builtins.extra)) with
         | Some _, _ when Ocaml_calls.signature ty = None ->
@@ -918,7 +906,7 @@ and run_top s st text node top =
         Defined
           {
             name = short st name.name;
-            ty = show_name st ?width:s.width ~col:2 scheme;
+            ty = show st ?width:s.width ~col:2 scheme;
           } )
   | Macro { name; params; rest; body; _ } ->
       once s st name;
@@ -983,11 +971,13 @@ and run_top s st text node top =
       let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
       dropped s st scheme node.span ~runs;
       let v = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
-      match Value.frozen v with
+      (* What the prompt gives back is kept as a copy: it may be the file's state,
+         which changes in place. *)
+      match Value.copied_all v with
       | Task run when runs -> (
           match Eval.run_top run with
           | Some v ->
-              let v = Value.frozen v in
+              let v = Value.copied_all v in
               if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
               ( st,
                 Evaluated
@@ -1396,8 +1386,7 @@ let rec restore s st =
     try
       ( x,
         Ok
-          (Infer.check_expr ~use:(use st def.top def.text def.at) ~line:def.line st.env
-             def.top) )
+          (Infer.check_expr ~use:(use st def.top def.text def.at) st.env def.top) )
     with Diagnostic.Error d -> (x, Error d)
   in
   let attempts = List.map check st.suspended in
@@ -1780,8 +1769,7 @@ let type_of_source s source =
             Ok
               (show s.state ?width:s.width ~col:2
                  (fst
-                    (Infer.check_expr ~general:true ~use:"" ~line:(Diagnostic.line source)
-                       s.state.env top)))
+                    (Infer.check_expr ~general:true ~use:"" s.state.env top)))
         | _ -> Error (Diagnostic.make ~why:"form" Syntax node.span
                         ":type takes an expression"))
     | Ok _ -> Error (Diagnostic.make ~why:"form" Syntax whole
@@ -1907,7 +1895,7 @@ let dir ?value s prefix =
               "  = " ^ Value.to_string ~name:(short st) v
           | _ -> ""
         in
-        Some (typed ^ " : " ^ show_name st scheme ^ value)
+        Some (typed ^ " : " ^ show st scheme ^ value)
     | None when Env.mem q st.macros -> Some (typed ^ " : a macro")
     | None when Env.mem q st.env.types -> Some (typed ^ " : a type")
     | None ->

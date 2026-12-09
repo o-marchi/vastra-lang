@@ -937,8 +937,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | "to-int", [ a ], _ -> a
     | "count", _, _ -> within 0. 4294967295.
     (* A vector's numbers: what each of these makes holds. *)
-    | ("buffer/from" | "buffer/freeze"), [ v ], _ -> v
-    | "buffer/repeat", [ _; x ], _ -> x
+    | "repeat", [ _; x ], _ -> x
     | ("conj" | "cons" | "vector/concat"), [ a; b ], _ -> union a b
     | ("take" | "drop" | "filter" | "remove" | "rest" | "reverse" | "sort"), xs, _ ->
         List.nth xs (List.length xs - 1)
@@ -1352,13 +1351,6 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     List.length (Hashtbl.find_all defined f) = 1 && not (Hashtbl.mem as_value f)
   in
   let param f j = Printf.sprintf "( %s %d" f j in
-  (* buffer/freeze and the like give a vector as long as the one they are given. *)
-  let same (e : expr) env =
-    match e.kind with
-    | Var ("buffer/freeze" | "buffer/from" | "buffer/to-vector" | "buffer/copy" as f) ->
-        not (List.mem_assoc f env)
-    | _ -> false
-  in
   let exact (e : expr) =
     let r = range e in
     if r.lo = r.hi && Float.is_integer r.lo && Float.abs r.lo < 1e15 then
@@ -1385,12 +1377,8 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
         Varies
     | Call { func = { kind = Var f; _ }; args } when not (List.mem_assoc f env) -> (
         match (f, args, List.map (len env) args) with
-        | "buffer/repeat", [ n; _ ], _ -> exact n
+        | "repeat", [ n; _ ], _ -> exact n
         | ("map" | "map-indexed"), _, [ _; l ] -> l
-        | ( ("buffer/from" | "buffer/freeze" | "buffer/to-vector" | "buffer/copy"),
-            _,
-            [ l ] ) ->
-            l
         | "range", [ b ], _ -> exact b
         | "range", [ a; b ], _ -> (
             match (exact a, exact b) with Is a, Is b -> Is (max 0 (b - a)) | _ -> Varies)
@@ -1417,7 +1405,7 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
               let tk = key t k in
               (match rest with
               | [] when set -> gather tk v
-              | [] -> if not (same value env) then gather tk Varies
+              | [] -> gather tk Varies
               | [ At i ] when set ->
                   if String.ends_with ~suffix:" of ?" tk then
                     open_sets := (k, range i) :: !open_sets

@@ -104,10 +104,6 @@ let empty_env =
           ("Bool", primitive 0);
           ("Unit", primitive 0);
           ("Vector", primitive 1);
-          ("Buffer", primitive 1);
-          (* A vector's kind (Types.vector): a buffer is not equatable. *)
-          ("shared", primitive 0);
-          ("unique", { (primitive 0) with equatable = false });
           ("Dict", primitive 2);
           ("Form", { (primitive 0) with equatable = false });
           ("Task", { (primitive 1) with equatable = false });
@@ -138,7 +134,6 @@ type unify_error =
   | Key of string * Types.t * Types.t * unify_error (* at this key of two maps *)
   | Inside of unify_error (* inside a vector, a constructor or a function *)
   | Outside of held * Num.fixed (* a literal this type does not hold *)
-  | Held of string (* a buffer where none can be, and why *)
 
 (* A literal a number variable must hold, and the generic function it
    comes from, if it isn't written here. *)
@@ -217,11 +212,9 @@ type checker = {
   mutable plain : string option; (* the plain function the code is in, if any *)
   mutable messages : Types.t option; (* the file's messages, as far as known *)
   mutable origin : string option; (* the macro that made that function *)
-  line : int -> int; (* the line of a byte of the source, for Once *)
-  (* For Once: each local's type, what each get gives, what each vector holds. *)
+  (* Each local's type, and each pattern variable's. *)
   mutable bound : (Ast.binding * Types.t) list;
   mutable matched : (Ast.pattern * Types.t) list;
-  mutable got : (Ast.expr * Types.t) list;
   (* The natives waiting to be told a written type, with what they give
      otherwise. *)
   mutable telling : (Types.t * Types.t * Ast.expr) list;
@@ -257,10 +250,8 @@ let checker env =
     plain = None;
     messages = env.messages;
     origin = None;
-    line = (fun _ -> 0);
     bound = [];
     matched = [];
-    got = [];
     telling = [];
     fixed = Hashtbl.create 8;
     checking = Diagnostic.nowhere;
@@ -354,7 +345,7 @@ let generalize c ty =
         Option.map (fun ((lo, _), (hi, _)) -> (g, (lo, hi))) (Hashtbl.find_opt c.holds v))
       !gens
   in
-  { vars; ty; holds; reads = []; lends = []; told = None }
+  { vars; ty; holds; told = None }
 
 (* The variables of [ty] that [generalize] quantifies and a generic function
    is told, in the order of its scheme. *)
@@ -503,30 +494,22 @@ let rec satisfy c k ty =
       let l, k' = state c u in
       let set k = Dynarray.set c.table u (Unbound (l, Some k)) in
       match (k, k') with
-      (* A child holds no buffer, is no number, and only a String compares
-         (an element holds functions). *)
+      (* A child is no number, and only a String compares (an element holds
+         functions). *)
       | Child h, Some (Child h') -> unify c h h'
-      | Child h, (None | Some (Bufferless _)) ->
+      | Child h, None ->
           set k;
           ignore (occurs c u l h)
-      | Bufferless _, Some (Child _) -> ()
       | Child _, Some (Comparable | Equatable)
       | (Comparable | Equatable), Some (Child _) ->
           Dynarray.set c.table u (Link str)
       | Child _, Some _ | _, Some (Child _) -> raise Unsatisfied
       | _ -> set (match k' with Some k' -> stronger k k' | None -> k))
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
-  | ty when (match k with Bufferless _ -> true | _ -> false) -> bufferless c k ty
   | ty when (match k with Optional _ -> true | _ -> false) -> optional c k ty
   (* Every number type is comparable; all but Float are integers. *)
   | Con (name, []) when Num.is_name name && not (k = Integer && name = "Float") -> ()
   | Con ("String", []) when k = Comparable || k = Equatable -> ()
-  (* A buffer is not equatable: a vector or a buffer compared is a vector. *)
-  | Con ("Vector", [ a; m ]) when k = Equatable ->
-      (match resolve c m with
-      | Var u -> Dynarray.set c.table u (Link shared)
-      | m -> satisfy c k m);
-      satisfy c k a
   | Con (name, args) when k = Equatable && (Env.find name c.env.types).equatable ->
       List.iter (satisfy c Equatable) args
   | Record r when k = Equatable -> satisfy c k r
@@ -535,29 +518,6 @@ let rec satisfy c k ty =
       satisfy c k rest
   | Row_empty when k = Equatable -> ()
   | _ -> raise Unsatisfied
-
-(* [ty] holds no buffer: each vector or buffer in it a vector, and each
-   variable constrained by [k], which says why. Vectors, dictionaries and
-   tasks hold none, and functions none from outside. *)
-and bufferless c k ty =
-  match resolve c ty with
-  | Var _ as v -> satisfy c k v
-  | Con ("Vector", [ a; m ]) ->
-      (match (resolve c m, k) with
-      | Var u, _ -> Dynarray.set c.table u (Link shared)
-      | m, Bufferless why when m = unique -> raise (Unify (Held why))
-      | _ -> ());
-      bufferless c k a
-  | Con ("Task", [ _; m ]) -> bufferless c k m
-  | Con ("unique", []) -> (
-      match k with Bufferless why -> raise (Unify (Held why)) | _ -> ())
-  | Con ("Dict", _) | Fun _ -> ()
-  | Con (_, ts) -> List.iter (bufferless c k) ts
-  | Record r -> bufferless c k r
-  | Row_extend (_, t, r) ->
-      bufferless c k t;
-      bufferless c k r
-  | _ -> ()
 
 (* [ty] a row of keys that may be missing, each meeting the constraint
    [k] has for them. *)
@@ -575,11 +535,7 @@ and optional c k ty =
 and child c k ty =
   match (resolve c ty, k) with
   | Con ("String", []), _ -> ()
-  | Con ("Vector", [ a; m ]), _ ->
-      (match resolve c m with
-      | Var u -> Dynarray.set c.table u (Link shared)
-      | m -> if m = unique then raise Unsatisfied);
-      satisfy c k a
+  | Con ("Vector", [ a ]), _ -> satisfy c k a
   | (Con (n, _) as element), Child (Con (h, _) as html) when n = h -> unify c html element
   | _ -> raise Unsatisfied
 
@@ -639,20 +595,6 @@ and unify c a b =
       try bind c v other (Mismatch (a, b))
       with Unify (Extra_key (key, _)) -> raise (Unify (Missing_key { key; available = [] })))
   | Row_empty, Row_empty -> ()
-  (* A buffer and a vector differ as wholes. *)
-  | Con ("Vector", [ x; m ]), Con ("Vector", [ y; n ]) ->
-      (try unify c m n with Unify _ -> raise (Unify (Mismatch (a, b))));
-      inside (fun () -> unify c x y)
-  (* A task holding a buffer runs once. *)
-  | Con ("Task", [ x; m ]), Con ("Task", [ y; n ]) ->
-      (try unify c m n
-       with Unify (Mismatch _) ->
-         raise
-           (Unify
-              (Held
-                 "this task holds a buffer, so it runs once, and this may run it \
-                  again")));
-      inside (fun () -> unify c x y)
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
   (* A named map that holds itself is its map, opened one step where it meets
@@ -884,7 +826,6 @@ let explain c error expected found span site =
           | Some g -> Printf.sprintf "`%s` needs a number type that holds %s" (shown c.env g) n)
         |> note (Printf.sprintf "%s holds %s to %s" (a (Fixed f)) (Z.to_string lo) (Z.to_string hi))
     | Inside _ | Key _ -> at headline
-    | Held why -> at why
   in
   (* Two number types never mix: the conversions that would join them. Nothing
      converts a Float to a whole number. *)
@@ -910,13 +851,11 @@ let explain c error expected found span site =
     else note "a value keeps the version of its type it was made with" d
   in
   let f = shown c.env in
-  (* A task holding a buffer, given to later: a later's clauses don't matter. *)
-  let held = match innermost error with Held _ -> true | _ -> false in
   let context =
     match site with
     | Returned { origin = Some "later"; _ } ->
         "the clauses of later run as a handler does, so each gives Unit"
-    | Argument { func = Some "macro/later-dropping"; _ } when not held ->
+    | Argument { func = Some "macro/later-dropping"; _ } ->
         "its value would be dropped, so clauses take it: \
          @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
     | Argument { origin = Some m; _ } -> Printf.sprintf "in this use of `%s`" (f m)
@@ -988,7 +927,7 @@ let explain c error expected found span site =
   let d = if restated && headed then d else { d with notes = context :: d.notes } in
   let d =
     match site with
-    | Argument { func = Some "macro/later-dropping"; _ } when not held ->
+    | Argument { func = Some "macro/later-dropping"; _ } ->
         { d with message = "`later` without clauses takes a task that gives Unit" }
     | _ -> d
   in
@@ -1015,7 +954,6 @@ let explain c error expected found span site =
     | (Missing_key _ | Extra_key _ | Recursive_row), _ -> "keys"
     | Occurs _, _ -> "infinite-type"
     | Outside _, _ -> "number-fits"
-    | Held _, _ -> "buffer-held"
     | Arity _, _ -> "arity"
     | _ when versions <> None -> "redefinition"
     | Mismatch (a, b), _ when child a <> child b || child expected <> child found ->
@@ -1157,20 +1095,6 @@ let unknown env phase what name span candidates =
          (Printf.sprintf "names starting with %s/: %s%s" name (String.concat ", " shown)
             (if more > 0 then Printf.sprintf ", and %d more" more else ""))
          d)
-
-(* Whether a value of type [ty] holds a buffer. Vectors and dictionaries
-   hold none, and functions hold none from outside. A task's kind says
-   whether it does, as a vector's says whether it is a buffer. *)
-let rec held c ty : Once.held =
-  match resolve c ty with
-  | Var v -> if snd (state c v) = None then Generic else Never
-  | Con (("Vector" | "Task"), [ _; m ]) -> (
-      match resolve c m with Var _ -> Either | m -> if m = unique then Surely else Never)
-  | Con ("Dict", _) -> Never
-  | Con (_, ts) -> List.fold_left (fun h t -> max h (held c t)) Never ts
-  | Record r -> held c r
-  | Row_extend (_, t, r) -> max (held c t) (held c r)
-  | _ -> Never
 
 let bang name = String.ends_with ~suffix:"!" name
 
@@ -1415,91 +1339,14 @@ let signature env key =
           (Env.find ty env.types).ctors)
       (Env.find_opt key env.ctors)
 
-(* A task's kind: whether it holds a buffer. *)
-let kind_of c ty = match resolve c ty with Con ("Task", [ _; m ]) -> Some m | _ -> None
-
-(* What may stop a task given to task/race, task/first-of or later, where a
-   task holding a buffer can't go. *)
-let raced = "a race may stop it"
-let ended = "stop! may end it"
-
-(* The task [e] makes, as an error names it: "`frame`'s task holds `world`",
-   from the call that makes it and the buffers given to it. *)
-let rec task_holds c (e : Ast.expr) =
-  match e.kind with
-  | Call { func = { kind = Var ("task/map" | "task/and-then"); _ }; args = t :: _ } ->
-      task_holds c t
-  | Call { func = { kind = Var f; _ }; args } -> (
-      let buffer (a : Ast.expr) =
-        match a.kind with
-        | Var x -> (
-            match List.find_opt (fun ((b : Ast.binding), _) -> b.name = x) c.bound with
-            | Some (_, ty) when held c ty = Surely -> Some ("`" ^ shown c.env x ^ "`")
-            | _ -> None)
-        | _ -> None
-      in
-      match List.filter_map buffer args with
-      | [] -> Printf.sprintf "`%s`'s task holds a buffer" (shown c.env f)
-      | bs ->
-          Printf.sprintf "`%s`'s task holds %s" (shown c.env f) (String.concat " and " bs))
-  | Vector (x :: _) | Task_of x -> task_holds c x
-  | Var x -> Printf.sprintf "`%s` holds a buffer" (shown c.env x)
-  | _ -> "this task holds a buffer"
-
-(* What stops a task, said of the task [e]. *)
-let stopped c e why =
-  if why = raced || why = ended then task_holds c e ^ ", and " ^ why else why
-
-(* The task the call [e] makes is of the kind [m]. *)
-let joined c (e : Ast.expr) m =
-  let fail why = Diagnostic.fail (Diagnostic.make ~why:"buffer-held" Type e.span why) in
-  match kind_of c (List.assq e c.got) with
-  | Some k -> (
-      try unify c k m with
-      | Unify (Held why) -> fail (stopped c e why)
-      | Unify _ ->
-          fail
-            "this task holds a buffer, so it runs once, and goes where it may run \
-             again")
-  | None -> ()
-
-(* What Once needs of this check. *)
-let found c : Once.found =
-  {
-    binding = (fun b -> List.assq b c.bound);
-    pattern = (fun p -> List.assq p c.matched);
-    got = (fun e -> List.assq e c.got);
-    held = held c;
-    no_buffer = (fun ty why -> bufferless c (Bufferless why) ty);
-    gives_fn = (fun e -> holds_fn (zonk c (List.assq e c.got)));
-    hold_task = (fun e -> joined c e unique);
-    same_kind = (fun ty e -> Option.iter (joined c e) (kind_of c ty));
-    task_of =
-      (fun ty -> match resolve c ty with Con ("Task", [ a; _ ]) -> Some a | _ -> None);
-    state =
-      (fun n ->
-        match Env.find_opt n c.env.vars with
-        | Some s when Env.mem n c.env.changing && not (List.mem_assoc n c.locals) ->
-            Some s.ty
-        | _ -> None);
-    fn =
-      (fun f ->
-        match Env.find_opt f c.env.vars with
-        | Some s when not (List.mem_assoc f c.locals) ->
-            { reads = s.reads; lends = s.lends }
-        | _ -> Once.takes);
-    shown = shown c.env;
-    line = c.line;
-  }
-
 (* Type syntax: Int, [a], (-> a b c), {:key T}. [var] resolves a lowercase name.
    An arrow says whether its function acts: ->! does, ->? when the
    functions given do. A plain -> [given] as an argument takes no action; one
    that gives a function is plain, and fits where an action could go:
    [plain] makes its variable. *)
-let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?(kind = fun () -> shared)
-    env var (node : Reader.node) =
-  let parse_type ?(given = given) = parse_type ~given ~plain ~kind env var in
+let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
+    (node : Reader.node) =
+  let parse_type ?(given = given) = parse_type ~given ~plain env var in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
   in
@@ -1520,12 +1367,7 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?(kind = fun () -
     | Some { shape = Some t; holds_itself = false; _ } ->
         let args = Util.map_in_order (fun a -> parse_type a) args in
         substitute (Array.of_list args) (current env t)
-    | Some _ -> (
-        let args = Util.map_in_order (fun a -> parse_type a) args in
-        match (key, args) with
-        | "Buffer", [ a ] -> vector ~mode:unique a
-        | "Task", [ a ] -> Con ("Task", [ a; kind () ])
-        | _ -> Con (key, args))
+    | Some _ -> Con (key, Util.map_in_order (fun a -> parse_type a) args)
   in
   match node.form with
   | Symbol name when Analyze.is_upper name -> named name []
@@ -1540,8 +1382,6 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?(kind = fun () -
         | "->?" -> var "->?" span
         | _ -> if given then Types.plain else plain ()
       in
-      (* & marks a parameter only read, which Once checks. *)
-      let parts = fst (Once.strip 0 parts) in
       let parts = List.mapi (fun i p -> (i = List.length parts - 1, p)) parts in
       match
         List.rev
@@ -1584,7 +1424,7 @@ let written_type c w =
         Hashtbl.add vars v t;
         t
   in
-  parse_type ~kind:(fun () -> fresh c) c.env var w
+  parse_type c.env var w
 
 let json c = Con (type_key c.env "vastra.json/Json", [])
 
@@ -1633,7 +1473,7 @@ let describe c (w : Reader.node) ty : Shape.t =
     | Con ("Float", []) -> Float
     | Con ("String", []) -> String
     | Con ("Bool", []) -> Bool
-    | Con ("Vector", [ a; m ]) when resolve c m = shared -> Vector (go a)
+    | Con ("Vector", [ a ]) -> Vector (go a)
     | Con ("Option", [ a ]) -> Option (go a)
     | Record row -> Record (fields row)
     | t when t = json c -> Json
@@ -1796,7 +1636,6 @@ and infer_kind c (e : Ast.expr) =
   | Vector items ->
       let elem = fresh c in
       List.iter (fun (i : Ast.expr) -> unify_at c elem (infer c i) i.span Element) items;
-      c.got <- (e, elem) :: c.got;
       vector elem
   | Record fields ->
       let typed = Util.map_in_order (fun (k, v) -> (k, infer c v)) fields in
@@ -1813,7 +1652,6 @@ and infer_kind c (e : Ast.expr) =
          a key that may be missing. Other keys cannot be missing; the
          types rule it out. *)
       let found = read_at c (infer c target) path in
-      c.got <- (e, found) :: c.got;
       if List.exists (function Ast.At _ -> true | Key (k, _) -> Util.may_miss k) path
       then
         Con ("Option", [ found ])
@@ -1879,8 +1717,7 @@ and infer_kind c (e : Ast.expr) =
   | Task_of x -> (
       let ty = infer c x in
       let result = fresh c in
-      let task = Con ("Task", [ result; fresh c ]) in
-      c.got <- (e, task) :: c.got;
+      let task = Con ("Task", [ result ]) in
       match resolve c ty with
       | Con ("Task", _) ->
           unify_at c task ty x.span Awaited;
@@ -1896,7 +1733,7 @@ and infer_kind c (e : Ast.expr) =
                ^ show_with (namer_of c) (zonk c other))))
   | Run task ->
       let result = fresh c in
-      unify_at c (Con ("Task", [ result; fresh c ])) (infer c task) task.span Awaited;
+      unify_at c (Con ("Task", [ result ])) (infer c task) task.span Awaited;
       result
   | Copy { value; _ } -> infer c value
   | Let { bindings; body; how } -> let_ c ~how e bindings body
@@ -1950,10 +1787,7 @@ and infer_kind c (e : Ast.expr) =
                   "no step of this with gives a value this clause takes")
          | None -> ());
       Option.get !result
-  | Call { func; args } ->
-      let ty = infer_call c func args e.span in
-      c.got <- (e, ty) :: c.got;
-      ty
+  | Call { func; args } -> infer_call c func args e.span
   | Quote _ -> con "Form"
   | Quasi q ->
       let rec template = function
@@ -2017,13 +1851,7 @@ and let_ c ~how (e : Ast.expr) bindings body =
       let made = c.making in
       c.making <- made @ making;
       c.level <- c.level - 1;
-      (* What a local function uses twice holds no buffer, in each use. *)
-      (match value.kind with
-      | Fn _ ->
-          let self = if how = Recursive then Some b.name else None in
-          ignore (Once.check ?self (found c) value);
-          generic c value ty
-      | _ -> monomorphic c ty);
+      (match value.kind with Fn _ -> generic c value ty | _ -> monomorphic c ty);
       c.bound <- (b, ty) :: c.bound;
       let scheme = generalize c ty in
       c.made <- (scheme, made) :: c.made;
@@ -2149,8 +1977,7 @@ and no_key_into_collection c ty key span =
          (Printf.sprintf "a step into a %s is %s, not a key like :%s" kind step key))
   in
   match resolve c ty with
-  | Con ("Vector", [ _; m ]) ->
-      fail (if resolve c m = unique then "buffer" else "vector") "an index (an Int)"
+  | Con ("Vector", _) -> fail "vector" "an index (an Int)"
   | Con ("Dict", _) -> fail "dictionary" "one of its keys"
   | _ -> ()
 
@@ -2171,8 +1998,8 @@ and element_at c ty (index : Ast.expr) =
           (Diagnostic.make ~why:"paths" Syntax index.span
              "a map's key in a path is written as a keyword, like :name")
     | _ ->
-        let elem = fresh ~constr:(Bufferless "a vector cannot hold a buffer") c in
-        unify_at c (vector ~mode:(fresh c) elem) ty index.span Path_step;
+        let elem = fresh c in
+        unify_at c (vector elem) ty index.span Path_step;
         (int, elem)
   in
   unify_at c key (infer c index) index.span Path_key;
@@ -2308,9 +2135,7 @@ and call_type c (func : Ast.expr) func_ty name args span =
     List.iteri
       (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
-        try unify_at c param found arg.span (Argument { index; func = name; origin })
-        with Diagnostic.Error d when d.message = raced || d.message = ended ->
-          Diagnostic.fail { d with message = stopped c arg d.message })
+        unify_at c param found arg.span (Argument { index; func = name; origin }))
       (List.combine params args)
   in
   match resolve c func_ty with
@@ -2363,7 +2188,7 @@ and call_type c (func : Ast.expr) func_ty name args span =
 (* A native's type: every lowercase name is a variable; integer, number,
    comparable and equatable (optionally followed by digits) are constrained
    ones, and so is child, a child of the html (Html msg). *)
-let native_scheme ?(name = "") env (node : Reader.node) =
+let native_scheme env (node : Reader.node) =
   let vars = ref [] in
   let rec var name span =
     match List.assoc_opt name !vars with
@@ -2390,14 +2215,6 @@ let native_scheme ?(name = "") env (node : Reader.node) =
         vars := (name, (g, constr)) :: !vars;
         Gen g
   in
-  (* A parameter the native only reads is written &T. *)
-  let node, reads =
-    match node.form with
-    | List (({ form = Symbol ("->" | "->!" | "->?"); _ } as arrow) :: parts) ->
-        let parts, reads = Once.strip 0 parts in
-        ({ node with form = List (arrow :: parts) }, reads)
-    | _ -> (node, [])
-  in
   let arrows = ref 0 in
   let plain () =
     incr arrows;
@@ -2413,47 +2230,17 @@ let native_scheme ?(name = "") env (node : Reader.node) =
     | List items -> { n with form = List (List.map untold items) }
     | _ -> n
   in
-  (* Each task's kind its own variable: a task holding a buffer may go where
-     one holding none can. *)
-  let kind () =
-    incr arrows;
-    var ("~task" ^ string_of_int !arrows) node.span
-  in
-  let ty = parse_type ~plain ~kind env var (untold node) in
+  let ty = parse_type ~plain env var (untold node) in
   let told =
     Option.map
       (fun t ->
         let g = match var "told" node.span with Gen g -> g | _ -> assert false in
-        (g, parse_type ~plain ~kind env var t))
+        (g, parse_type ~plain env var t))
       !told
   in
   let a = Array.make (List.length !vars) None in
   List.iter (fun (_, (g, k)) -> a.(g) <- k) !vars;
-  (* Vectors, buffers and dictionaries hold no buffers. A task may, unless
-     what it is given to may stop it, losing the buffer. *)
-  let stops =
-    match name with
-    | "task/race" | "task/first-of" -> Some raced
-    | "macro/later" | "macro/later-dropping" -> Some ended
-    | _ -> None
-  in
-  let rec inside why = function
-    | Gen g -> if a.(g) = None then a.(g) <- Option.map (fun w -> Bufferless w) why
-    | Con ("Vector", [ t; _ ]) -> inside (Some "a vector cannot hold a buffer") t
-    | Con ("Dict", ts) -> List.iter (inside (Some "a dictionary cannot hold a buffer")) ts
-    | Con ("Task", [ a; m ]) ->
-        inside why a;
-        inside (if stops = None then why else stops) m
-    | Con (_, ts) -> List.iter (inside why) ts
-    | Fun (ps, r, _) -> List.iter (inside None) (r :: ps)
-    | Record r -> inside why r
-    | Row_extend (_, t, r) ->
-        inside why t;
-        inside why r
-    | _ -> ()
-  in
-  inside None ty;
-  { vars = a; ty; holds = []; reads; lends = []; told }
+  { vars = a; ty; holds = []; told }
 
 type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
 
@@ -2687,22 +2474,6 @@ let rec share c ty old =
         Record (row r)
     | _ -> ty
 
-(* Each vector or buffer in [ty], outside functions, a vector: at the top
-   level nothing comes after to make it a buffer. So with [tasks], after
-   Once, is each task holding none. *)
-let rec as_vectors ?(tasks = false) c ty =
-  let as_vectors = as_vectors ~tasks in
-  match resolve c ty with
-  | Con ((("Vector" | "Task") as n), [ a; m ]) when n = "Vector" || tasks ->
-      (match resolve c m with Var _ -> unify c m shared | _ -> ());
-      as_vectors c a
-  | Con (_, ts) -> List.iter (as_vectors c) ts
-  | Record r -> as_vectors c r
-  | Row_extend (_, t, r) ->
-      as_vectors c t;
-      as_vectors c r
-  | _ -> ()
-
 (* A handler, of type (-> event (Option (-> r))): it takes window events,
    or the messages the file's page handlers and views share. It ends with
    Unit, or with a task its @s made that gives Unit. *)
@@ -2731,7 +2502,7 @@ let handles c env (handler : Ast.expr) ~waits ty =
           | Fun ([], r, _) ->
               (* A handler that waits is a task; its value is what the task gives. *)
               let value =
-                match resolve c r with Con ("Task", [ a; _ ]) when waits -> a | r -> r
+                match resolve c r with Con ("Task", [ a ]) when waits -> a | r -> r
               in
               (match resolve c value with Con ("Task", _) -> unrun () | _ -> ());
               dropped c handler.span value "this handler's last line"
@@ -2757,9 +2528,8 @@ let viewed c env (place : Ast.expr) place_ty (draw : Ast.expr) draw_ty =
       let m = fresh c in
       unify_at c (Con (html, [ m ])) result draw.span View_html;
       messages c m draw.span
-  (* The window only reads its pixels, copying them at once: a buffer too. *)
   | Con (w, []) when w = type_key env "vastra.window/Window" ->
-      unify_at c (vector ~mode:(fresh c) (con "U32")) result draw.span View_pixels
+      unify_at c (vector (con "U32")) result draw.span View_pixels
   | other ->
       Diagnostic.fail
         (Diagnostic.make ~why:"views" Type place.span
@@ -2861,25 +2631,6 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   settle c;
   (match top with Def { name; value; _ } -> named_right c name value ty | _ -> ());
   c.level <- 0;
-  as_vectors c ty;
-  let fn =
-    match top with
-    | Def { name; value = { kind = Fn _; _ } as e; _ } ->
-        Once.check ~self:name.name (found c) e
-    | Def { name; value = e; _ } -> Once.check ~named:(name.name, changing) (found c) e
-    | Expr e | On { handler = e; _ } -> Once.check (found c) e
-    | View { draw = e; _ } -> Once.check ~view:true (found c) e
-    | _ -> Once.takes
-  in
-  as_vectors ~tasks:true c ty;
-  (* A buffer lives only while code runs. *)
-  (match top with
-  | Def { name; _ } when held c ty = Surely && not changing ->
-      Diagnostic.fail
-        (Diagnostic.make ~why:"buffer-held" Type name.name_span
-           "a definition cannot hold a buffer: a buffer lives only while code runs"
-        |> Diagnostic.note "buffer/freeze gives it as a vector")
-  | _ -> ());
   (match top with
   | Def { value = { kind = Fn _; _ } as fn; _ } | Expr ({ kind = Fn _; _ } as fn) ->
       generic c fn ty
@@ -2924,15 +2675,14 @@ let check ~general ~use ~disputed c (top : Ast.top) =
               (Types.show_scheme ~plain:true ~shown:(shown c.env) scheme))
         |> Diagnostic.note
              "set! changes it, so it holds one type: give it a starting value fixing it")
-  | _, scheme -> ({ scheme with reads = fn.reads; lends = fn.lends }, env)
+  | _, scheme -> (scheme, env)
 
 (* [general]: an expression's most general type, as :type shows it without
    running it. [use]: how an error names this check, if it fixes a name's
-   unknown, and [disputed], the unknowns a file fixes otherwise. [line]:
-   the line of a byte of the source, for Once. Also gives the environment with
-   what it fixed. *)
-let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use ~line env top =
-  let c = { (checker env) with opened; line } in
+   unknown, and [disputed], the unknowns a file fixes otherwise. Also gives
+   the environment with what it fixed. *)
+let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
+  let c = { (checker env) with opened } in
   try check ~general ~use ~disputed c top
   with Diagnostic.Error d when opened = None -> (
     (* An error that a fixed unknown taken as open would not make disagrees
@@ -2946,7 +2696,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use ~line env to
         c.named []
     in
     let over (u, _, _) =
-      match check_expr ~general ~disputed ~opened:u ~use ~line env top with
+      match check_expr ~general ~disputed ~opened:u ~use env top with
       | _ -> true
       | exception Diagnostic.Error _ -> false
     in

@@ -17,17 +17,6 @@ name, and a call that gives it one that acts shows the !:
   (map hit! [1 2 3])                                 ; refused
   (map! hit! [1 2 3])
 
-## buffer-used-up
-A buffer is a vector that one name holds, so set and update change it in
-place instead of copying it: once they have used the name, nothing can still
-see the old value, and no one can tell. A second use would see it
-changed, so it is refused where it comes.
-
-  (let after (set screen 0 9))
-  [screen after]                     ; refused: set used screen up
-  [after]                            ; what set gave back
-  (buffer/freeze screen)             ; or a vector, which any number can hold
-
 ## task-run-by-at
 A task is a value that describes work, such as reading a file or the clock.
 @ runs it where it is written and gives its result, and the lines after it
@@ -435,15 +424,6 @@ uses fix; a part nothing fixes is written on its let.
   (set! log 5)                      ; refused: log holds a vector
   (let log::[String] [])            ; the type, written
 
-## buffer-held
-A buffer is changed in place, so only one place holds it: a function
-made inside can't hold one from outside, a vector, a dictionary or a task
-can't hold one, and a definition can't keep one, since it lives only while
-code runs. buffer/freeze gives a vector, which any of these can hold.
-
-  (let screen (buffer/repeat 3 0))  ; refused: a definition holds no buffer
-  (let screen (buffer/freeze (buffer/repeat 3 0)))
-
 ## later
 @(later task [pattern ...] ...) starts a task without waiting for it; its
 clauses run as a handler does when it ends, matching what it gives, and
@@ -498,8 +478,8 @@ constructor decodes from the word written after it.
 
 ## parallel
 par/let runs its bindings together, and ^name is the parallel version of
-name. Bindings that run together can't use each other, wait for a
-task, or share a buffer; what one needs is named in a let around them.
+name. Bindings that run together can't use each other or wait for a
+task; what one needs is named in a let around them.
 
   (par/let [a (f x) b (g a)] (+ a b))             ; refused: b uses a
   (let a (f x))

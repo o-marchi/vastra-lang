@@ -424,6 +424,9 @@ let all =
           of_list
             (List.init (max 0 (small (Z.sub b a))) (fun i -> Int (Z.add a (Z.of_int i))))
       | _ -> wrong "range");
+    fn "repeat" (function
+      | [ Int n; x ] -> Vector (Array.make (max 0 (small n)) x)
+      | _ -> wrong "repeat");
     fn "map" (function
       | [ f; Vector v ] -> Vector (Array.map (fun x -> call f [ x ]) v)
       | _ -> wrong "map");
@@ -502,20 +505,6 @@ let all =
           in
           Record [ ("ok", pick "Ok"); ("err", pick "Err") ]
       | _ -> wrong "result/partition");
-    (* Buffers: freeze gives the buffer's own array, which no one can
-       change any more, since freeze uses the buffer up; to-vector copies it,
-       since the buffer lives on. *)
-    fn "buffer/repeat" (function
-      | [ Int n; x ] -> Buffer (Array.make (max 0 (small n)) x)
-      | _ -> wrong "buffer/repeat");
-    vector "buffer/from" (fun v -> Buffer (Array.copy v));
-    fn "buffer/freeze" (function [ Buffer v ] -> Vector v | _ -> wrong "buffer/freeze");
-    fn "buffer/to-vector" (function
-      | [ Buffer v ] -> Vector (Array.copy v)
-      | _ -> wrong "buffer/to-vector");
-    fn "buffer/copy" (function
-      | [ Buffer v ] -> Buffer (Array.copy v)
-      | _ -> wrong "buffer/copy");
     (* Dictionaries *)
     ("dict/empty", Dict []);
     fn "dict/insert" (function

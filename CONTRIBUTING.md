@@ -24,7 +24,6 @@
 | `lib/pretty.ml` | Values and types laid out for a width, or on one line |
 | `lib/types.ml`, `lib/infer.ml` | Types; Hindley–Milner inference with rows and constraints |
 | `lib/exhaustive.ml` | Missing and unreachable `match` clauses |
-| `lib/once.ml` | A name holding a buffer is used once on each path |
 | `lib/clock.ml` | The clock and the native timers, which the interpreter, built programs and a window's frames run |
 | `lib/value.ml`, `lib/builtins.ml`, `lib/eval.ml` | Values, natives (stopping tasks), the interpreter |
 | `lib/session.ml` | A submission end to end: scopes, modules, macros, redefinition |

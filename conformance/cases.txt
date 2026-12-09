@@ -387,14 +387,14 @@ a
   default)
 [(first-or [7] 0) (first-or [] 0)]
 
-;;; file: a-buffer-set-in-a-branch
+;;; file: a-vector-set-in-a-branch
 (fn mark [n]
-  (let cells (buffer/repeat 3 0))
+  (let cells (repeat 3 0))
   (let marks 0)
   (if (> n 0)
     (do (set cells 0 n) (set marks 1))
     unit)
-  {:cells (buffer/freeze cells) :marks marks})
+  {:cells cells :marks marks})
 (mark 7)
 (mark 0)
 
@@ -2023,81 +2023,57 @@ cond
 ;;; file: get-is-not-a-value
 (map get [[1]])
 
-;; Buffers: vectors one name holds.
-;;; file: buffers-take-a-vectors-paths
-(buffer/repeat 3 0)
-(set (buffer/repeat 3 0) 1 7)
-(set (buffer/repeat 3 0) 3 7)
-(set (buffer/repeat 3 0) 9 7)
-(update (buffer/from [1 2 3]) 0 inc)
-(get (buffer/from [1 2 3]) 1)
-(get (buffer/from [1 2 3]) 5)
-(set {:depth (buffer/repeat 2 0.0) :color (buffer/repeat 2 0)} :depth 0 1.5)
-(buffer/freeze (buffer/from [1 2]))
-(buffer/to-vector (buffer/from [1 2]))
-(fn [n] (buffer/repeat n 0.0))
+;; Vectors, written in place while one place holds them.
+;;; file: repeat-makes-a-vector
+(repeat 3 0)
+(repeat 0 0)
+(repeat -1 0)
+(set (repeat 3 0) 1 7)
+(set (repeat 3 0) 3 7)
+(set (repeat 3 0) 9 7)
+(set {:depth (repeat 2 0.0) :color (repeat 2 0)} :depth 0 1.5)
+(fn [n] (repeat n 0.0))
 (fn tally [rolls]
-  (buffer/freeze
-    (reduce (fn [counts roll] (update counts (dec roll) inc))
-            (buffer/repeat 6 0)
-            rolls)))
+  (reduce (fn [counts roll] (update counts (dec roll) inc))
+          (repeat 6 0)
+          rolls))
 (tally [3 6 6 1 3 6])
 
-;;; repl: a-buffer-given-back-is-kept-as-a-vector
-(buffer/repeat 2 5)
-(conj *1 6)
-:type *2
-
-;;; file: buffer-step-of-the-wrong-kind
-(set (buffer/repeat 2 0) :first 1)
-
-;;; file: other-functions-take-vectors
-(count (buffer/repeat 2 0))
-
-;;; file: a-buffer-is-used-once
+;;; file: a-vector-read-after-a-set-is-copied
 (do
-  (let screen (buffer/repeat 3 0))
+  (let screen (repeat 3 0))
   (let after (set screen 0 9))
   [screen after])
-
-;;; file: a-buffer-handed-on-read-and-used-on-each-path
 (do
-  (let screen (buffer/repeat 3 0))
-  (set screen 0 9)
-  (update screen 1 inc)
-  (buffer/freeze screen))
-(do
-  (let s (buffer/from [1 2 3]))
-  (buffer/freeze (set s 0 (option/or (get s 2) 0))))
-(do
-  (let s (buffer/from [1 2 3]))
-  (if (> (option/or (get s 0) 0) 0)
-    (buffer/freeze (set s 0 0))
-    (buffer/freeze s)))
-(do
-  (let s (buffer/repeat 2 0))
-  (match (Some 5)
-    [(Some x) (buffer/freeze (set s 0 x))]
-    [None (buffer/freeze s)]))
-
-;;; file: a-buffer-given-twice
-(do
-  (let s (buffer/repeat 3 0))
-  [(buffer/freeze s) (buffer/freeze s)])
-
-;;; file: a-buffer-read-after-its-use
-(do
-  (let s (buffer/repeat 3 0))
+  (let s (repeat 3 0))
   (let t (set s 0 1))
   (get s 0))
-
-;;; file: a-buffer-used-in-one-branch-is-used-after
 (do
-  (let s (buffer/repeat 3 0))
+  (let s (repeat 3 0))
   (let t (if true (set s 0 1) s))
-  (get s 0))
+  {:s s :t t})
 
-;;; file: a-path-into-a-parameter-takes-a-vector-or-a-buffer
+;;; file: a-vector-set-on-each-path
+(do
+  (let screen (repeat 3 0))
+  (set screen 0 9)
+  (update screen 1 inc)
+  screen)
+(do
+  (let s [1 2 3])
+  (set s 0 (option/or (get s 2) 0)))
+(do
+  (let s [1 2 3])
+  (if (> (option/or (get s 0) 0) 0)
+    (set s 0 0)
+    s))
+(do
+  (let s (repeat 2 0))
+  (match (Some 5)
+    [(Some x) (set s 0 x)]
+    [None s]))
+
+;;; file: a-path-into-a-parameter-takes-a-vector
 (fn at [screen i] (option/or (get screen i) 0.0))
 (fn plot [screen i z c]
   (if (> z (option/or (get screen :depth i) 0.0))
@@ -2105,64 +2081,45 @@ cond
     screen))
 (fn copy-cell [from to i] (set to i (option/or (get from i) 0)))
 (at [1.0 2.0] 1)
-(at (buffer/from [1.0 2.0]) 1)
-(plot {:depth [0.0 0.0] :color [0 0]} 1 0.5 7)
-(plot {:depth (buffer/repeat 2 0.0) :color [0 0]} 1 0.5 7)
-(copy-cell [1 2] (buffer/repeat 2 0) 1)
+(plot {:depth (repeat 2 0.0) :color [0 0]} 1 0.5 7)
+(copy-cell [1 2] (repeat 2 0) 1)
 (fn [v w] (= (set v 0 1) (set w 0 1)))
 
-;;; file: a-function-reads-or-takes-what-it-is-given
+;;; file: a-function-reads-or-writes-what-it-is-given
 (fn at [screen i] (option/or (get screen i) 0.0))
 (fn clear [screen i] (set screen i 0.0))
 (do
-  (let s (buffer/from [1.0 2.0 3.0]))
+  (let s [1.0 2.0 3.0])
   (let x (at s 0))
   (set s (clear s 1))
-  {:x x :s (buffer/freeze s)})
+  {:x x :s s})
 (fn sum-from [b i acc]
   (if (< i 3) (sum-from b (inc i) (+ acc (option/or (get b i) 0))) acc))
 (fn fill [b i] (if (< i 3) (fill (set b i i) (inc i)) b))
 (do
-  (let b (buffer/from [1 2 3]))
+  (let b [1 2 3])
   (let total (sum-from b 0 0))
-  {:total total :b (buffer/freeze b)})
-(buffer/freeze (fill (buffer/repeat 3 0) 0))
-buffer/to-vector
-(do
-  (let b (buffer/from [1 2 3]))
-  (let v (buffer/to-vector b))
-  {:v v :b (buffer/freeze (set b 0 9))})
+  {:total total :b b})
+(fill (repeat 3 0) 0)
 (fn twice [f x] (f (f x)))
-(buffer/freeze (twice (fn [b] (set b 0 1)) (buffer/repeat 2 0)))
+(twice (fn [b] (set b 0 1)) (repeat 2 0))
 
-;;; file: a-function-that-takes-uses-a-buffer-up
+;;; file: a-function-that-writes-is-given-a-copy-of-what-is-read-after
 (fn clear [screen i] (set screen i 0.0))
 (do
-  (let s (buffer/from [1.0 2.0 3.0]))
+  (let s [1.0 2.0 3.0])
   (let t (clear s 1))
-  (get s 0))
+  [s t])
 
-;;; file: a-vector-or-buffer-used-twice-is-a-vector
-(fn mark [screen]
-  (let after (set screen 0 9))
-  [screen after])
-(fn keep [v] (fn [i] (get v i)))
-
-;;; file: a-function-on-vectors-is-not-given-a-buffer
-(fn mark [screen]
-  (let after (set screen 0 9))
-  [screen after])
-(mark (buffer/repeat 3 0))
-
-;;; file: a-function-cannot-use-up-a-buffer-from-outside
+;;; file: a-function-made-inside-writes-a-copy-of-what-it-holds
 (do
-  (let screen (buffer/repeat 3 0))
-  (map (fn [i] (option/or (get (set screen i 7) i) 0)) [0 1 2]))
+  (let screen (repeat 3 0))
+  {:each (map (fn [i] (set screen i 7)) [0 1 2]) :screen screen})
 
-;;; file: for-cannot-use-up-a-buffer-from-outside
+;;; file: for-writes-a-copy-of-a-vector-from-outside
 (do
-  (let screen (buffer/repeat 3 0))
-  (for [i [0 1 2]] (option/or (get (set screen i 7) i) 0)))
+  (let screen (repeat 3 0))
+  {:each (for [i [0 1 2]] (set screen i 7)) :screen screen})
 
 ;;; run: a-native-given-as-a-function
 natives.vas
@@ -2173,248 +2130,166 @@ natives.vas
 @(console/print (str (reduce + 0 [1 2 3]) " " (reduce max 0.5 [0.25 1.5])))
 @(console/print (str (map inc [1 2])))
 
-;;; file: part-of-a-map-is-lent-to-a-function-that-reads-it
+;;; file: part-of-a-map-given-to-a-function-that-reads-it
 (fn at [m i] (option/or (get m i) 0))
 (fn ends [g] (+ (at (get g :scent) 0) (at (:scent g) 2)))
 (do
-  (let g {:scent (buffer/from [1 2 3]) :n 0})
+  (let g {:scent [1 2 3] :n 0})
   (let total (ends g))
-  (buffer/freeze (set (get (set g :n total) :scent) 0 total)))
+  (set (get (set g :n total) :scent) 0 total))
 
-;;; file: a-function-given-as-an-argument-keeps-its-&
-(fn add-at [g acc i] (+ acc (option/or (get g i) 0)))
-(fn twice [visit::(-> &(Buffer Int) a Int a) g acc]
-  (visit g (visit g acc 0) 1))
-(fn again [visit::(-> &(Buffer Int) Int Int Int) g] (twice visit g 0))
-(do
-  (let b (buffer/from [5 6]))
-  (let total (again add-at b))
-  (buffer/freeze (set b 0 total)))
-
-;;; file: a-function-that-takes-does-not-fit-an-&
-(fn twice [visit::(-> &(Buffer Int) Int Int) g] (visit g (visit g 0)))
-(twice (fn [b n] (option/or (get (buffer/freeze b) 0) n)) (buffer/repeat 2 0))
-
-;;; file: a-function-made-inside-reads-a-buffer-from-outside
+;;; file: a-function-made-inside-reads-a-vector-from-outside
 (fn draw-rain [frame g]
   (reduce (fn [frame i] (set frame i (option/or (get g :drops i) 0)))
           frame (range 0 (get g :raining))))
 (fn rows [g] (par/map (fn [i] (option/or (get g :scent i) 0)) [0 1 2]))
-(buffer/freeze (draw-rain (buffer/repeat 3 0) {:drops (buffer/from [7 8 9]) :raining 2}))
-(rows {:scent (buffer/from [1 2 3])})
+(draw-rain (repeat 3 0) {:drops [7 8 9] :raining 2})
+(rows {:scent [1 2 3]})
 (do
-  (let screen (buffer/from [4 5 6]))
+  (let screen [4 5 6])
   (let peek (fn [i] (option/or (get screen i) 0)))
   (let seen (map peek [0 2]))
   (let first (peek 0))
-  {:seen seen :screen (buffer/freeze (set screen 0 first))})
+  {:seen seen :screen (set screen 0 first)})
 (fn keep [v] (fn [i] (get v i)))
 
-;;; file: a-function-reads-a-buffer-only-while-it-is-unchanged
+;;; file: a-function-made-inside-reads-the-vector-as-it-was
 (do
-  (let screen (buffer/repeat 3 0))
+  (let screen (repeat 3 0))
   (let peek (fn [i] (get screen i)))
   (let after (set screen 0 9))
-  (peek 0))
+  {:peek (peek 0) :after after})
 
-;;; file: a-call-takes-what-the-function-given-with-it-reads
-(fn spread [g::{:x (Buffer Int)} n]
-  (reduce (fn [g2 i] (set g2 :x i (option/or (get g :x 0) 0))) g (range 0 n)))
+;;; file: a-call-copies-what-the-function-given-with-it-reads
+(fn spread [g n]
+  (reduce (fn [g2 i] (set g2 :x i (inc (option/or (get g :x 0) 0)))) g (range 0 n)))
+(spread {:x [5 0 0]} 3)
 
-;;; file: a-function-reading-a-buffer-is-not-given-back
-(fn reader [g::{:drops (Buffer Int)}] (fn [i] (get g :drops i)))
-
-;;; file: a-function-reading-a-buffer-is-not-stored
-(fn readers [b::(Buffer Int)] {:peek (fn [i] (get b i))})
-
-;;; file: a-call-may-not-give-back-a-function-reading-a-buffer
-(fn id [f] f)
-(fn peek [b::(Buffer Int)] ((id (fn [i] (get b i))) 0))
-
-;;; run: the-code-after-an-@-holds-its-functions-buffers
+;;; run: the-code-after-an-@-writes-its-functions-vectors
 frames.vas
 ;;;; file: frames.vas
 (ns frames (:require [vastra.console :as console]))
 (fn frame [world n]
   (if (= n 0)
-    (buffer/freeze world)
+    world
     (do
       (let t @(task/succeed n))
       @(frame (update world 0 #(+ % t)) (dec n)))))
-(fn f [b] (+ @(task/succeed 1) (option/or (get (buffer/freeze b) 0) 0)))
-(fn make [n] (task/succeed (buffer/repeat n 0)))
-(fn later-made [n] (let _ @(task/succeed n)) (buffer/repeat n 1))
-@(console/print (str @(frame (buffer/repeat 2 0) 3)))
-@(console/print (str @(f (buffer/from [4]))))
-(fn use-made [] (let made @(make 2)) (buffer/freeze (set made 0 7)))
+(fn f [b] (+ @(task/succeed 1) (option/or (get b 0) 0)))
+(fn make [n] (task/succeed (repeat n 0)))
+(fn later-made [n] (let _ @(task/succeed n)) (repeat n 1))
+@(console/print (str @(frame (repeat 2 0) 3)))
+@(console/print (str @(f [4])))
+(fn use-made [] (let made @(make 2)) (set made 0 7))
 @(console/print (str @(use-made)))
 (let fresh (later-made 2))
-@(console/print (str [(buffer/freeze @fresh) (buffer/freeze @fresh)]))
+@(console/print (str [@fresh @fresh]))
 
-;;; file: a-name-whose-task-holds-a-buffer-says-so
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
-(let plain (task/succeed 3))
-
-;;; file: a-read-after-an-@-in-a-branch-holds-the-buffer
-(fn f [w::(Buffer Int) wait]
-  (let n (if wait (do (let t @(task/succeed 1)) (+ t (option/or (get w 0) 0))) 2))
-  (buffer/freeze (set w 1 n)))
-
-;;; file: a-task-holding-a-buffer-is-used-once
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
+;;; run: a-task-run-twice-gives-each-run-its-value
+twice.vas
+;;;; file: twice.vas
+(ns twice (:require [vastra.console :as console]))
 (fn twice []
-  (let next (frame (buffer/repeat 2 0)))
-  (let a @next)
-  (let b @next)
-  [a b])
-
-;;; file: a-task-giving-a-buffer-it-was-given-is-used-once
-(fn twice []
-  (let t (task/succeed (buffer/repeat 2 0)))
+  (let t (task/succeed (repeat 2 0)))
   (let a @t)
   (let b @t)
-  [(buffer/freeze a) (buffer/freeze b)])
+  [(set a 0 1) b])
+@(console/print (str @(twice)))
 
-;;; file: a-race-cannot-stop-a-task-holding-a-buffer
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
-(fn f [w::(Buffer Int)] @(task/race (task/map (frame w) count) (task/succeed 0)))
+;;; run: a-race-may-stop-a-task-that-writes-a-vector
+race.vas
+;;;; file: race.vas
+(ns race (:require [vastra.console :as console]))
+(fn frame [world] (let t @(task/succeed 1)) (set world 0 t))
+(fn f [w] @(task/race (task/map (frame w) count) (task/succeed 0)))
+(let w [0 0])
+@(console/print (str @(f w) " " w))
 
-;;; file: a-timeout-cannot-stop-a-task-holding-a-buffer
-(ns timeout (:require [vastra.clock :as clock]))
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
-(fn f [w::(Buffer Int)] @(clock/timeout 1.0 (frame w)))
-
-;;; file: first-of-cannot-stop-a-task-holding-a-buffer
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (buffer/freeze (set world 0 t)))
-(fn f [w::(Buffer Int)] @(task/first-of [(frame w)]))
-
-;;; file: later-cannot-take-a-task-holding-a-buffer
-(fn frame [world::(Buffer Int)] (let t @(task/succeed 1)) (let _ (set world 0 t)) unit)
-(fn start! [w::(Buffer Int)] @(later (frame w)))
-
-;;; file: the-code-after-an-@-holds-no-buffer-from-outside-its-function
-(fn f [w::(Buffer Int)]
-  (let g (fn [] (let t @(task/succeed 1)) (option/or (get w 0) t)))
-  @(g))
-
-;;; file: generic-code-passes-a-buffer-on
-(fn pick [c a b] (if c a b))
-(fn [x] [x x])
-(buffer/freeze (pick true (buffer/repeat 2 1) (buffer/repeat 2 0)))
-(buffer/freeze (-> (buffer/repeat 3 0) (set 0 1) (set 1 2)))
-(option/or (Some (buffer/repeat 1 5)) (buffer/repeat 1 0))
-
-;;; file: generic-code-using-a-value-twice-is-not-given-a-buffer
-(fn both [x] [x x])
-(both (buffer/repeat 2 0))
-
-;;; file: a-local-function-using-a-value-twice-is-not-given-a-buffer
-(do (let dup (fn [x] [x x])) (dup (buffer/repeat 2 0)))
-
-;;; file: a-function-given-a-buffer-uses-it-once
-((fn [x] {:a x :b x}) (buffer/repeat 2 0))
-
-;;; file: a-function-made-inside-holds-no-buffer
-(fn const [x] (fn [y] x))
-(const (buffer/repeat 2 0))
-
-;;; file: a-vector-holds-no-buffer
-(fn wrap [x] [x])
-(wrap (buffer/repeat 2 0))
-
-;;; file: a-buffer-holds-no-buffer
-(buffer/repeat 2 (buffer/repeat 2 0))
-
-;;; file: a-dictionary-holds-no-buffer
-(dict/insert 1 (buffer/repeat 2 0) dict/empty)
-
-
-;;; repl: a-function-redefined-to-take-rechecks-its-callers
-(fn peek [v] (option/or (get v 0) 0))
-(fn g [b] (let x (peek b)) (buffer/freeze (set b 0 x)))
-(fn peek [v] (option/or (get (set v 1 0) 0) 0))
-
-;;; file: a-par-let-binding-cannot-use-a-buffer-from-outside
+;;; file: a-vector-made-by-repeat-copies-a-row-it-writes
+(set (repeat 3 [0 0]) 0 1 9)
 (do
-  (let b (buffer/from [1 2 3]))
+  (let grid (repeat 2 (repeat 2 0)))
+  (set grid 1 0 5)
+  (set grid 0 1 7))
+
+;;; repl: a-function-redefined-to-write-is-given-copies-by-its-callers
+(fn peek [v] (option/or (get v 0) 0))
+(fn g [b] (let x (peek b)) (set b 0 x))
+(let v [1 2])
+(g v)
+(fn peek [v] (option/or (get (set v 1 0) 0) 0))
+(g v)
+v
+
+;;; file: a-par-let-binding-writes-a-copy-of-a-vector-from-outside
+(do
+  (let b [1 2 3])
   (par/let [x (option/or (get b 0) 0)
             c (set b 0 9)]
-    {:x x :b (buffer/freeze c)}))
+    {:x x :b b :c c}))
 
-;;; file: a-definition-holds-no-buffer
-(let screen (buffer/repeat 3 0))
-
-;;; run: the-files-state-may-hold-a-buffer
+;;; run: the-files-state-holds-a-vector-written-in-place
 state.vas
 ;;;; file: state.vas
 (ns state (:require [vastra.console :as console]))
 (type Msg Step Show)
-(let world {:cells (buffer/repeat 3 0) :steps 0})
+(let world {:cells (repeat 3 0) :steps 0})
 (let seen [])
 (fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
-(fn total [w] (reduce + 0 (buffer/to-vector (get w :cells))))
+(fn total [w] (reduce + 0 (get w :cells)))
 (fn step! [] (set! world (step world)))
 (on Step
   (step!)
-  (set! seen (buffer/to-vector (get world :cells)))
+  (set! seen (get world :cells))
   (set! world (step world)))
 (on Show @(console/print (str (total world) " " (get world :steps) " " seen)))
 (send! Step)
 (send! Step)
 (send! Show)
 
-;;; repl: the-prompt-reads-the-files-state-as-a-vector
+;;; repl: the-prompt-keeps-a-copy-of-the-files-state
 (ns app (:require [state]))
 state/world
 (set! state/world (state/step state/world))
 *2
 state/world
-(buffer/copy (get state/world :cells))
 (let snap state/world)
 (state/step state/world)
+snap
 ;;;; file: state.vas
 (ns state)
-(let world {:cells (buffer/repeat 2 0) :steps 0})
+(let world {:cells (repeat 2 0) :steps 0})
 (fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
 (fn step! [] (set! world (step world)))
 
-;;; file: a-handler-takes-the-state-only-to-set-it-back
-(type Msg Step Reset)
-(let world (buffer/repeat 3 0))
-(fn peek [w] (option/or (get w 0) 0))
+;;; run: the-files-state-is-copied-where-something-else-holds-it
+state.vas
+;;;; file: state.vas
+(ns state (:require [vastra.console :as console]))
+(type Msg Step Swap Wait Reset Show)
+(let world (repeat 3 0))
+(let before world)
 (let seen 0)
+(fn peek [w] (option/or (get w 0) 0))
+(fn slow [w] (let t @(task/succeed 1)) (set w 2 t))
+(fn reset! [] (set! world (repeat 3 7)))
 (on Step
   (let next (set world 0 1))
   (set! seen (peek next)))
-(on Reset (set! world (buffer/repeat 3 0)))
+(on Swap (set! before world))
+(on Wait (set! world @(slow world)))
+(on Reset (set! world (set world 1 (do (reset!) 1))))
+(on Show @(console/print (str world " " before " " seen)))
+(send! Step)
+(send! Show)
+(send! Swap)
+(send! Wait)
+(send! Show)
+(send! Reset)
+(send! Show)
 
-;;; file: two-names-of-the-state-would-share-its-buffers
-(type Msg Step Reset)
-(let world (buffer/repeat 3 0))
-(let before (buffer/repeat 3 0))
-(on Step (set! before world))
-(on Reset (set! world (buffer/repeat 3 0)))
-
-;;; file: a-definition-would-share-the-states-buffers
-(type Msg Step)
-(let world (buffer/repeat 3 0))
-(let before world)
-(on Step (set! world (set world 0 1)))
-
-;;; file: the-state-is-not-taken-across-an-@
-(type Msg Step)
-(let world (buffer/repeat 3 0))
-(fn slow [w::(Buffer Int)] (let t @(task/succeed 1)) (set w 0 t))
-(on Step (set! world @(slow world)))
-
-;;; file: the-state-is-not-taken-across-a-!-call
-(type Msg Step)
-(let world (buffer/repeat 3 0))
-(fn reset! [] (set! world (buffer/repeat 3 0)))
-(on Step (set! world (set world 0 (do (reset!) 1))))
-
-;;; file: triangles-drawn-into-buffers
-;; A game's triangles, drawn into a screen of buffers: a pixel is drawn where
+;;; file: triangles-drawn-into-vectors
+;; A game's triangles, drawn into a screen of vectors: a pixel is drawn where
 ;; it is nearer than what the screen shows there. The same code in C prints
 ;; the same rows and depth sum.
 (let width 16)
@@ -2473,28 +2348,20 @@ state/world
 
 (fn draw [triangles]
   (reduce (fn [screen t] (fill screen (:a t) (:b t) (:c t) (:color t)))
-          {:depth (buffer/repeat (* width height) 0.0) :color (buffer/repeat (* width height) 0)}
+          {:depth (repeat (* width height) 0.0) :color (repeat (* width height) 0)}
           triangles))
 
 (do
-  (let screen (-> (draw [{:a (v 1.5 0.5 0.25) :b (v 14.2 2.7 0.25) :c (v 3.1 9.4 0.5) :color 1}
+  (let screen (draw [{:a (v 1.5 0.5 0.25) :b (v 14.2 2.7 0.25) :c (v 3.1 9.4 0.5) :color 1}
                          {:a (v 6.0 -2.0 0.6) :b (v 17.5 8.0 0.1) :c (v 2.25 7.75 0.3) :color 2}
                          {:a (v 12.0 1.0 0.9) :b (v 13.0 3.0 0.9) :c (v 9.5 4.5 0.9) :color 3}
-                         {:a (v 0.0 0.0 1.0) :b (v 0.0 9.0 1.0) :c (v 15.0 0.0 1.0) :color 4}])
-                  (update :depth buffer/freeze)
-                  (update :color buffer/freeze)))
+                         {:a (v 0.0 0.0 1.0) :b (v 0.0 9.0 1.0) :c (v 15.0 0.0 1.0) :color 4}]))
   (str (string/join "\n"
          (map (fn [y] (string/join "" (map to-string (take width (drop (* y width) (:color screen))))))
               (range 0 height)))
        "\n"
        (sum (map (fn [d] (to-int (* d 1000000.0))) (:depth screen)))
        "\n"))
-
-;;; file: a-map-holding-a-buffer-is-used-once
-(do
-  (let screen {:depth (buffer/repeat 2 0.0) :color (buffer/repeat 2 0)})
-  {:color (:color screen) :depth (:depth screen)})
-
 
 ;;; file: threading-and-for
 (-> {:n 1} (update :n inc) :n)
@@ -2794,7 +2661,7 @@ person
 :save /dev/stdout
 
 ;;; file: unknown-name-lists-its-group
-(buffer)
+(bit)
 
 ;;; file: a-qualified-name-is-suggested-by-its-own-name
 (string/repeat "a" 3)
@@ -4141,31 +4008,31 @@ window.vas
     unit))
 (view screen [0xff0000ff])
 
-;;; run: a-window-view-gives-a-buffer-it-reads
+;;; run: a-window-view-gives-a-vector-it-reads
 window.vas
 ;;;; file: window.vas
-; The view gives the file's buffer, which the window reads as it is.
+; The view gives the file's vector, which the window reads as it is.
 (ns app (:require [vastra.window :as window] [vastra.console :as console]))
-(let frame {:pixels (buffer/repeat 12 (to-u32 0)) :n 0})
+(let frame {:pixels (repeat 12 (to-u32 0)) :n 0})
 (let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
                              window/describe-error))
 (on (window/Frame _ _)
   (set! frame (-> frame (set :pixels (get frame :n) (to-u32 0xff0000ff)) (update :n inc)))
   (if (= (get frame :n) 3)
-    (do @(console/print (str (buffer/to-vector (get frame :pixels)))) @(window/close screen))
+    (do @(console/print (str (get frame :pixels))) @(window/close screen))
     unit))
 (view screen (get frame :pixels))
 
 ;;; run: what-a-view-makes-is-made-again-but-not-what-a-handler-keeps
 window.vas
 ;;;; file: window.vas
-; picture makes a buffer each call: as the view draws, in its storage of the
+; picture makes a vector each call: as the view draws, in its storage of the
 ; frame before; called by the handler, anew, so what the handler keeps stays.
 (ns app (:require [vastra.window :as window] [vastra.console :as console]))
 (let frames 0)
 (let kept [])
 (fn picture [n]
-  (buffer/freeze (set (set (buffer/repeat 12 (to-u32 0)) 0 (to-u32 n)) 11 (to-u32 n))))
+  (set (set (repeat 12 (to-u32 0)) 0 (to-u32 n)) 11 (to-u32 n)))
 (let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
                              window/describe-error))
 (on (window/Frame _ _)
@@ -4176,16 +4043,6 @@ window.vas
         @(window/close screen))
     unit))
 (view screen (picture (* 10 frames)))
-
-;;; run: a-window-view-cannot-take-the-files-buffer
-window.vas
-;;;; file: window.vas
-(ns app (:require [vastra.window :as window]))
-(let pixels (buffer/repeat 12 (to-u32 0)))
-(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
-                             window/describe-error))
-(on (window/Frame _ _) (set! pixels (set pixels 0 (to-u32 1))))
-(view screen (set pixels 1 (to-u32 2)))
 
 ;;; file: html-macro
 (ns page (:require [vastra.html :as html :refer [html]]))
@@ -4737,30 +4594,30 @@ grass.vas
 (ns grass (:require [vastra.console :as console]))
 (let full 3)
 (fn left-at [cells::[Int] i] (option/or (get cells i) 0))
-(fn grow [cells::(Buffer Int) i size]
+(fn grow [cells::[Int] i size]
   (if (>= i size) cells
     (do (let n (option/or (get cells i) 0))
         (grow (if (< n full) (set cells i (inc n)) cells) (inc i) size))))
-(fn pull [cells::(Buffer Int) i]
+(fn pull [cells::[Int] i]
   (let n (option/or (get cells i) 0))
   (if (> n 0) (set cells i (dec n)) cells))
 (fn first-left [cells::[Int]] (match (get cells 0) [(Some n) n] [None -1]))
 (fn total [cells::[Int]] (reduce + 0 (map #(* % 2) cells)))
-(let start (buffer/freeze (grow (pull (buffer/repeat 5 1) 2) 0 5)))
+(let start (grow (pull (repeat 5 1) 2) 0 5))
 @(console/print (str start " " (left-at start 2) " " (first-left start) " " (total start)))
 @(console/print (str (conj start 7) " " (range 2 6) " " (count (range 0 0))))
 (fn big [v::[Int]] (conj v (bit/shift-left 1 70)))
 @(console/print (str (big [1 2])))
 
 ;;; file: a-vector-of-bytes-keeps-every-value-and-grows-past-255
-(fn counts [n::Int] (buffer/freeze (buffer/repeat n 255)))
-(fn flip [v::(Buffer Int) i] (set v i (if (> (option/or (get v i) 0) 0) 0 255)))
+(fn counts [n::Int] (repeat n 255))
+(fn flip [v::[Int] i] (set v i (if (> (option/or (get v i) 0) 0) 0 255)))
 (fn widened [v::[Int]] (conj v 256))
-(fn added [v::(Buffer Int)] (buffer/freeze (set v 3 7)))
+(fn added [v::[Int]] (set v 3 7))
 (counts 3)
-(buffer/freeze (flip (buffer/from (counts 3)) 1))
+(flip (counts 3) 1)
 (widened (counts 2))
-(added (buffer/repeat 3 1))
+(added (repeat 3 1))
 (= (counts 2) [255 255])
 (map inc (counts 2))
 (match (counts 2) [[a b] (+ a b)] [_ 0])
@@ -5005,8 +4862,8 @@ ticks
 (small [1 2 3] 1)
 (small [1 2 3] 3)
 (fn grow [n::Int]
-  (reduce (fn [b i] (set b i (to-float i))) (buffer/repeat 2 0.0) (range 0 n)))
-(buffer/freeze (grow 4))
+  (reduce (fn [b i] (set b i (to-float i))) (repeat 2 0.0) (range 0 n)))
+(grow 4)
 
 ;;; file: a-loop-checks-once-the-vectors-it-reads-at-its-index
 (fn blend [a::[Float] b::[Float] t] (map-indexed (fn [j x] (+ x (* t (option/or (get b j) -1.0)))) a))
@@ -5217,8 +5074,8 @@ seen
 (twice square 100000)
 (twice #(+ % 1) 5)
 ((keep square) 3037000500)
-(buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (* %2 300)) 0))
-(buffer/freeze (each (buffer/repeat 3 0) #(paint %1 %2 (bit/shift-left %2 70)) 0))
+(each (repeat 3 0) #(paint %1 %2 (* %2 300)) 0)
+(each (repeat 3 0) #(paint %1 %2 (bit/shift-left %2 70)) 0)
 
 ;;; file: a-parameter-a-function-passes-itself-unchanged-takes-the-other-calls-numbers
 (fn twice-n [k n] (if (= k 0) (* n 2) (twice-n (dec k) n)))
@@ -5235,9 +5092,9 @@ seen
 (scaled 3)
 (times-small 7)
 
-;;; file: a-buffer-of-zeros-that-holds-more-than-bytes
+;;; file: a-vector-of-zeros-that-holds-more-than-bytes
 (fn fill [px i] (if (= i 4) px (fill (set px i (* i 300)) (inc i))))
-(buffer/freeze (fill (buffer/repeat 4 0) 0))
+(fill (repeat 4 0) 0)
 
 ;;; file: bit-operations-on-ints-that-may-be-big
 (fn shl [x k] (bit/shift-left x k))
@@ -5330,15 +5187,15 @@ seen
 (get (doubled {:n 7 :label "c"}) :n)
 
 ;;; file: an-update-with-a-native-calls-it-at-the-types-of-the-key
-(type Rows {:order (Buffer Int) :n Int})
+(type Rows {:order [Int] :n Int})
 (fn made [k]
-  (let r::Rows {:order (buffer/repeat k 0) :n k})
+  (let r::Rows {:order (repeat k 0) :n k})
   r)
 (fn filled [r::Rows i]
   (if (>= i (get r :n)) r (filled (set r :order i (* i 3)) (inc i))))
-(fn frozen [k] (-> (filled (made k) 0) (update :order buffer/freeze) (update :n inc)))
-(get (frozen 4) :order)
-(get (frozen 4) :n)
+(fn sorted [k] (-> (filled (made k) 0) (update :order sort) (update :n inc)))
+(get (sorted 4) :order)
+(get (sorted 4) :n)
 (update {:xs [1 2 3] :n (bit/shift-left 1 70)} :n inc)
 (update {:xs [3 1 2] :n 0} :xs sort)
 
@@ -5524,8 +5381,8 @@ b
 (reduce + 0.0 (par/map rounded xs))
 (float/single 0.1)
 
-;;; file: a-buffer-of-one-value-in-a-record-is-made-as-an-array-of-its-ints
-(type Slots {:big (Buffer Int) :small (Buffer Int)})
+;;; file: a-vector-of-one-value-in-a-record-is-made-as-an-array-of-its-ints
+(type Slots {:big [Int] :small [Int]})
 (fn fill [s::Slots i n]
   (let k (option/or (mod i 3) 0))
   (if (= i n)
@@ -5535,9 +5392,7 @@ b
               (set :small k (+ 300 i)))
           (inc i) n)))
 (fn slots [n]
-  (-> (fill {:big (buffer/repeat 3 0) :small (buffer/repeat 3 0)} 0 n)
-      (update :big buffer/freeze)
-      (update :small buffer/freeze)))
+  (fill {:big (repeat 3 0) :small (repeat 3 0)} 0 n))
 (slots 7)
 (slots 0)
 
@@ -5628,14 +5483,14 @@ b
 (rows [1.0 2.0 3.0 4.0 5.0 6.0] {:n 0 :total 0.0} 0)
 (rows [] {:n 5 :total 0.5} 0)
 
-;;; file: a-buffer-a-map-holds-set-inside-it-gives-back-the-map-as-it-is
-(type Frame {:px (Buffer Float) :n Int})
+;;; file: a-vector-a-map-holds-set-inside-it-gives-back-the-map-as-it-is
+(type Frame {:px [Float] :n Int})
 (fn paint [f::Frame i v]
   (set f :px i v))
 (fn painted [i v]
-  (let f (paint {:px (buffer/repeat 3 0.0) :n 3} i v))
+  (let f (paint {:px (repeat 3 0.0) :n 3} i v))
   (let n (get f :n))
-  (str (buffer/freeze (get f :px)) " " n))
+  (str (get f :px) " " n))
 (painted 1 2.5)
 (painted 3 4.0)
 (painted 4 4.0)
@@ -5648,9 +5503,9 @@ b
       (let n (get f :n))
       (stripes (-> f (set :px k (to-float k)) (set :n (inc n))) (inc k)))))
 (fn striped [size]
-  (let s (stripes {:px (buffer/repeat size 0.5) :n 0} 0))
+  (let s (stripes {:px (repeat size 0.5) :n 0} 0))
   (let n (get s :n))
-  (str (buffer/freeze (get s :px)) " " n))
+  (str (get s :px) " " n))
 (striped 4)
 (striped 8)
 
@@ -5706,12 +5561,12 @@ b
 (map under [4.999999999999999 5.0 -0.0 -0.5 3.5])
 
 ;;; file: a-vector-every-map-of-its-type-holds-at-one-length-is-read-and-set-unchecked
-(type Screen {:px (Buffer Float) :n Int})
+(type Screen {:px [Float] :n Int})
 (fn paint [s::Screen i v] (if (and (>= i 0) (< i 4)) (set s :px i v) s))
 (fn at [s::Screen i] (if (and (>= i 0) (< i 4)) (option/or (get s :px i) -1.0) -2.0))
 (fn painted [i]
-  (let s (paint {:px (buffer/repeat 4 0.5) :n 4} i 2.0))
-  (str (at s i) " " (buffer/freeze (get s :px))))
+  (let s (paint {:px (repeat 4 0.5) :n 4} i 2.0))
+  (str (at s i) " " (get s :px)))
 (map painted [3 4 -1])
 (type Row {:xs [Int]})
 (fn third [r::Row] (option/or (get r :xs 2) -1))
@@ -5726,10 +5581,10 @@ b
 (map #(second-ok % 1) [{:ok [4] :err []} (result/partition [(Ok 1) (Err "a") (Ok 2)])])
 
 ;;; file: a-vector-every-call-gives-a-parameter-at-one-length-is-read-and-set-unchecked
-(fn squares [buf::(Buffer Int) i] (if (>= i 6) buf (squares (set buf i (* i i)) (inc i))))
+(fn squares [buf::[Int] i] (if (>= i 6) buf (squares (set buf i (* i i)) (inc i))))
 (fn total [xs::[Int] i acc]
   (if (>= i 6) acc (total xs (inc i) (+ acc (option/or (get xs i) -1)))))
-(total (buffer/freeze (squares (buffer/repeat 6 0) 0)) 0 0)
+(total (squares (repeat 6 0) 0) 0 0)
 (fn third [xs::[Int]] (option/or (get xs 2) -1))
 [(third [1 2]) (third [1 2 3])]
 (fn second [xs::[Int]] (if (= (count xs) 99) (second xs) (option/or (get xs 1) -1)))
@@ -5743,10 +5598,10 @@ b
 (outer [1 2 3 4] 0 0)
 
 ;;; file: an-int-a-let-works-out-is-worked-out-again-when-a-test-narrows-a-name-it-read
-(fn tens [buf::(Buffer Int) x::Int]
+(fn tens [buf::[Int] x::Int]
   (let i (+ x 1))
   (if (= x 3) buf (tens (set buf i (* i 10)) (inc x))))
-(buffer/freeze (tens (buffer/repeat 4 0) 0))
+(tens (repeat 4 0) 0)
 (fn peek [xs::[Int] x::Int]
   (if (< x 0)
     (peek xs 0)

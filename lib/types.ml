@@ -1,10 +1,8 @@
 (* Records are rows: {:name String | r} is open, {:name String} closed. *)
 
 (* Constraints on type variables, from most to least specific: a whole number
-   is a number, a number is comparable, a comparable type is equatable, and an
-   equatable one holds no buffer, since a buffer is not equatable. That
-   last does not print; it keeps why, for the error. A row may be one that
-   gains only keys that may be missing, the tail of a map written out,
+   is a number, a number is comparable, a comparable type is equatable. A row
+   may be one that gains only keys that may be missing, the tail of a map written out,
    and its keys may have a constraint of their own. A child of html is an
    element of that html, a String, or a vector of children. *)
 type constr =
@@ -12,7 +10,6 @@ type constr =
   | Number
   | Comparable
   | Equatable
-  | Bufferless of string
   | Optional of constr option
   | Child of t
 
@@ -30,22 +27,17 @@ and t =
   | Unknown of int * string
 
 (* vars.(i) is the constraint of [Gen i]. [holds]: the literals a number
-   variable [Gen i] must hold, as (i, (lowest, highest)). [reads]: the
-   parameters a function only reads, of those that may hold a buffer;
-   [lends]: those written as functions that only read some of theirs, with
-   those.
-   [told]: the variable a native is told by the type written on a let, and
-   what it is when none is. *)
+   variable [Gen i] must hold, as (i, (lowest, highest)). [told]: the variable
+   a native is told by the type written on a let, and what it is when none
+   is. *)
 type scheme = {
   vars : constr option array;
   ty : t;
   holds : (int * (Z.t * Z.t)) list;
-  reads : int list;
-  lends : (int * int list) list;
   told : (int * t) option;
 }
 
-let mono ty = { vars = [||]; ty; holds = []; reads = []; lends = []; told = None }
+let mono ty = { vars = [||]; ty; holds = []; told = None }
 let con name = Con (name, [])
 let int = con "Int"
 let float = con "Float"
@@ -59,19 +51,13 @@ let unit = con "Unit"
 let acts = con "acts"
 let plain = con "plain"
 
-(* A vector's type says whether it is a buffer, as a last argument no
-   one writes: [shared] or [unique]. A path steps into a vector of either
-   kind, so code written for vectors works on buffers. *)
-let shared = con "shared"
-let unique = con "unique"
-let vector ?(mode = shared) a = Con ("Vector", [ a; mode ])
+let vector a = Con ("Vector", [ a ])
 
-(* Of two reasons a type holds no buffer, the one it had: [b]. *)
+(* Of two constraints on one variable, the more specific. *)
 let rec stronger a b =
   match (a, b) with
   | Optional x, Optional y -> Optional (both x y)
   | Optional x, k | k, Optional x -> Optional (both x (Some k))
-  | Bufferless _, Bufferless _ -> b
   | _ -> if a < b then a else b
 
 and both x y =
@@ -90,7 +76,7 @@ let constr_name = function
   | Comparable -> "comparable"
   | Equatable -> "equatable"
   | Child _ -> "child"
-  | Bufferless _ | Optional _ -> "a"
+  | Optional _ -> "a"
 
 (* Names variables in order of appearance: a, b, ... for types, r, s, ... for
    rows, number, comparable, ... for constrained ones. One namer per message
@@ -141,7 +127,7 @@ let arrow n = function
 let plain_name n v =
   match n.constr_of v with Some Number -> "number" | Some Integer -> "integer" | _ -> "_"
 
-let var_name ?kind n v row =
+let var_name n v row =
   match Hashtbl.find_opt n.names v with
   | Some name -> name
   | None when n.plain -> plain_name n v
@@ -150,11 +136,10 @@ let var_name ?kind n v row =
       (* A word (?log, number) is numbered from its second use; letters run on. *)
       let pool, word =
         match (v, constrained) with
-        | _ when kind <> None -> (Option.get kind, true)
         | Unknown (_, state), _ ->
             let i = Option.fold (String.rindex_opt state '/') ~none:0 ~some:succ in
             ("?" ^ String.sub state i (String.length state - i), true)
-        | _, (None | Some (Bufferless _ | Optional _)) ->
+        | _, (None | Some (Optional _)) ->
             ((if row then "rstuvwxyz" else "abcdefghijklmnopq"), false)
         | _, Some k -> (constr_name k, true)
       in
@@ -169,17 +154,6 @@ let var_name ?kind n v row =
       in
       Hashtbl.replace n.names v name;
       name
-
-(* A type's name and arguments as they are written: a vector's kind left open
-   is a variable, vector, for a vector or a buffer. *)
-let written n name args =
-  match (name, args) with
-  | "Vector", [ a; Con ("unique", []) ] -> ("Buffer", [ a ])
-  | "Vector", [ a; Con _ ] -> ("Vector", [ a ])
-  | "Vector", [ a; _ ] when n.plain -> ("Vector", [ a ])
-  | "Vector", [ a; kind ] -> (var_name ~kind:"vector" n kind false, [ a ])
-  | "Task", [ a; _ ] -> ("Task", [ a ])
-  | _ -> (name, args)
 
 (* A map written out shows as written: the keys that may be missing it could
    gain don't show. *)
@@ -200,7 +174,7 @@ let rec doc_with n ty : Pretty.t =
   | Con (name, []) -> Text (n.shown name)
   | Con (name, args) -> (
       (* A vector's type is written like a vector: [Int]. *)
-      match written n name args with
+      match (name, args) with
       | "Vector", [ a ] -> group "[" [ doc_with n a ] "]"
       | name, args ->
           group ("(" ^ n.shown name ^ " ") (Util.map_in_order (doc_with n) args) ")")
@@ -228,15 +202,6 @@ let rec doc_with n ty : Pretty.t =
 let show_with n ty =
   takes n ty;
   Pretty.flat (doc_with n ty)
-
-(* A buffer the prompt gives back is shown as a vector. Functions hold
-   no buffers, so their types keep them. *)
-let rec frozen = function
-  | Con ("Vector", [ a; _ ]) -> vector (frozen a)
-  | Con (n, args) -> Con (n, List.map frozen args)
-  | Record r -> Record (frozen r)
-  | Row_extend (k, t, r) -> Row_extend (k, frozen t, frozen r)
-  | t -> t
 
 (* A row's keys and their types. *)
 let rec fields = function Row_extend (k, t, rest) -> (k, t) :: fields rest | _ -> []
@@ -283,13 +248,11 @@ let rec differ n a b =
       let a = side ra (fields rb) in
       (a, side rb (fields ra))
   | Con (x, xs), Con (y, ys) when x = y && xs <> [] && List.length xs = List.length ys ->
-      let x, xs = written n x xs in
-      let y, ys = written n y ys in
       let parts = List.map2 (differ n) xs ys in
-      let con x parts =
+      let con parts =
         if x = "Vector" then "[" ^ String.concat " " parts ^ "]" else call (n.shown x) parts
       in
-      (con x (List.map fst parts), con y (List.map snd parts))
+      (con (List.map fst parts), con (List.map snd parts))
   | Fun (ps, r, e), Fun (qs, s, f) when List.length ps = List.length qs ->
       let parts = List.map2 (differ n) (ps @ [ r ]) (qs @ [ s ]) in
       (call (arrow n e) (List.map fst parts), call (arrow n f) (List.map snd parts))
@@ -304,37 +267,13 @@ let show_scheme ?plain ?shown ?width ?col (s : scheme) =
   in
   let n = namer ?plain ~constr_of ?shown () in
   takes n s.ty;
-  (* A parameter the function only reads is marked &, and so is one that a
-     function it is given only reads. *)
-  let rec marked reads lends = function
-    | Fun (params, ret, e) when reads <> [] || lends <> [] ->
-        let param (i, p) =
-          let doc =
-            match List.assoc_opt i lends with
-            | Some m -> marked m [] p
-            | None -> doc_with n p
-          in
-          if not (List.mem i reads) then doc
-          else Pretty.Group { opening = "&"; items = [ doc ]; sep = ""; closing = "" }
-        in
-        let params = Util.map_in_order param (List.mapi (fun i p -> (i, p)) params) in
-        let items = params @ [ doc_with n ret ] in
-        Pretty.Group { opening = "(" ^ arrow n e ^ " "; items; sep = " "; closing = ")" }
-    | ty -> doc_with n ty
-  in
-  Pretty.render ?width ?col (marked s.reads s.lends s.ty)
+  Pretty.render ?width ?col (doc_with n s.ty)
 
 (* The same type, as a redefinition keeps it. The fixed-width types a
    function's literals rule out are part of it, though they do not print, as
-   are the variables that hold no buffer and the maps written out. *)
+   are the maps written out. *)
 let same a b =
-  (* The variables' constraints, without why one holds no buffer. *)
-  let rec unsaid = function
-    | Bufferless _ -> Bufferless ""
-    | Optional k -> Optional (Option.map unsaid k)
-    | k -> k
-  in
-  let constraints s = Array.map (Option.map unsaid) s.vars in
+  let constraints s = s.vars in
   let ruled_out s =
     List.filter_map
       (fun (g, (lo, hi)) ->
@@ -368,13 +307,6 @@ let rec holds_result = function
   | Con (_, ts) -> List.exists holds_result ts
   | Record row -> holds_result row
   | Row_extend (_, t, rest) -> holds_result t || holds_result rest
-  | _ -> false
-
-(* Whether [t] is a task holding a buffer, or a function giving one: run once,
-   though its written type doesn't say. *)
-let rec runs_once = function
-  | Con ("Task", [ _; Con ("unique", []) ]) -> true
-  | Fun (_, r, _) -> runs_once r
   | _ -> false
 
 (* Whether a value of type [t] may hold a function: a function, or a task,

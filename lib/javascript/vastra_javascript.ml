@@ -1,7 +1,6 @@
 (* What vastra build --js writes: a checked program as plain JavaScript. An Int
    is a number while it is a safe integer and a BigInt past that, a Float a
-   number, a map an object, a vector an array, a buffer of Floats a
-   Float64Array, a constructor {tag, 0: …}. A task is a generator: a function
+   number, a map an object, a vector an array, a constructor {tag, 0: …}. A task is a generator: a function
    that gives one is a generator function, and a task value one of no
    arguments; the runtime runs them as vastra run does.
    Natives come from runtime.js, only those the program uses. *)
@@ -140,14 +139,10 @@ and gives_task (n : Reader.node) =
 let read_type ty = match Reader.read_all ty with Ok [ n ] -> Some n | _ -> None
 
 
-(* A value of type [t] may be a buffer, or hold one. *)
-let rec maybe_buffer (t : Types.t) =
-  match t with
-  | Var _ | Con ("Vector", [ _; (Con ("unique", []) | Var _) ]) -> true
-  | Record row -> List.exists (fun (_, t) -> maybe_buffer t) (Types.fields row)
-  | _ -> false
+(* A value of type [t] may be a vector or a map, which a write may change in place. *)
+let may_change (t : Types.t) =
+  match t with Var _ | Con ("Vector", _) | Record _ -> true | _ -> false
 
-let is_buffer t = match t with Some (Types.Con ("Vector", [ _; Types.Con ("unique", []) ])) -> true | _ -> false
 let typed_array t =
   match t with
   | Some (Types.Con ("Float", [])) -> Some "Float64Array"
@@ -157,11 +152,7 @@ let typed_array t =
       | Some Num.U16 -> Some "Uint16Array" | Some Num.I16 -> Some "Int16Array"
       | Some Num.U8 -> Some "Uint8Array" | Some Num.I8 -> Some "Int8Array"
       | None -> None)
-let element t = match t with Some (Types.Con ("Vector", [ a; _ ])) -> Some a | _ -> None
-
-(* A map holding a buffer is held by one name too: it changes in place. *)
-let holds_buffer t =
-  match t with Some (Types.Record row) -> List.exists (fun (_, t) -> is_buffer (Some t)) (Types.fields row) | _ -> false
+let element t = match t with Some (Types.Con ("Vector", [ a ])) -> Some a | _ -> None
 
 
 (* Whether [e] is one JavaScript expression, with no statements inside. *)
@@ -189,47 +180,10 @@ let rec last_calls (e : expr) =
   | Match { clauses; _ } -> List.concat_map (fun (_, b) -> last_calls b) clauses
   | _ -> []
 
-(* A branch that never names a buffer another branch names lets it go as it
-   starts, and the runtime keeps it for the next copy of its kind and length.
-   One name holds a buffer, and nothing after the branch can name this
-   one, so nothing else holds it. [held]: the buffers [typed] keeps, with their
-   types, named by a let whose scope ends where [e] does. A parameter is never
-   one: its caller may only lend it. *)
-let rec let_go typed held (e : expr) =
-  let go = let_go typed and outside ns = List.filter (fun (n, _) -> not (List.mem n ns)) in
-  (* Each branch, from the names it binds, with what it lets go first. *)
-  let branches bs =
-    let named = List.map (fun (q, b) -> List.filter (fun n -> not (List.mem n q)) (free b)) bs in
-    List.map2
-      (fun (q, (b : expr)) mine ->
-        let held = outside q held in
-        let gone = List.filter (fun (n, _) -> (not (List.mem n mine)) && List.exists (List.mem n) named) held in
-        let spare (n, t) (body : expr) =
-          let x = { body with kind = Var n; typed = Type t } in
-          let_ [ (binding_of body "_", { body with kind = Call { func = { body with kind = Var "#spare" }; args = [ x ] } }) ] body
-        in
-        List.fold_right spare gone (go held b))
-      bs named
-  in
-  match e.kind with
-  | Let { bindings; body; how } ->
-      let bound = List.map (fun ((b : binding), _) -> b.name) bindings in
-      let mine = List.filter_map (fun n -> match find_var n body with Some t when typed t -> Some (n, t) | _ -> None) bound in
-      let bindings = List.map (fun (b, v) -> (b, go [] v)) bindings in
-      { e with kind = Let { bindings; body = go (mine @ outside bound held) body; how } }
-  | If { condition; then_branch; else_branch } -> (
-      match branches [ ([], then_branch); ([], else_branch) ] with
-      | [ then_branch; else_branch ] -> { e with kind = If { condition = go [] condition; then_branch; else_branch } }
-      | _ -> assert false)
-  | Match { scrutinee; clauses } ->
-      let bodies = branches (List.map (fun (q, b) -> (names q, b)) clauses) in
-      { e with kind = Match { scrutinee = go [] scrutinee; clauses = List.map2 (fun (q, _) b -> (q, b)) clauses bodies } }
-  | _ -> map_children (go []) e
-
 (* Lets moved out of expressions to where statements go, so they print as
    statements: what a value names goes before it, and a branching value that
    then holds statements is named itself. A let never moves past code that
-   [touches] a buffer if it touches one too. *)
+   [touches] a vector or a map if it touches one too. *)
 let floated ~touches =
   (* A let lifted out of an expression keeps its names out of the way: given new
      ones, they hide none of the names around it, as (let x 10) would hide x. *)
@@ -573,16 +527,15 @@ let program ~show ?(typed = []) ?entry path source =
   in
   (* const x = v, or for an entry of $, $.x = v. *)
   let declare kw js v = if String.starts_with ~prefix:"$." js then p "%s = %s;" js v else p "%s %s = %s;" kw js v in
-  let typed_copies = Hashtbl.create 4 and hoisted = Hashtbl.create 4 in
   let natives = Hashtbl.create 16 in
   let native n = Hashtbl.replace natives (internal n) (); reach ~runtime:true n (internal n) in
-  (* Code that may change a buffer, or read one, or run what does something. *)
+  (* Code that may change a vector or a map, or read one, or run what does something. *)
   let rec touches (e : expr) =
     (match e.kind with
     | Set _ | Update _ | Change _ | Send _ | Run _ | Await _ | Task_of _ -> true
     | Call { func = { kind = Var f; _ }; _ } -> String.ends_with ~suffix:"!" f || gives_task f
     | _ -> false)
-    || (match e.typed with Type t -> maybe_buffer t | _ -> false)
+    || (match e.typed with Type t -> may_change t | _ -> false)
     || List.exists touches (Ast.children e)
   in
   (* The program's small functions that run no loop are written out where they
@@ -642,13 +595,13 @@ let program ~show ?(typed = []) ?entry path source =
     if show || !live_page then entries else List.filter kept entries
   in
   let entries =
-    let typed t = is_buffer (Some t) && typed_array (element (Some t)) <> None in
-    let go e = let_go typed [] (local_types e) in
-    let go = function Def d -> Def { d with value = go d.value } | Expr e -> Expr (go e) | t -> t in
+    let go = function
+      | Def d -> Def { d with value = local_types d.value }
+      | Expr e -> Expr (local_types e)
+      | t -> t
+    in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
-  (* A program that lets no buffer go makes its buffers new, as it says. *)
-  let keeps = List.exists (fun (top, _, _) -> match top with Def { value = e; _ } | Expr e -> mentions "#spare" e | _ -> false) entries in
   (* JavaScript grows its stack with every call, where Vastra doesn't for a
      function's last one. So a function whose last step calls a function not
      known by name hands that call back (runtime.js's next), and whoever uses
@@ -869,12 +822,12 @@ let program ~show ?(typed = []) ?entry path source =
     | _ -> false
   in
   let rec closes (e : expr) = match e.kind with Fn _ -> true | _ -> List.exists closes (Ast.children e) in
-  (* The type at [path] in a value of type [t], and whether it is a buffer. *)
+  (* The type at [path] in a value of type [t]. *)
   let rec at_path (t : Types.t option) path =
     match (t, path) with
     | t, [] -> t
     | Some (Types.Record row), Key (k, _) :: rest -> at_path (List.assoc_opt k (Types.fields row)) rest
-    | Some (Types.Con ("Vector", [ a; _ ])), At _ :: rest -> at_path (Some a) rest
+    | Some (Types.Con ("Vector", [ a ])), At _ :: rest -> at_path (Some a) rest
     | _ -> None
   in
   (* Where the checker told a write or a call to copy: the levels of a path it
@@ -887,6 +840,13 @@ let program ~show ?(typed = []) ?entry path source =
     | Set { target = { kind = Set _; _ }; _ }, _ when l = 0 -> false
     | _, None -> true
     | _, Some cs -> List.mem (Level l) cs
+  in
+  (* A set the checker writes in place at every step of its path. *)
+  let in_place (e : expr) =
+    match e.kind with
+    | Set { path; _ } ->
+        not (List.exists (copies e) (List.init (List.length path) Fun.id))
+    | _ -> false
   in
   let levels (e : expr) =
     match !(e.copies) with
@@ -996,7 +956,7 @@ let program ~show ?(typed = []) ?entry path source =
     (fun (top, _, _) ->
       match top with
       | Def { name; value; _ }
-        when Hashtbl.find_opt how name.name = Some Compile.Plain && (not (is_buffer (type_of value)))
+        when Hashtbl.find_opt how name.name = Some Compile.Plain
              && fixed_type (element (type_of value)) <> None ->
           let read (top, _, _) =
             match top with
@@ -1016,9 +976,9 @@ let program ~show ?(typed = []) ?entry path source =
         (List.mem_assoc n env || not (Hashtbl.mem how n)) && List.for_all (fun (_, b) -> simple b) clauses
     | _ -> simple v
   in
-  (* The buffers given to a loop that it writes into only at indices known to
-     be from 0 to some hi, with that hi: written in place whatever, they are
-     never replaced, and once longer than hi, need no test at each write. *)
+  (* The vectors given to a loop that it writes into in place only at indices
+     known to be from 0 to some hi, with that hi: they are never replaced, and
+     once longer than hi, need no test at each write. *)
   let guards self (l : lambda) params =
     List.filter_map
       (fun (k, (b : binding)) ->
@@ -1028,7 +988,7 @@ let program ~show ?(typed = []) ?entry path source =
           | Set { target = { kind = Var q; _ } as t; path = [ At i ]; value } when q = b.name ->
               let r = range_of i in
               top := Float.max !top r.hi;
-              is_buffer (type_of t) && r.lo >= 0. && r.hi < 4294967295. && ok i && ok value
+              in_place e && element (type_of t) <> None && r.lo >= 0. && r.hi < 4294967295. && ok i && ok value
           | Set { target = { kind = Var q; _ }; _ } when q = b.name -> false
           | Call { func = { kind = Var f; _ }; args } when f = self ->
               let passed j (a : expr) =
@@ -1191,11 +1151,10 @@ let program ~show ?(typed = []) ?entry path source =
         | None when (match path with [ Key (k, _) ] -> Util.may_miss k | _ -> false) ->
             (p "%s(%s%s)" (native "maybe") (go ~level:call target) (members path), call)
         | None -> (p "%s(%s, [%s])" (native "get-path") (go target) (steps path), call))
-    (* A buffer changes in place: no one else holds it. *)
+    (* Written in place, as the checker says: no one else holds it. *)
     | Set { target; path; value }
-      when buffer_chain e <> None
-           || Option.fold (keys_then_index path) ~none:false ~some:(fun (keys, _) -> is_buffer (at_path (type_of target) keys)) -> (
-        match (keys_then_index path, buffer_chain e) with
+      when chain_in_place e <> None || (vector_index target path <> None && in_place e) -> (
+        match (vector_index target path, chain_in_place e) with
         | Some ([], i), _ -> (
             let b = go ~level:call target and at = go i and v = go value in
             if List.mem b !unguarded then (p "(%s[%s] = %s, %s)" b at v b, atom)
@@ -1210,7 +1169,7 @@ let program ~show ?(typed = []) ?entry path source =
             (* What is not a name is named, so it is computed once. *)
             let _, m = bind env "it" in
             (p "((%s) => (%s))(%s)" m (String.concat ", " (List.map (write env m) steps @ [ m ])) (go base), call)
-        | _ -> fail "a buffer set inside what is not a name")
+        | _ -> fail "a vector set in place inside what is not a name")
     (* A map is copied at the levels the checker says, and else written in place. *)
     | Set { target; path; value } when plain_keys path ->
         let rec set level target path =
@@ -1255,10 +1214,6 @@ let program ~show ?(typed = []) ?entry path source =
             (levels e),
           call )
     | Copy { value; all = true; _ } -> (p "%s(%s)" (native "copied-all") (go value), call)
-    | Copy { value; keys; _ }
-      when is_buffer
-             (at_path (type_of value) (List.map (fun k -> Key (k, value.span)) keys)) ->
-        expr env value
     | Copy { value; keys; _ } -> (copied_part (go value) keys, call)
     | Fn l ->
         in_function (fun () ->
@@ -1300,7 +1255,7 @@ let program ~show ?(typed = []) ?entry path source =
     | Change { target = { kind = Var n; _ }; value } -> (p "%s = %s" (global n) (go value), arrow)
     | Send x -> (p "%s(%s)" (native "send") (go x), call)
     | _ -> fail "this form"
-  (* One write of a chain, into the map [b]: an element of a buffer, or a key. *)
+  (* One write of a chain, into the map [b]: an element of a vector, or a key. *)
   and write env b (path, value) =
     match keys_then_index path with
     | Some (keys, i) ->
@@ -1321,23 +1276,25 @@ let program ~show ?(typed = []) ?entry path source =
           let env, js = bind env "#value" in
           [ p "const %s = %s;" js v; write env q (path, { value with kind = Var "#value" }) ^ ";" ])
       steps
-  (* The test that index [i] is inside buffer [b], when [b] and [i] may be written
+  (* The test that index [i] is inside vector [b], when [b] and [i] may be written
      more than once: a write is inline where it is, and put is left for the end,
-     where it makes the buffer one longer, or past it, where it changes nothing. *)
+     where it makes the vector one longer, or past it, where it changes nothing. *)
   and inside env b (i : expr) =
     let at = fst (expr env i) in
     let calls = Str.string_match (Str.regexp ".*[A-Za-z0-9_$)](") at 0 in
     if String.contains b '(' || String.contains at '\n' || calls then None
     else if (range_of i).lo >= 0. then Some (p "%s < %s.length" at b)
     else Some (p "%s >= 0 && %s < %s.length" at at b)
-  (* Writes into buffers along keys, one after the other, from a name: the name
+  (* Writes in place along keys, one after the other, from a name: the name
      and each write, in order. *)
-  and buffer_chain (e : expr) =
+  and chain_in_place (e : expr) =
     let writes (e : expr) =
+      in_place e
+      &&
       match e.kind with
-      | Set { target; path = [ Key (k, _) ]; _ } -> (not (Util.may_miss k)) && holds_buffer (type_of target)
+      | Set { path = [ Key (k, _) ]; _ } -> not (Util.may_miss k)
       | Set { target; path; _ } ->
-          Option.fold (keys_then_index path) ~none:false ~some:(fun (keys, _) -> keys <> [] && is_buffer (at_path (type_of target) keys))
+          Option.fold (vector_index target path) ~none:false ~some:(fun (keys, _) -> keys <> [])
       | _ -> false
     in
     let rec chain (e : expr) acc =
@@ -1529,7 +1486,6 @@ let program ~show ?(typed = []) ?entry path source =
     | "string/trim", [ x ] -> (p "%s(%s)" (native "string/trim") (go x), call)
     | "sqrt", [ x ] -> (p "Math.sqrt(%s)" (go x), call)
 
-    | "#spare", [ b ] -> (p "%s(%s)" (native "spare") (go b), call)
     (* JavaScript reaches a page's vastra part as vastra.send. *)
     | "vastra.js/receive*", _ when not (Hashtbl.mem exports [ "send" ]) ->
         Hashtbl.replace natives "jsSend" ();
@@ -1548,20 +1504,7 @@ let program ~show ?(typed = []) ?entry path source =
     | "vastra.js/set", [ o; k; v ] -> (layout (value_of n ^ "(") [ go o; go k; fst (js_value v) ] ")", call)
     | "vastra.js/reply", [ x ] -> expr env x
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
-    | "buffer/repeat", [ n; x ] when typed_array (type_of x) <> None ->
-        (p "new %s(%s).fill(%s)" (Option.get (typed_array (type_of x))) (go n) (go x), call)
-    | "buffer/repeat", [ n; x ] -> (p "new Array(%s).fill(%s)" (go n) (go x), call)
-    (* A vector defined once at the top is copied into a typed array once, and a
-       buffer made from it each time copies that, in one block. *)
-    | "buffer/from", [ ({ kind = Var v; _ } as xs) ]
-      when typed_array (element (type_of xs)) <> None && not (List.mem_assoc v env)
-           && Hashtbl.mem own v && Hashtbl.find_opt how v = Some Compile.Plain && not !live_page ->
-        let made = short typed_copies (fun () -> if !compact then fresh () else global v ^ "Typed") v in
-        Hashtbl.replace hoisted v (made, Option.get (typed_array (element (type_of xs))));
-        if keeps then (p "%s(%s)" (native "copied") made, call) else (made ^ ".slice()", call)
-    | ("buffer/from" | "buffer/copy"), [ xs ] when typed_array (element (type_of xs)) <> None ->
-        (p "%s.from(%s)" (Option.get (typed_array (element (type_of xs)))) (go xs), call)
-    | ("buffer/from" | "buffer/copy" | "buffer/freeze" | "buffer/to-vector"), [ xs ] -> (p "Array.from(%s)" (go xs), call)
+    | "repeat", [ n; x ] -> (p "new Array(Math.max(0, %s)).fill(%s)" (go n) (go x), call)
     | "vastra.html/child", [ ({ kind = Call { func = { kind = Var ("vastra.html/text" | "vastra.html/element"); _ }; _ }; _ } as x) ] ->
         ("[" ^ go x ^ "]", atom)
     | "vector/concat", [ a; b ] ->
@@ -1601,7 +1544,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Some (Types.Con ("Running", [])) -> "() => \"#<running>\""
       | Some (Types.Con ("Form", [])) -> "(f) => \"'\" + f"
       | Some (Types.Fun _) -> "() => \"#<fn>\""
-      | Some (Types.Con ("Vector", [ a; _ ])) ->
+      | Some (Types.Con ("Vector", [ a ])) ->
           p "(xs) => \"[\" + Array.from(xs, %s).join(\" \") + \"]\"" (with_quotes a)
       | Some (Types.Con ("Dict", [ k; v ])) ->
           p "(d) => \"{\" + d.entries.map((e) => %s + \" \" + %s).join(\", \") + \"}\"" (apply (with_quotes k) "e[0]")
@@ -1665,9 +1608,9 @@ let program ~show ?(typed = []) ?entry path source =
                   let env, js = bind env b.name in
                   go env (lines @ [ function_ ~env ~self:b.name js l ~task:false ]) later
               | _ when b.name = "_" -> go env (lines @ [ fst (expr env v) ^ ";" ]) later
-              | _ when (match buffer_chain v with Some ({ kind = Var base; _ }, _) -> base = b.name && List.mem_assoc base env | _ -> false) ->
+              | _ when (match chain_in_place v with Some ({ kind = Var base; _ }, _) -> base = b.name && List.mem_assoc base env | _ -> false) ->
                   let q = List.assoc b.name env in
-                  go env (lines @ writes_into env q (snd (Option.get (buffer_chain v)))) later
+                  go env (lines @ writes_into env q (snd (Option.get (chain_in_place v)))) later
               | _ when inlinable env v ->
                   let env, ls = inline_into env b.name v (Some (List.map snd later @ [ body ])) in
                   go env (lines @ ls) later
@@ -1732,7 +1675,8 @@ let program ~show ?(typed = []) ?entry path source =
     | Call { func = { kind = Var "task/succeed"; _ }; args = [ v ] } when task -> ret (fst (expr env v))
     | Task_of x when task -> more env x ret
     | Set { target = { kind = Var _; _ } as target; path = [ At _ ] as path; value }
-      when buffer_chain e = None && is_buffer (type_of target) && not (brief (fst (expr env value))) ->
+      when chain_in_place e = None && in_place e && element (type_of target) <> None
+           && not (brief (fst (expr env value))) ->
         let env, js = bind env "#value" in
         p "const %s = %s;" js (fst (expr env value))
         :: more env { e with kind = Set { target; path; value = { value with kind = Var "#value" } } } ret
@@ -1818,9 +1762,9 @@ let program ~show ?(typed = []) ?entry path source =
     | _ when String.length (String.concat ", " starts) <= 72 -> [ p "let %s;" (String.concat ", " starts) ]
     | _ -> List.map (p "let %s;") starts)
     @ [ printed ]
-  (* Loop [self], as [print] writes it, twice when [guards] finds buffers it
-     writes into at known indices: once without a test at each write, for when
-     they are long enough, as one test before finds. *)
+  (* Loop [self], as [print] writes it, twice when [guards] finds vectors it
+     writes into in place at known indices: once without a test at each write,
+     for when they are long enough, as one test before finds. *)
   and versioned self (l : lambda) params env print =
     let rec loops_inside (e : expr) =
       (inlinable env e && match e.kind with Call { func = { kind = Var g; _ }; _ } -> g <> self | _ -> true)
@@ -1851,16 +1795,17 @@ let program ~show ?(typed = []) ?entry path source =
     in
     lifted @ again_ env args params
   and again_ env args params =
-    (* The first argument, writes into buffers its own parameter holds: statements. *)
+    (* The first argument, writes in place into what its own parameter holds:
+       statements. *)
     let first, args, params =
       match (args, params) with
       | ({ kind = Set _; _ } as a) :: rest, q :: qs -> (
-          match buffer_chain a with
+          match chain_in_place a with
           | Some ({ kind = Var v; _ }, steps) when List.assoc_opt v env = Some q -> (writes_into env q steps, rest, qs)
           | None -> (
               match a.kind with
               | Set { target = { kind = Var v; _ } as target; path = [ At _ ] as path; value }
-                when List.assoc_opt v env = Some q && is_buffer (type_of target) ->
+                when List.assoc_opt v env = Some q && in_place a && element (type_of target) <> None ->
                   (writes_into env q [ (path, value) ], rest, qs)
               | _ -> ([], args, params))
           | _ -> ([], args, params))
@@ -1998,15 +1943,7 @@ let program ~show ?(typed = []) ?entry path source =
             | Some array -> p "%s %s = %s.from(%s);" kw js array (fst (expr [] value))
             | None -> declare kw js (fst (expr [] value))
           in
-          let n = name.name in
-          pieces :=
-            ( !mine,
-              !again,
-              fun () ->
-                match Hashtbl.find_opt hoisted n with
-                | Some (made, array) -> p "%s\nconst %s = %s.from(%s);" code made array js
-                | None -> code )
-            :: !pieces
+          pieces := (!mine, !again, fun () -> code) :: !pieces
       | Type { ctors; _ } ->
           List.iter
             (fun (c : Ast.ctor) ->
