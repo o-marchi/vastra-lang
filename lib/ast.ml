@@ -39,12 +39,15 @@ type expr = {
    of a set or update's path, by the steps to it; of a part, by keys, of a
    call's argument, by its place, or of what an update's function is given;
    of each element of an argument; or of a part of a name of the file's
-   state, before a call, or a function made, that may change it. *)
+   state, before a call, or a function made, that may change it. [Gone x], on
+   a branch, is no copy: the vector x is let go as it starts, as nothing after
+   reads what it holds, so a copy may be written into it. *)
 and copy =
   | Level of int
   | Arg of int * string list
   | Each of int
   | State of string * string list
+  | Gone of string
 
 (* The number types running code needs. *)
 and typed =

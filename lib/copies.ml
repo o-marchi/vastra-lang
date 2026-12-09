@@ -272,6 +272,9 @@ let top ~global ~state ~key ~line ~text (t : top) =
   (* The copies of buffers, each an error, and the buffer calls, whose own copy
      is the one asked for. *)
   let refused = Hashtbl.create 4 and asked = Hashtbl.create 4 in
+  (* The vectors a branch would let go, with the writes that ask, and those
+     writes something read after, or that a working out didn't let ask. *)
+  let probed = ref [] and spoilt = Hashtbl.create 4 in
   let captured = ref [] and fns = Hashtbl.create 16 and seen = Hashtbl.create 64 in
   (* Told afresh once in each working out: code made from one node, as
      (+ a b c) is made of two calls, shares what it is told. *)
@@ -301,6 +304,10 @@ let top ~global ~state ~key ~line ~text (t : top) =
         | Some cs when not (List.mem where cs) -> e.copies := Some (where :: cs)
         | _ -> ())
       (Hashtbl.find_all seen at)
+  in
+  (* A write that asks whether a vector can go copies nothing: the answer is no. *)
+  let copy ?of_ w why =
+    match w with _, Gone _, _, _ -> Hashtbl.replace spoilt w () | _ -> copy ?of_ w why
   in
   (* The values held so far, newest first, with what held them before. *)
   let holds = ref [] in
@@ -382,6 +389,39 @@ let top ~global ~state ~key ~line ~text (t : top) =
             let ws = Option.value (Ids.find_opt a st) ~default:[] in
             Ids.add a ((w, on @ !now, keys) :: ws) st)
       st (atoms_on ~on id)
+  in
+  (* Where branch [b] of [bs] starts, each vector of numbers bound here that
+     another branch names: a write of it waits there, asking whether [b] lets
+     it go. Anything that sees it after says no, [b] naming it included, as
+     does a write already waiting on it, whose value may share it, or its
+     being part of what the function is given, whose caller may only lend it. *)
+  let let_go scope bs (b : expr) st =
+    let rec vectors (e : expr) =
+      match (e.kind, typed e) with
+      | Var x, Some (Types.Con (("Vector" | "Buffer"), [ Con (n, []) ]))
+        when Num.is_name n && n <> "Int" ->
+          [ x ]
+      | _ -> List.concat_map vectors (Ast.children e)
+    in
+    let unheld (a, _) =
+      let real ((_, where, _, _), _, _) = match where with Gone _ -> false | _ -> true in
+      (get a).origin = None
+      && not (List.exists real (Option.value (Ids.find_opt a st) ~default:[]))
+    in
+    List.fold_left
+      (fun st x ->
+        let w = (b.span, Gone x, x, []) in
+        match List.assoc_opt x scope with
+        | Some (Val v) when List.for_all unheld (atoms_on v) ->
+            tell b;
+            probed := (b, x, w) :: !probed;
+            wait st w v
+        | Some (Val _) ->
+            Hashtbl.replace spoilt w ();
+            st
+        | _ -> st)
+      st
+      (List.sort_uniq compare (List.concat_map vectors (List.filter (( != ) b) bs)))
   in
   (* What [id] holds at key [k]: what its old value holds there, unless written;
      else a value found now, held as [id] is. *)
@@ -758,15 +798,18 @@ let top ~global ~state ~key ~line ~text (t : top) =
     | If { condition; then_branch; else_branch } -> (
         let st, c = walk scope st condition in
         let st = see st e.span c in
-        match branches (walk ~tail scope st) [ then_branch; else_branch ] with
+        let bs = [ then_branch; else_branch ] in
+        let go b = walk ~tail scope (let_go scope bs b st) b in
+        match branches go bs with
         | [ (st1, a); (st2, b) ] -> (either st1 st2, union [ a; b ])
         | _ -> assert false)
     | Match { scrutinee; clauses } ->
         let st, v = walk scope st scrutinee in
         let st = see st e.span v in
-        let ends =
-          branches (fun (p, body) -> walk ~tail (pattern v p @ scope) st body) clauses
+        let go (p, b) =
+          walk ~tail (pattern v p @ scope) (let_go scope (List.map snd clauses) b st) b
         in
+        let ends = branches go clauses in
         (List.fold_left either Ids.empty (List.map fst ends), union (List.map snd ends))
     (* The code after an @ runs once, as part of this function. *)
     | Call
@@ -1157,6 +1200,14 @@ let top ~global ~state ~key ~line ~text (t : top) =
         None
     | Type _ | Native _ | Ns _ -> None
   in
+  (* A branch lets go each vector that every working out of it let go. *)
+  List.iter
+    (fun ((b : expr), x, w) ->
+      match !(b.copies) with
+      | Some cs when not (Hashtbl.mem spoilt w || List.mem (Gone x) cs) ->
+          b.copies := Some (Gone x :: cs)
+      | _ -> ())
+    !probed;
   let rows =
     Hashtbl.fold
       (fun (at, _, root, steps) why rows -> (at, root, steps, why) :: rows)

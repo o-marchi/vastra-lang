@@ -2125,6 +2125,32 @@ ws
 (mark! 1 5)
 ws
 
+;;; file: a-frame-let-go-in-a-branch-is-written-into
+(let base (repeat 4 0.0))
+(fn frame [k::Int] (let px (buffer base)) (set px 0 (to-float k)))
+(fn first-of [v::[Float]] (option/or (get v 0) -1.0))
+(fn run [f::Int acc::Float]
+  (let px (frame f))
+  (if (< f 3) (run (inc f) (+ acc 1.0)) (+ acc (first-of px))))
+(run 0 0.0)
+
+;;; file: a-frame-something-still-reads-is-not-let-go
+(let base (repeat 4 0.0))
+(fn frame [k::Int] (let px (buffer base)) (set px 0 (to-float k)))
+(fn first-of [v::[Float]] (option/or (get v 0) -1.0))
+(fn run [f::Int old::[Float] acc::Float]
+  (let px (frame f))
+  (let kept {:px px})
+  (if (< f 3)
+    (run (inc f) (get kept :px) (+ acc (first-of old)))
+    (+ acc (first-of px))))
+(run 0 (repeat 4 0.0) 0.0)
+(fn after-it [f::Int]
+  (let px (frame f))
+  (let v (if (< f 3) (first-of (frame 7)) (first-of px)))
+  (+ v (first-of px)))
+(after-it 1)
+
 ;;; file: a-vector-read-after-a-set-is-copied
 (do
   (let screen (repeat 3 0))

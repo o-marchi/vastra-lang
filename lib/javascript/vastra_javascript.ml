@@ -603,10 +603,34 @@ let program ~show ?(typed = []) ?entry path source =
     (* --show shows every definition, used or not; --live keeps them for later. *)
     if show || !live_page then entries else List.filter kept entries
   in
+  (* A branch that lets a vector go gives it to the runtime's spares as it
+     starts, for the next copy of its kind and length to be written into. *)
+  let rec let_go (e : expr) =
+    let e = Rewrite.map_children let_go e in
+    let spared (b : expr) =
+      List.fold_left
+        (fun b -> function
+          | Gone x ->
+              let at = Ast.fresh b.span in
+              let call = at (Call { func = at (Var "#spare"); args = [ at (Var x) ] }) in
+              call.typed <- Type Types.unit;
+              let_ [ (binding_of b "_", call) ] b
+          | _ -> b)
+        b (Option.value !(b.copies) ~default:[])
+    in
+    match e.kind with
+    | If { condition; then_branch; else_branch } ->
+        let then_branch = spared then_branch and else_branch = spared else_branch in
+        { e with kind = If { condition; then_branch; else_branch } }
+    | Match m ->
+        let clauses = List.map (fun (q, b) -> (q, spared b)) m.clauses in
+        { e with kind = Match { m with clauses } }
+    | _ -> e
+  in
   let entries =
     let go = function
-      | Def d -> Def { d with value = local_types d.value }
-      | Expr e -> Expr (local_types e)
+      | Def d -> Def { d with value = local_types (let_go d.value) }
+      | Expr e -> Expr (local_types (let_go e))
       | t -> t
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
@@ -1527,6 +1551,7 @@ let program ~show ?(typed = []) ?entry path source =
     | "vastra.js/set", [ o; k; v ] -> (layout (value_of n ^ "(") [ go o; go k; fst (js_value v) ] ")", call)
     | "vastra.js/reply", [ x ] -> expr env x
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
+    | "#spare", [ b ] -> (p "%s(%s)" (native "spare") (go b), call)
     | "repeat", [ n; x ] -> (p "new Array(Math.max(0, %s)).fill(%s)" (go n) (go x), call)
     (* A buffer of Floats or of fixed-width numbers is a typed array. *)
     | "buffer", [ v ] -> (
