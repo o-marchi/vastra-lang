@@ -183,8 +183,8 @@ let rec last_calls (e : expr) =
 (* Lets moved out of expressions to where statements go, so they print as
    statements: what a value names goes before it, and a branching value that
    then holds statements is named itself. A let never moves past code that
-   [touches] a vector or a map if it touches one too. *)
-let floated ~touches =
+   [touches] a vector or a map where one of the two [writes]. *)
+let floated ~writes ~touches =
   (* A let lifted out of an expression keeps its names out of the way: given new
      ones, they hide none of the names around it, as (let x 10) would hide x. *)
   let fresh_names (e : expr) = match e.kind with Let _ -> renamed Fun.id [] e | _ -> e in
@@ -229,7 +229,10 @@ let floated ~touches =
             (fun c ->
               let bs, c = lift c in
               let c =
-                if List.exists (fun (_, v) -> touches v) bs && List.exists touches !passed then let_ bs c
+                let any f l = List.exists f l and value f (_, v) = f v in
+                if any (value writes) bs && any touches !passed
+                   || any (value touches) bs && any writes !passed
+                then let_ bs c
                 else (before := !before @ bs; c)
               in
               passed := c :: !passed;
@@ -529,12 +532,17 @@ let program ~show ?(typed = []) ?entry path source =
   let declare kw js v = if String.starts_with ~prefix:"$." js then p "%s = %s;" js v else p "%s %s = %s;" kw js v in
   let natives = Hashtbl.create 16 in
   let native n = Hashtbl.replace natives (internal n) (); reach ~runtime:true n (internal n) in
-  (* Code that may change a vector or a map, or read one, or run what does something. *)
-  let rec touches (e : expr) =
-    (match e.kind with
+  (* Code that may change a vector or a map, or run what does something. *)
+  let writes_here (e : expr) =
+    match e.kind with
     | Set _ | Update _ | Change _ | Send _ | Run _ | Await _ | Task_of _ -> true
     | Call { func = { kind = Var f; _ }; _ } -> String.ends_with ~suffix:"!" f || gives_task f
-    | _ -> false)
+    | _ -> false
+  in
+  let rec writes e = writes_here e || List.exists writes (Ast.children e) in
+  (* That, or code that reads one. *)
+  let rec touches (e : expr) =
+    writes_here e
     || (match e.typed with Type t -> may_change t | _ -> false)
     || List.exists touches (Ast.children e)
   in
@@ -548,7 +556,7 @@ let program ~show ?(typed = []) ?entry path source =
             Hashtbl.mem own n && Hashtbl.find_opt how n <> Some Compile.Cell && (not (gives_task n))
             && not (String.ends_with ~suffix:"!" n))
     in
-    let written scope e = floated ~touches (inline small [] scope e) in
+    let written scope e = floated ~writes ~touches (inline small [] scope e) in
     List.map
       (fun (top, outcome, shown) ->
         let top =
