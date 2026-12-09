@@ -211,7 +211,12 @@ let rec note_copies s st (top : Ast.top) =
     let state x = if Env.mem x changing then Some (shared x) else None in
     let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
     let line = Diagnostic.line source in
-    let found, worked, shares = Copies.top ~global ~state ~key:(key st) ~line ~text top in
+    let found, worked, shares, refused =
+      Copies.top ~global ~state ~key:(key st) ~line ~text top
+    in
+    (match refused with
+    | (at, why) :: _ -> Diagnostic.fail (Diagnostic.make ~why:"buffers" Type at why)
+    | [] -> ());
     let changed = ref false in
     Option.iter
       (fun (n, w) ->
@@ -252,11 +257,22 @@ let rec note_copies s st (top : Ast.top) =
   | _ when trusted -> ignore (work ~again:false)
   | _ ->
       let name = match top with Def d -> Some d.name.name | _ -> None in
-      let changed = work ~again:false in
-      (* A definition again takes the place of the one before. *)
-      let others = List.filter (fun (n, _) -> n = None || n <> name) s.noted in
-      s.noted <- (name, work) :: others;
-      if changed then settle s
+      (* A copy of a buffer refuses the form, and what was found before stays. *)
+      let noted = s.noted and worked = Hashtbl.copy s.worked and shares = s.shares in
+      let copies = s.copies in
+      try
+        let changed = work ~again:false in
+        (* A definition again takes the place of the one before. *)
+        let others = List.filter (fun (n, _) -> n = None || n <> name) s.noted in
+        s.noted <- (name, work) :: others;
+        if changed then settle s
+      with Diagnostic.Error _ as refused ->
+        s.noted <- noted;
+        Hashtbl.reset s.worked;
+        Hashtbl.iter (Hashtbl.replace s.worked) worked;
+        s.shares <- shares;
+        s.copies <- copies;
+        raise refused
 
 (* The program's forms, worked out again until none changes what they found,
    their summaries from nothing. *)
@@ -518,8 +534,10 @@ let rec fits (env : Infer.env) (v : Value.t) was (ty : Types.t) =
       match Infer.Ints.find u env.unknowns with
       | Fixed (t, _) -> fits env v was t
       | Open _ -> false)
-  | Con ("Vector", [ e ]), Vector vs ->
-      let was = match was with Some (Con ("Vector", [ w ])) -> Some w | _ -> None in
+  | Con (("Vector" | "Buffer"), [ e ]), Vector vs ->
+      let was =
+        match was with Some (Con (("Vector" | "Buffer"), [ w ])) -> Some w | _ -> None
+      in
       Array.for_all (fun v -> fits env v was e) vs
   | Con ("Dict", [ k; e ]), Dict entries ->
       let wk, we =

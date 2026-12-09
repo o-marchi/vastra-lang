@@ -427,6 +427,8 @@ let all =
     fn "repeat" (function
       | [ Int n; x ] -> Vector (Array.make (max 0 (small n)) x)
       | _ -> wrong "repeat");
+    (* The copy it may take, the call is given (Copies). *)
+    fn "buffer" (function [ (Vector _ as v) ] -> v | _ -> wrong "buffer");
     fn "map" (function
       | [ f; Vector v ] -> Vector (Array.map (fun x -> call f [ x ]) v)
       | _ -> wrong "map");

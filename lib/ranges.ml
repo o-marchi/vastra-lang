@@ -938,6 +938,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | "count", _, _ -> within 0. 4294967295.
     (* A vector's numbers: what each of these makes holds. *)
     | "repeat", [ _; x ], _ -> x
+    | "buffer", [ v ], _ -> v
     | ("conj" | "cons" | "vector/concat"), [ a; b ], _ -> union a b
     | ("take" | "drop" | "filter" | "remove" | "rest" | "reverse" | "sort"), xs, _ ->
         List.nth xs (List.length xs - 1)
@@ -1340,7 +1341,9 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
   let step t = function
     | Key (k, _) -> Option.bind (fields t) (fun r -> List.assoc_opt k (Types.fields r))
     | At _ -> (
-        match Option.map close t with Some (Con ("Vector", a :: _)) -> Some a | _ -> None)
+        match Option.map close t with
+        | Some (Con (("Vector" | "Buffer"), a :: _)) -> Some a
+        | _ -> None)
   in
   let _, as_value = Rewrite.uses entries in
   let defined = Hashtbl.create 64 in
@@ -1378,6 +1381,7 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     | Call { func = { kind = Var f; _ }; args } when not (List.mem_assoc f env) -> (
         match (f, args, List.map (len env) args) with
         | "repeat", [ n; _ ], _ -> exact n
+        | "buffer", _, [ l ] -> l
         | ("map" | "map-indexed"), _, [ _; l ] -> l
         | "range", [ b ], _ -> exact b
         | "range", [ a; b ], _ -> (

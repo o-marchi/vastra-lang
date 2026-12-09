@@ -21,6 +21,9 @@ let rec bind_types ?(vars = false) acc (pattern : Types.t) (given : Types.t) =
   match (pattern, given) with
   | Var v, t ->
       if List.mem_assoc v acc || (has_var t && not vars) then acc else (v, t) :: acc
+  (* A buffer is a vector to types. *)
+  | Con (("Vector" | "Buffer"), [ p ]), Con (("Vector" | "Buffer"), [ g ]) ->
+      bind_types acc p g
   | Con (a, ps), Con (b, gs) when a = b && List.length ps = List.length gs ->
       List.fold_left2 bind_types acc ps gs
   | Fun (ps, r, _), Fun (gs, g, _) when List.length ps = List.length gs ->

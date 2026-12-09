@@ -2039,6 +2039,70 @@ cond
           rolls))
 (tally [3 6 6 1 3 6])
 
+;;; file: a-buffer-is-a-vector
+(let screen (buffer (repeat 3 0)))
+(count screen)
+(fn total [v] (reduce + 0 v))
+(total screen)
+(map inc screen)
+(= screen [0 0 0])
+(str screen)
+(fn clear [v i] (set v i 0))
+(clear (buffer [1 2]) 0)
+(buffer [1.5 2.5])
+(set (buffer (repeat 2 (to-u8 1))) 2 (to-u8 7))
+(conj (buffer (repeat 2 0.5)) 3.0)
+(map #(str %) (buffer (repeat 2 1.5)))
+
+;;; file: a-copy-of-a-buffer-is-refused
+(let screen (buffer (repeat 3 0)))
+(fn draw [s] (set s 0 9))
+(fn frame! []
+  (let before screen)
+  (set! screen (draw screen))
+  (= before screen))
+
+;;; file: buffer-copies-what-something-else-holds
+(fn frame [screen]
+  (let before (buffer screen))
+  (let after (set screen 0 9))
+  [before after])
+(frame (buffer (repeat 3 0)))
+(fn g [s]
+  (let b::(Buffer Int) s)
+  [s (set b 1 7)])
+(g [4 5])
+
+;;; file: a-buffer-parameter-is-a-promise
+(fn plot [screen::(Buffer Int) i c] (set screen i c))
+(fn keep [v] [v (plot v 1 5)])
+(keep [0 0])
+(fn wrap [b::(Buffer Int)] {:b b})
+(fn held [v] (let m (wrap v)) [v (get (set m :b 0 1) :b)])
+(held [3 3])
+(fn total [b::(Buffer Int)] (reduce + 0 b))
+(fn read [v] [v [(total v)]])
+(read [1 2])
+
+;;; file: a-buffer-given-while-held-is-refused
+(fn plot [screen::(Buffer Int) i c] (set screen i c))
+(fn twice [s]
+  (let b (buffer s))
+  [b (plot b 0 1)])
+
+;;; file: a-key-of-a-named-type-holds-a-buffer
+(type Marsh {:threads (Buffer Int) :day Int})
+(fn grow [m::Marsh] (set m :threads 0 9))
+(grow {:threads [1 2] :day 0})
+(fn both [m::Marsh] [(grow m) m])
+
+;;; repl: a-name-holding-a-buffer-shows-it
+(let s (buffer [1 2]))
+s
+(let b::(Buffer Float) [1.0])
+(fn plot [screen::(Buffer Int) i c] (set screen i c))
+(set s 0 5)
+
 ;;; file: a-vector-read-after-a-set-is-copied
 (do
   (let screen (repeat 3 0))

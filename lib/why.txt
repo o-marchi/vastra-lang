@@ -17,6 +17,19 @@ name, and a call that gives it one that acts shows the !:
   (map hit! [1 2 3])                                 ; refused
   (map! hit! [1 2 3])
 
+## buffers
+A vector is copied when something can still see its old value, and the build
+lists each copy. A buffer is a vector that is never copied: (buffer v) or a
+name written (Buffer a) promises it, and a copy it would need is refused,
+naming what still holds it. (buffer v) itself copies v if something else
+holds it, the one copy a buffer is given.
+
+  (fn frame []
+    (let screen (buffer (repeat 3 0)))
+    (let before screen)              ; (buffer screen): a copy, asked for
+    (let after (set screen 0 9))     ; refused: before is read below
+    [before after])
+
 ## task-run-by-at
 A task is a value that describes work, such as reading a file or the clock.
 @ runs it where it is written and gives its result, and the lines after it

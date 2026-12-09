@@ -141,7 +141,7 @@ let read_type ty = match Reader.read_all ty with Ok [ n ] -> Some n | _ -> None
 
 (* A value of type [t] may be a vector or a map, which a write may change in place. *)
 let may_change (t : Types.t) =
-  match t with Var _ | Con ("Vector", _) | Record _ -> true | _ -> false
+  match t with Var _ | Con (("Vector" | "Buffer"), _) | Record _ -> true | _ -> false
 
 let typed_array t =
   match t with
@@ -152,7 +152,8 @@ let typed_array t =
       | Some Num.U16 -> Some "Uint16Array" | Some Num.I16 -> Some "Int16Array"
       | Some Num.U8 -> Some "Uint8Array" | Some Num.I8 -> Some "Int8Array"
       | None -> None)
-let element t = match t with Some (Types.Con ("Vector", [ a ])) -> Some a | _ -> None
+let element t =
+  match t with Some (Types.Con (("Vector" | "Buffer"), [ a ])) -> Some a | _ -> None
 
 
 (* Whether [e] is one JavaScript expression, with no statements inside. *)
@@ -835,7 +836,8 @@ let program ~show ?(typed = []) ?entry path source =
     match (t, path) with
     | t, [] -> t
     | Some (Types.Record row), Key (k, _) :: rest -> at_path (List.assoc_opt k (Types.fields row)) rest
-    | Some (Types.Con ("Vector", [ a ])), At _ :: rest -> at_path (Some a) rest
+    | Some (Types.Con (("Vector" | "Buffer"), [ a ])), At _ :: rest ->
+        at_path (Some a) rest
     | _ -> None
   in
   (* Where the checker told a write or a call to copy: the levels of a path it
@@ -877,7 +879,11 @@ let program ~show ?(typed = []) ?entry path source =
   (* Keys, then an index into a vector: not a dictionary's key. *)
   let vector_index (target : expr) path =
     match keys_then_index path with
-    | Some (keys, _) as found when (match at_path (type_of target) keys with Some (Types.Con ("Vector", _)) -> true | _ -> false) -> found
+    | Some (keys, _) as found
+      when match at_path (type_of target) keys with
+           | Some (Types.Con (("Vector" | "Buffer"), _)) -> true
+           | _ -> false ->
+        found
     | _ -> None
   in
   let members keys = String.concat "" (List.map (function Key (k, _) -> member k | At _ -> "") keys) in
@@ -944,6 +950,11 @@ let program ~show ?(typed = []) ?entry path source =
      there or through a parameter only read so, is a typed array: a U8 a byte. *)
   let rec index_only x (e : expr) =
     match e.kind with
+    (* A buffer copied from it copies a typed array in one block. *)
+    | Call
+        { func = { kind = Var "buffer"; _ }; args = [ { kind = Copy { value; _ }; _ } ] }
+      when value.kind = Var x ->
+        true
     | Call { func = { kind = Var ("nth" | "count"); _ }; args = { kind = Var n; _ } :: rest } when n = x ->
         List.for_all (index_only x) rest
     | Call { func = { kind = Var f; _ }; args } when Hashtbl.mem fns f && List.exists (fun (a : expr) -> a.kind = Var x) args ->
@@ -1337,7 +1348,7 @@ let program ~show ?(typed = []) ?entry path source =
       match t with
       | Types.Con (k, []) when unversioned k = "vastra.js/Value" -> Some "true"
       | Con ("Option", [ t ]) -> outside t
-      | Con ("Vector", t :: _) -> Option.map (p "[%s]") (outside t)
+      | Con (("Vector" | "Buffer"), t :: _) -> Option.map (p "[%s]") (outside t)
       | Record row ->
           let rec fields = function
             | Types.Row_extend (k, t, rest) -> (k, t) :: fields rest
@@ -1487,6 +1498,10 @@ let program ~show ?(typed = []) ?entry path source =
     | "count", [ xs ] -> (p "%s.length" (go ~level:call xs), call)
     | "empty?", [ xs ] -> (p "%s.length === 0" (go ~level:call xs), eq)
     (* par/ gives what map and filter give; here its parts run one after another. *)
+    (* Floats or fixed-width numbers may be in a typed array, whose map gives
+       one of its own kind. *)
+    | ("map" | "par/map"), [ f; xs ] when typed_array (element (type_of xs)) <> None ->
+        (layout (p "Array.from(%s, " (go xs)) [ given f ] ")", call)
     | ("map" | "par/map"), [ f; xs ] -> (layout (go ~level:call xs ^ ".map(") [ given f ] ")", call)
     | ("filter" | "par/filter"), [ f; xs ] -> (layout (go ~level:call xs ^ ".filter(") [ given f ] ")", call)
     | "reduce", [ f; init; xs ] -> (layout (go ~level:call xs ^ ".reduce(") [ given f; go init ] ")", call)
@@ -1513,6 +1528,15 @@ let program ~show ?(typed = []) ?entry path source =
     | "vastra.js/reply", [ x ] -> expr env x
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
     | "repeat", [ n; x ] -> (p "new Array(Math.max(0, %s)).fill(%s)" (go n) (go x), call)
+    (* A buffer of Floats or of fixed-width numbers is a typed array. *)
+    | "buffer", [ v ] -> (
+        match (typed_array (element (type_of v)), v.kind) with
+        | None, _ -> expr env v
+        | Some t, Call { func = { kind = Var "repeat"; _ }; args = [ n; x ] } ->
+            (p "new %s(Math.max(0, %s)).fill(%s)" t (go n) (go x), call)
+        | Some t, Copy { value; _ } ->
+            (p "%s(%s, %s)" (native "copied-typed") (go value) t, call)
+        | Some t, _ -> (p "%s(%s, %s)" (native "as-typed") (go v) t, call))
     | "vastra.html/child", [ ({ kind = Call { func = { kind = Var ("vastra.html/text" | "vastra.html/element"); _ }; _ }; _ } as x) ] ->
         ("[" ^ go x ^ "]", atom)
     | "vector/concat", [ a; b ] ->
@@ -1552,7 +1576,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Some (Types.Con ("Running", [])) -> "() => \"#<running>\""
       | Some (Types.Con ("Form", [])) -> "(f) => \"'\" + f"
       | Some (Types.Fun _) -> "() => \"#<fn>\""
-      | Some (Types.Con ("Vector", [ a ])) ->
+      | Some (Types.Con (("Vector" | "Buffer"), [ a ])) ->
           p "(xs) => \"[\" + Array.from(xs, %s).join(\" \") + \"]\"" (with_quotes a)
       | Some (Types.Con ("Dict", [ k; v ])) ->
           p "(d) => \"{\" + d.entries.map((e) => %s + \" \" + %s).join(\", \") + \"}\"" (apply (with_quotes k) "e[0]")

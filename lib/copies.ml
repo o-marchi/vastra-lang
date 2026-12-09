@@ -174,6 +174,7 @@ type value = {
   mutable outer : string option; (* why each write of it copies: what holds it unseen *)
   inside : string option; (* the same, for what its keys hold *)
   branch : (int * int) option; (* what a branch of the if or match numbered gave *)
+  mutable buffer : bool; (* never copied: a copy of it is an error *)
 }
 
 (* A name in scope: a value; a function made inside, with the value it is; or
@@ -183,6 +184,14 @@ type entry = Val of int | Local of summary * int | Outside of int
 (* A copy the build lists: the write, and what it copies and why. *)
 type listed = { at : Reader.span; says : string }
 
+let is_buffer = function Some (Types.Con ("Buffer", _)) -> true | _ -> false
+
+(* A parameter written (Buffer a): the function's promise. *)
+let written_buffer (p : binding) =
+  match p.written with
+  | Some { form = List ({ form = Symbol "Buffer"; _ } :: _); _ } -> true
+  | _ -> false
+
 let rec at_key (ty : Types.t) k =
   match ty with
   | Record r -> at_key r k
@@ -190,7 +199,7 @@ let rec at_key (ty : Types.t) k =
   | _ -> None
 
 let element : Types.t option -> Types.t option = function
-  | Some (Con ("Vector", [ a ])) -> Some a
+  | Some (Con (("Vector" | "Buffer"), [ a ])) -> Some a
   | Some (Con ("Dict", [ _; v ])) -> Some v
   | _ -> None
 
@@ -220,7 +229,12 @@ let top ~global ~state ~key ~line ~text (t : top) =
   let heap = Dynarray.create () in
   let make ?origin ?base ?(fields = []) ?(held = []) ?(members = []) ?outer ?inside
       ?branch () =
-    Dynarray.add_last heap { origin; base; fields; held; members; outer; inside; branch };
+    (* What a buffer is written into is one too. *)
+    let buffer =
+      Option.fold base ~none:false ~some:(fun (b, _) -> (Dynarray.get heap b).buffer)
+    in
+    Dynarray.add_last heap
+      { origin; base; fields; held; members; outer; inside; branch; buffer };
     Dynarray.length heap - 1
   in
   let get = Dynarray.get heap in
@@ -229,6 +243,11 @@ let top ~global ~state ~key ~line ~text (t : top) =
     match (get id).members with [] -> [ id ] | ms -> List.concat_map atoms ms
   in
   let union = function [ v ] -> v | vs -> make ~members:vs () in
+  (* [id] where the checker's type says Buffer: a buffer from then on. *)
+  let mark id =
+    List.iter (fun a -> if a <> plain then (get a).buffer <- true) (atoms id)
+  in
+  let promise ty id = if is_buffer ty then mark id in
   (* What [xs] are, for each member of [v], kept to its branch. *)
   let like v xs =
     if (get v).branch = None then union xs else make ~members:xs ?branch:(get v).branch ()
@@ -250,6 +269,9 @@ let top ~global ~state ~key ~line ~text (t : top) =
      functions made do. Each write and call seen, by where it is, is told
      where it copies. *)
   let copies = ref (Hashtbl.create 16) and waited = ref [] and kept = ref [] in
+  (* The copies of buffers, each an error, and the buffer calls, whose own copy
+     is the one asked for. *)
+  let refused = Hashtbl.create 4 and asked = Hashtbl.create 4 in
   let captured = ref [] and fns = Hashtbl.create 16 and seen = Hashtbl.create 64 in
   (* Told afresh once in each working out: code made from one node, as
      (+ a b c) is made of two calls, shares what it is told. *)
@@ -259,7 +281,19 @@ let top ~global ~state ~key ~line ~text (t : top) =
       e.copies := Some [];
       Hashtbl.add seen e.span e)
   in
-  let copy ((at, where, _, _) as w) why =
+  let copy ?of_ ((at, where, root, steps) as w) why =
+    (match of_ with
+    | Some id
+      when List.exists (fun a -> (get a).buffer) (atoms id)
+           && not (where = Arg (0, []) && Hashtbl.mem asked at) ->
+        let it =
+          if steps = [] then root
+          else Printf.sprintf "(get %s %s)" root (String.concat " " steps)
+        in
+        Hashtbl.replace refused w
+          (Printf.sprintf "`%s` is a buffer, and %s would copy it: %s" it
+             (short (text at)) why)
+    | _ -> ());
     if not (Hashtbl.mem !copies w) then Hashtbl.add !copies w why;
     List.iter
       (fun (e : expr) ->
@@ -314,7 +348,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
       | Some ws ->
           let copied, waiting = List.partition seen ws in
           let why = Option.value why ~default:(reads span) in
-          List.iter (fun (w, _, _) -> copy w why) copied;
+          List.iter (fun (w, _, _) -> copy ~of_:a w why) copied;
           if waiting = [] then Ids.remove a st else Ids.add a waiting st
     in
     List.fold_left one st (atoms_on ~on id)
@@ -341,7 +375,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
         match (get a).outer with
         | _ when a = plain -> st
         | Some why ->
-            copy w why;
+            copy ~of_:a w why;
             st
         | None ->
             waited := (a, w) :: !waited;
@@ -366,6 +400,17 @@ let top ~global ~state ~key ~line ~text (t : top) =
           f
   in
   let path id p = List.fold_left field id p in
+  (* The same, through a value of type [ty]: a key whose type says Buffer holds
+     one. *)
+  let typed_path ty id p =
+    fst
+      (List.fold_left
+         (fun (id, ty) k ->
+           let ty = Option.bind ty (fun t -> at_key t k) and f = field id k in
+           promise ty f;
+           (f, ty))
+         (id, ty) p)
+  in
   (* The file's state in the form's own code, [own]: each name read or set!
      there, as shown, and what it holds now. Elsewhere, in a function made
      there, the state is read as that function runs: it holds what each name
@@ -487,7 +532,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
      list: it reads all it is given, then writes and gives back as [s] says. A
      part it writes that it is also given another way copies, since the call
      reads that meanwhile. *)
-  let apply st (w : Reader.span) s f args names =
+  let apply ?(types = []) st (w : Reader.span) s f args names =
     let st = List.fold_left (fun st a -> see_all st w a) st (f :: args) in
     let given = List.mapi (fun i a -> (i, a)) args in
     let others i =
@@ -499,13 +544,13 @@ let top ~global ~state ~key ~line ~text (t : top) =
           match List.assoc_opt i given with
           | None -> st
           | Some a ->
-              let part = path a p
+              let part = typed_path (Option.join (List.nth_opt types i)) a p
               and twice = Printf.sprintf "line %d gives it twice" (line w.start) in
               let root, steps = List.nth names i in
               let w = (w, Arg (i, p), root, steps @ List.map (( ^ ) ":") p) in
               if part = plain then st
               else if List.exists (fun x -> List.mem x (others i)) (atoms part) then (
-                copy w twice;
+                copy ~of_:part w twice;
                 st)
               else wait st w part)
         st s.writes
@@ -639,6 +684,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
   let rec walk ?(tail = false) scope st (e : expr) =
     let st, v = step ~tail scope st e in
     let v = if scalar (typed e) then plain else v in
+    promise (typed e) v;
     match e.kind with
     | If _ | Match _ | Let _ | Par_let _ -> (st, v)
     | Call { func = { kind = Var "task/and-then"; _ }; _ } when e.origin = Some "@" ->
@@ -783,7 +829,16 @@ let top ~global ~state ~key ~line ~text (t : top) =
             }
           else s
         in
-        let st, v = apply st e.span s f vs names in
+        (* buffer takes what it's given as a write does, and that copy, if
+           there is one, is asked for. *)
+        let s =
+          match (func.kind, native) with
+          | Var "buffer", Some _ ->
+              Hashtbl.replace asked e.span ();
+              { nothing with writes = [ (0, []) ]; gives = [ (0, []) ] }
+          | _ -> s
+        in
+        let st, v = apply ~types:(List.map typed args) st e.span s f vs names in
         (* A function whose name ends in ! may read and change the state, as may
            one given a ! function, with the ! at the call. *)
         let changes =
@@ -852,7 +907,10 @@ let top ~global ~state ~key ~line ~text (t : top) =
         (fun (st, v, ty) step ->
           match step with
           | Key (k, _) ->
-              (see ~key:k st e.span v, field v k, Option.bind ty (fun t -> at_key t k))
+              let ty = Option.bind ty (fun t -> at_key t k) in
+              let f = field v k in
+              promise ty f;
+              (see ~key:k st e.span v, f, ty)
           | At i ->
               let st = see st e.span v in
               let st, _ = walk scope st i in
@@ -883,6 +941,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
             let what = (fst what, snd what @ [ ":" ^ k ]) in
             (* What is there is on the branches [id] is on. *)
             let old = tagged on (field id k) in
+            promise (Option.bind ty (fun t -> at_key t k)) old;
             let st, child =
               match rest with
               | [] -> last st old what
@@ -949,13 +1008,31 @@ let top ~global ~state ~key ~line ~text (t : top) =
       captured := [];
       let params =
         List.mapi
-          (fun i (p : binding) -> (p.name, Val (make ~origin:(i, []) ())))
+          (fun i (p : binding) ->
+            let v = make ~origin:(i, []) () in
+            if written_buffer p then mark v;
+            (p.name, Val v))
           l.params
       in
       let me = Option.to_list (Option.map (fun n -> (n, Local (assumed, plain))) self) in
       let st, r = walk ~tail:true (params @ me @ outside) Ids.empty l.body in
       if mine then ignore (checkpoint st l.body.span holds_now);
-      let s = summarise r in
+      (* A buffer it is given and gives back or keeps, its callers give it as
+         buffer would: a copy where they still hold it. *)
+      let s =
+        let s = summarise r in
+        let held i =
+          List.mem_assoc i s.gives || List.mem i s.keeps
+          || List.exists (function _, Of (j, _) -> j = i | _ -> false) s.parts
+        in
+        let promised =
+          List.concat
+            (List.mapi
+               (fun i p -> if written_buffer p && held i then [ (i, []) ] else [])
+               l.params)
+        in
+        { s with writes = List.sort_uniq compare (promised @ s.writes) }
+      in
       let found = (!copies, List.map fst !captured) in
       let c, w, k, cap = was in
       copies := c;
@@ -1100,4 +1177,8 @@ let top ~global ~state ~key ~line ~text (t : top) =
         Printf.sprintf "%s copies %s: %s" (short (text at)) (render (root, steps)) why;
     }
   in
-  (List.map say (List.filter outermost rows), worked, List.sort_uniq compare !shares)
+  let refused = Hashtbl.fold (fun (at, _, _, _) why l -> (at, why) :: l) refused [] in
+  ( List.map say (List.filter outermost rows),
+    worked,
+    List.sort_uniq compare !shares,
+    List.sort compare refused )

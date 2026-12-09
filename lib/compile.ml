@@ -976,13 +976,19 @@ let unique_vars entries =
     entries
 
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
-    ?(types = Infer.Env.empty) entries =
+    ?(types = Infer.Env.empty) ?(worked = fun _ -> None) entries =
   let entries = Rewrite.copies_in entries in
   unique_vars entries;
+  (* A buffer is its vector, once the copy it may take is written in. *)
+  let rec unbuffered (e : expr) =
+    match e.kind with
+    | Call { func = { kind = Var "buffer"; _ }; args = [ v ] } -> unbuffered v
+    | _ -> Rewrite.map_children unbuffered e
+  in
   let entries =
     let go = function
-      | Def d -> Def { d with value = Rewrite.local_types d.value }
-      | Expr e -> Expr (Rewrite.local_types e)
+      | Def d -> Def { d with value = Rewrite.local_types (unbuffered d.value) }
+      | Expr e -> Expr (Rewrite.local_types (unbuffered e))
       | t -> t
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
@@ -1276,7 +1282,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Con ("String", []) -> RStr
     | Con ("Unit", []) -> RUnit
     | Con (c, []) when Num.is_name c -> num_rep (Num.of_name c)
-    | Con ("Vector", [ a ]) -> RArray (rep_closed a)
+    | Con (("Vector" | "Buffer"), [ a ]) -> RArray (rep_closed a)
     | Record row
       when closed row
            && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
@@ -1370,7 +1376,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     else if t = Types.int then Some RSmall
     else
       match close t with
-      | Con ("Vector", [ a ]) when a = Types.int ->
+      | Con (("Vector" | "Buffer"), [ a ]) when a = Types.int ->
           Some (RArray (if r.lo >= 0. && r.hi <= 255. then RByte else RSmall))
       | _ -> None
   in
@@ -2085,12 +2091,39 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
              && (not (Rewrite.has_var t))
              && (not (List.mem n (Ast.references l.body)))
              && not (calls_last n [] l.body) ->
-          let given = held [] (snd (signature ~name:n f l)) in
+          let result = snd (signature ~name:n f l) in
+          let given = held [] result in
           let values = List.filter makes_vector (lets l.body) in
           let any = List.exists (function RValue | RFn _ -> true | _ -> false) given in
+          (* What it gives back may hold what it made only where the copy list
+             finds a value it made, or one held elsewhere: the rest are parts
+             of what it was given. *)
+          let rec under r = function
+            | [] -> Some r
+            | k :: keys -> (
+                match r with
+                | RRecord i ->
+                    Option.bind
+                      (List.assoc_opt k (Dynarray.get record_fields i))
+                      (fun r -> under r keys)
+                | _ -> None)
+          in
+          let outlasts =
+            match worked n with
+            | Some (Copies.Worked s)
+              when (not s.made) && s.outer = None && s.inside = None ->
+                List.concat_map
+                  (fun (keys, part) ->
+                    match (part, under result keys) with
+                    | Copies.Of _, _ -> []
+                    | _, Some r -> held [] r
+                    | _, None -> given)
+                  s.parts
+            | _ -> given
+          in
           if values <> [] && not any then (
             Hashtbl.replace regions n ();
-            outlive := given @ !outlive;
+            outlive := outlasts @ !outlive;
             List.iter (fun v -> Ranges.Nodes.replace kept v (); ends made [] [] v) values)
       | _ -> ())
     entries;
@@ -5095,7 +5128,9 @@ let program ~show path source =
           @ (if desktop then [ "vastra.desktop" ] else [])
           @ List.sort_uniq compare packages)
       in
-      match generate ~show ~window ~desktop ~names ~types:s.state.env.types entries with
+      let worked = Hashtbl.find_opt s.worked in
+      let types = s.state.env.types in
+      match generate ~show ~window ~desktop ~names ~types ~worked entries with
       | code -> Ok (code, library, Session.copy_list s)
       | exception Unsupported (what, span) ->
           Error

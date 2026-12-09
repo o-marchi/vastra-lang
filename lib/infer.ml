@@ -104,6 +104,7 @@ let empty_env =
           ("Bool", primitive 0);
           ("Unit", primitive 0);
           ("Vector", primitive 1);
+          ("Buffer", primitive 1);
           ("Dict", primitive 2);
           ("Form", { (primitive 0) with equatable = false });
           ("Task", { (primitive 1) with equatable = false });
@@ -535,12 +536,15 @@ and optional c k ty =
 and child c k ty =
   match (resolve c ty, k) with
   | Con ("String", []), _ -> ()
-  | Con ("Vector", [ a ]), _ -> satisfy c k a
+  | Con (("Vector" | "Buffer"), [ a ]), _ -> satisfy c k a
   | (Con (n, _) as element), Child (Con (h, _) as html) when n = h -> unify c html element
   | _ -> raise Unsatisfied
 
 (* [mismatch]: the error if [ty] does not meet [v]'s constraint. *)
 and bind c v ty mismatch =
+  (* Inference doesn't pass a buffer's promise on: a name or a parameter
+     whose type is found is given a vector. *)
+  let ty = match ty with Con ("Buffer", [ a ]) -> vector a | ty -> ty in
   let level, constr = state c v in
   if occurs c v level ty then raise (Unify (Occurs (v, ty)));
   (match constr with
@@ -595,6 +599,9 @@ and unify c a b =
       try bind c v other (Mismatch (a, b))
       with Unify (Extra_key (key, _)) -> raise (Unify (Missing_key { key; available = [] })))
   | Row_empty, Row_empty -> ()
+  (* A buffer is a vector that is never copied: to types, a vector. *)
+  | Con (("Buffer" | "Vector"), [ x ]), Con (("Buffer" | "Vector"), [ y ]) ->
+      inside (fun () -> unify c x y)
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
   (* A named map that holds itself is its map, opened one step where it meets
@@ -1473,7 +1480,7 @@ let describe c (w : Reader.node) ty : Shape.t =
     | Con ("Float", []) -> Float
     | Con ("String", []) -> String
     | Con ("Bool", []) -> Bool
-    | Con ("Vector", [ a ]) -> Vector (go a)
+    | Con (("Vector" | "Buffer"), [ a ]) -> Vector (go a)
     | Con ("Option", [ a ]) -> Option (go a)
     | Record row -> Record (fields row)
     | t when t = json c -> Json
@@ -1977,7 +1984,7 @@ and no_key_into_collection c ty key span =
          (Printf.sprintf "a step into a %s is %s, not a key like :%s" kind step key))
   in
   match resolve c ty with
-  | Con ("Vector", _) -> fail "vector" "an index (an Int)"
+  | Con (("Vector" | "Buffer"), _) -> fail "vector" "an index (an Int)"
   | Con ("Dict", _) -> fail "dictionary" "one of its keys"
   | _ -> ()
 
@@ -2412,7 +2419,7 @@ let wait c owner ty =
   let rec go fn ok ty =
     match resolve c ty with
     | Var v when level_of c v > c.level -> places := (v, ok && not fn) :: !places
-    | Con (("Vector" | "Dict" | "Option"), args) -> List.iter (go fn true) args
+    | Con (("Vector" | "Buffer" | "Dict" | "Option"), args) -> List.iter (go fn true) args
     | Con (_, args) -> List.iter (go fn false) args
     | Fun (ps, r, _) -> List.iter (go true false) (r :: ps)
     | Record r -> go fn false r

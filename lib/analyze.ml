@@ -138,6 +138,15 @@ let typed (name_of : Reader.node -> binding) (node : Reader.node) =
       { (name_of name) with written = Some ty }
   | _ -> name_of node
 
+(* A let's value under a written (Buffer a) is given as buffer gives it: a copy
+   where something else holds it. The call is where the name and type are. *)
+let promised (b : binding) (value : expr) =
+  match b.written with
+  | Some ({ form = List ({ form = Symbol "Buffer"; _ } :: _); _ } as w) ->
+      let span = { w.span with start = b.name_span.start } in
+      fresh span (Call { func = fresh span (Var "buffer"); args = [ value ] })
+  | _ -> value
+
 let unique what names =
   let seen = Hashtbl.create 8 in
   List.iter
@@ -425,7 +434,7 @@ and line own (form : Reader.node) =
       | [ n; value ] ->
           let b = typed local n in
           fresh b;
-          (named b (analyze value), defines b, [])
+          (named b (promised b (analyze value)), defines b, [])
       | _ :: _ :: _ :: _ -> no_clauses form
       | _ ->
           fail_usage form.span "let needs a name and a value" "for example: (let width 16)")
@@ -617,7 +626,7 @@ and par_let span rest =
         let rec pairs = function
           | n :: value :: rest ->
               let b = typed local n in
-              let v = analyze value in
+              let v = promised b (analyze value) in
               (b, v) :: pairs rest
           | _ -> []
         in
@@ -993,7 +1002,8 @@ let analyze_top ~trusted (node : Reader.node) =
   match node.form with
   | List ({ form = Symbol "let"; _ } :: rest) -> (
       let def name doc value =
-        Def { name = typed binding name; doc; value = analyze value }
+        let name = typed binding name in
+        Def { name; doc; value = promised name (analyze value) }
       in
       match rest with
       | [ name; value ] -> def name None value
