@@ -741,12 +741,18 @@ let program ~show ?(typed = []) ?entry path source =
 
 
   let ctor_js n = reach n (if Hashtbl.mem own n then own_js n else camel (tag n)) in
-  (* Locals: their JavaScript names, fresh within a function. *)
-  let taken = ref (Hashtbl.create 8) in
+  (* Locals: their JavaScript names, fresh within a function. A name the build
+     made, as for what a function written out where it is called is given,
+     takes none of the program's own names either: it would hide one. *)
+  let taken = ref (Hashtbl.create 8) and globals = Hashtbl.create 32 in
+  Hashtbl.iter (fun n () -> Hashtbl.replace globals (camel (shown n)) ()) own;
   let bind env n =
     if !compact then (let js = fresh () in ((n, js) :: env, js)) else
-    let base = camel (base_name n) in
-    let rec free i = let c = if i = 1 then base else base ^ string_of_int i in if Hashtbl.mem !taken c then free (i + 1) else c in
+    let base = camel (base_name n) and made = String.starts_with ~prefix:"#" n in
+    let rec free i =
+      let c = if i = 1 then base else base ^ string_of_int i in
+      if Hashtbl.mem !taken c || (made && Hashtbl.mem globals c) then free (i + 1) else c
+    in
     let js = free 1 in
     Hashtbl.replace !taken js ();
     ((n, js) :: env, js)

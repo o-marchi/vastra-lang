@@ -2453,6 +2453,12 @@ state.vas
 (fn bump [i::Item] (update (add-b i) :a inc))
 [(bump item) item]
 
+;;; file: a-function-written-out-where-it-is-called-hides-no-name-there
+(type Item {:a Int :b? Int})
+(fn add-b [i::Item] (set i :b? 2))
+(let i {:a 1})
+[(add-b i) i]
+
 ;;; run: the-files-state-as-a-map-is-copied-where-something-else-holds-it
 state.vas
 ;;;; file: state.vas

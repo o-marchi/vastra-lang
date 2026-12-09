@@ -473,6 +473,12 @@
     "stderr": "",
     "stdout": "weights : (-> [Float] [Float] [Float])\nshifted : (-> [Int] [Int])\ntotal : (-> [Int] Int)\n[0.5 0.5 3.0] : [Float]\n[1 1002 1180591620717411305424] : [Int]\n50 : Int\n"
   },
+  "a-function-written-out-where-it-is-called-hides-no-name-there": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Item\nadd-b : (-> {:a Int, :b? Int} {:a Int, :b? number})\ni : {:a Int}\n[{:a 1, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\n"
+  },
   "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",
