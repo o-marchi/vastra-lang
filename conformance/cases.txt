@@ -2103,6 +2103,28 @@ s
 (fn plot [screen::(Buffer Int) i c] (set screen i c))
 (set s 0 5)
 
+;;; file: a-buffer-set-through-a-function-that-reads-it
+(type W {:flags Int})
+(let ws (buffer (map (fn [_] {:flags 0}) (range 4))))
+(fn w! [i::Int] (option/or (get ws i) {:flags 0}))
+(fn mark! [i::Int n::Int] (set! ws i (set (w! i) :flags n)))
+(mark! 1 5)
+ws
+
+;;; file: a-buffer-set-through-a-function-that-changes-it-is-refused
+(type W {:flags Int})
+(let ws (buffer (map (fn [_] {:flags 0}) (range 4))))
+(fn bump! [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
+(fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))
+
+;;; file: a-set-of-the-state-reads-it-before-a-call-that-changes-it
+(type W {:flags Int})
+(let ws (map (fn [_] {:flags 0}) (range 4)))
+(fn bump! [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
+(fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))
+(mark! 1 5)
+ws
+
 ;;; file: a-vector-read-after-a-set-is-copied
 (do
   (let screen (repeat 3 0))

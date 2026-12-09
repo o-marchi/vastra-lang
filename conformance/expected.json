@@ -41,6 +41,18 @@
     "stderr": "",
     "stdout": "plot : (-> [Int] Int Int [Int])\nkeep : (-> [Int] [[Int]])\n[[0 0] [0 5]] : [[Int]]\nwrap : (-> [Int] {:b [Int]})\nheld : (-> [Int] [[Int]])\n[[3 3] [1 3]] : [[Int]]\ntotal : (-> [Int] Int)\nread : (-> [Int] [[Int]])\n[[1 2] [3]] : [[Int]]\n"
   },
+  "a-buffer-set-through-a-function-that-changes-it-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `ws` is a buffer, and (set! ws i (set (bump! i) :flags n)) would copy it: the file's `ws` holds it\n --> a-buffer-set-through-a-function-that-changes-it-is-refused.vas:4:27\n  |\n4 | (fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))\n  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
+  "a-buffer-set-through-a-function-that-reads-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type W\nws : (Buffer {:flags Int})\nw! : (-> Int {:flags Int})\nmark! : (->! Int Int Unit)\nunit : Unit\n[{:flags 0} {:flags 5} {:flags 0} {:flags 0}] : (Buffer {:flags Int})\n"
+  },
   "a-call-copies-what-the-function-given-with-it-reads": {
     "exit": 0,
     "mode": "file",
@@ -988,6 +1000,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "put : (-> [Float] Int Float [Float])\n[10.0 2.0] : [Float]\n[1.0 2.0 10.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\nsmall : (-> [Int] Int [Int])\n[1 8 3] : [Int]\n[1 2 3 10] : [Int]\ngrow : (-> Int [Float])\n[0.0 1.0 2.0 3.0] : [Float]\n"
+  },
+  "a-set-of-the-state-reads-it-before-a-call-that-changes-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type W\nws : [{:flags Int}]\nbump! : (->! Int {:flags Int})\nmark! : (->! Int Int Unit)\nunit : Unit\n[{:flags 0} {:flags 5} {:flags 0} {:flags 0}] : [{:flags Int}]\n"
   },
   "a-set-that-rebinds-a-map-keeps-it-typed": {
     "exit": 0,

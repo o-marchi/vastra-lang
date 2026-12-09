@@ -1697,7 +1697,11 @@ and infer_kind c (e : Ast.expr) =
       let ty =
         match value.kind with
         | Set { target; path; value = last } ->
-            change_at c (infer c target) path ~adds:false ~last (fun _ -> infer c last)
+            (* Its type is written on it too, for the printers. *)
+            value.typed <- Untyped;
+            let t = infer c target in
+            typed_as c value
+              (change_at c t path ~adds:false ~last (fun _ -> infer c last))
         | _ -> infer c value
       in
       unify_at c old ty value.span (Kept_type (shown c.env name, "set! and update!"));
