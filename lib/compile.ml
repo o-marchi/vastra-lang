@@ -1722,6 +1722,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let types (e : expr) = match e.typed with Use ns -> List.map num ns | _ -> [] in
   let at (e : expr) code =
     match e.typed with
+    | In_module m -> p "(Value.in_module %S %s)" m code
     | Use ns -> p "(Value.at %s [ %s ])" code (String.concat "; " (List.map num ns))
     | _ -> code
   in

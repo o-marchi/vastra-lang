@@ -131,15 +131,26 @@ let frames sc () =
       done)
 
 let open_ = function
-  | [ Record config ] ->
+  | [ Str module_; Record config ] ->
       Task
         (fun k ->
           let field key = Value.field key config in
           let size key =
             match field key with Int n -> max 1 (Builtins.small n) | _ -> wrong ()
           in
-          let title = match field "title" with Str s -> s | _ -> wrong () in
-          match open_window title (size "width") (size "height") (size "scale") with
+          let title =
+            match field "title" with
+            | Ctor ("Some", [ Str s ]) -> s
+            | Ctor ("None", []) -> module_
+            | _ -> wrong ()
+          in
+          let scale =
+            match field "scale" with
+            | Ctor ("Some", [ Int n ]) -> max 1 (Builtins.small n)
+            | Ctor ("None", []) -> 1
+            | _ -> wrong ()
+          in
+          match open_window title (size "width") (size "height") scale with
           | Error (`Msg m) ->
               Sdl.quit ();
               k (Builtins.err (Ctor ("vastra.window/CannotOpen", [ Str m ])))

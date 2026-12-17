@@ -17,7 +17,7 @@ let program =
   {|(ns test (:require [vastra.window :as window] [vastra.console :as console]))
 (let events [])
 (let frames 0)
-(let screen @(result/or-stop @(window/open {:title "test" :width 3 :height 2 :scale 1})
+(let screen @(result/or-stop @(window/open {:width 3 :height 2})
                              window/describe-error))
 (on (window/Frame seconds held)
   (update! frames inc)
@@ -41,7 +41,7 @@ let steps = {|(ns steps)
 
 let several =
   {|(ns several (:require [vastra.window :as window] [steps]))
-(let screen @(result/or-stop @(window/open {:title "several" :width 3 :height 2 :scale 1})
+(let screen @(result/or-stop @(window/open {:title "custom" :width 3 :height 2 :scale 1})
                              window/describe-error))
 (on (window/Frame _ _)
   (steps/step!)
@@ -59,9 +59,14 @@ let push ?(repeat = 0) typ code =
 let () =
   Unix.putenv "SDL_VIDEODRIVER" "dummy";
   Vastra_window.install ();
+  let expected_title = ref "test" in
   let shown = ref [] in
   (Vastra_window.before_present :=
      fun renderer ->
+       let window = Result.get_ok (Sdl.render_get_window renderer) in
+       let title = !expected_title in
+       check "window title" (Sdl.get_window_title window = title);
+       check "window size" (Sdl.get_window_size window = (3, 2));
        let pixels = Bigarray.(Array1.create int32 c_layout 6) in
        (* Here tsdl takes the row's length in bytes; update_texture in elements. *)
        let rgb = Some Sdl.Pixel.format_rgb888 in
@@ -101,6 +106,7 @@ let () =
   Value.handlers := [];
   Value.views := [];
   shown := [];
+  expected_title := "custom";
   (Session.read := fun _ -> steps);
   let s = Session.create () in
   s.run_tasks <- true;

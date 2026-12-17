@@ -1690,7 +1690,11 @@ and infer_kind c expected (e : Ast.expr) =
       match constructor c name e.span with
       | [], result -> result
       | fields, result -> Fun (fields, result, fresh c))
-  | Var name -> lookup c e name
+  | Var name ->
+      let t = lookup c e name in
+      if name = "vastra.window/open" then
+        e.typed <- In_module (Option.value c.env.scope.module_ ~default:"");
+      t
   | Keyword key ->
       let map, value = keyed c key in
       Fun ([ map ], value, fresh c)

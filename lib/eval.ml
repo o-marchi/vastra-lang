@@ -172,6 +172,7 @@ and run ev (e : Ast.expr) locals =
   | Keyword k -> Keyword k
   | Var name -> (
       match (e.typed, List.assoc_opt name locals) with
+      | In_module m, _ -> Value.in_module m !(global ev e.span name)
       | Told_type shape, _ -> Json.told shape !(global ev e.span name)
       | _, Some (Generic g) -> g (types e locals)
       | _, Some v -> v

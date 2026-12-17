@@ -4265,7 +4265,7 @@ window.vas
 ; is drawn, with too few pixels, which is fine. Closing the window ends them.
 (ns app (:require [vastra.window :as window] [vastra.console :as console]))
 (let frames 0)
-(let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
+(let screen @(result/or-stop @(window/open {:width 4 :height 3})
                              window/describe-error))
 (on (window/Frame _ _)
   (update! frames inc)

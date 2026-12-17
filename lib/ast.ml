@@ -54,6 +54,7 @@ and typed =
   | Literal of num (* a whole number of this type *)
   | Use of num list (* a name generic over number, used at these types *)
   | Generic of int list (* a function told the types of these number variables *)
+  | In_module of string (* a native given the module where it is used *)
   | Told_type of Shape.t (* a native told the written type of what it gives *)
   | Type of Types.t (* any other expression's type, for a printer that needs it *)
 

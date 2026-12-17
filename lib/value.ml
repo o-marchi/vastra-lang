@@ -52,6 +52,12 @@ and running = { mutable stopped : bool; waits : (int, unit -> unit) Hashtbl.t }
 (* Raised by built-ins that receive values the type checker should have ruled out. *)
 exception Internal of string
 
+(* A native that needs the name of its caller's module, even when passed
+   to another function before it is called. *)
+let in_module name = function
+  | Builtin b -> Builtin { b with run = (fun args -> b.run (Str name :: args)) }
+  | _ -> raise (Internal "expected a native function")
+
 (* A function generic over number, at the types it is used at; any other value
    is itself. *)
 let at v types = match v with Generic f -> f types | v -> v
