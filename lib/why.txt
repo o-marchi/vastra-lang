@@ -358,8 +358,13 @@ never makes such a type on its own, so a mistake stays where it is made.
 ## keys
 A function's type says which keys it reads, and a map it is given must have
 them; other keys pass through. A map type written out means exactly
-its keys. A key ending in ? may be missing, and is a different key from
-the one without it.
+its keys. In a type, :age? Int means :age (Option Int). Write :age in
+the map and read it with (:age p). Where a Person is expected, the
+compiler supplies Some around a plain age and None for an omitted age.
+
+  (type Person {:name String :age? Int})
+  (let p::Person {:name "Bo"})
+  (:age p)                          ; None
 
   (fn greet [person] (str "Hi " (:name person)))
   (greet {:nmae "Bo"})              ; refused: no :name

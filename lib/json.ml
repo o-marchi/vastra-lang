@@ -232,15 +232,13 @@ let decode (shape : Shape.t) j =
     | Vector s, Ctor ("vastra.json/JArray", [ Vector items ]) ->
         Vector (Array.mapi (fun i x -> go (Printf.sprintf "[%d]" i :: path) s x) items)
     | Record keys, Ctor ("vastra.json/JObject", [ Dict entries ]) ->
-        (* Outside, a key that may be missing is named without its ?. *)
         let field (k, s) =
-          let name = if Util.may_miss k then String.sub k 0 (String.length k - 1) else k in
-          match List.assoc_opt (Str name) entries with
-          | Some x -> Some (k, go (("." ^ name) :: path) s x)
-          | None when Util.may_miss k -> None
-          | None -> fail (Printf.sprintf "missing field \"%s\"" name)
+          match (List.assoc_opt (Str k) entries, s) with
+          | Some x, _ -> (k, go (("." ^ k) :: path) s x)
+          | None, Shape.Option _ -> (k, Ctor ("None", []))
+          | None, _ -> fail (Printf.sprintf "missing field \"%s\"" k)
         in
-        Record (Array.of_list (List.filter_map field keys))
+        Record (Array.of_list (Util.map_in_order field keys))
     | Words words, _ -> (
         let given =
           match j with Ctor ("vastra.json/JString", [ Str w ]) -> Some w | _ -> None

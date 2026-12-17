@@ -31,12 +31,16 @@
          (Ok biggest::Int)  @(js/method math "max" [3 9 4])
          _                  @(say! (str "max " biggest))
          (Ok json)          @(js/global "JSON")
-         ada                {:name "Ada" :age 36 :title? "Dr" :mood Busy :pet None}
+         ada                {:name "Ada" :age 36 :title (Some "Dr") :mood Busy :pet None}
          (Ok text::String)  @(js/method json "stringify" [ada])
          _                  @(say! text)
          (Ok parsed)        @(js/method json "parse" [text])
          (Ok person::Person) (result/map-err (js/decode parsed) js/BadValue)
-         _                  @(say! (str (:name person) " " (:title? person)))
+         _                  @(say! (str (:name person) " " (:title person)))
+         (Ok missing)       @(js/method json "parse" ["{\"name\":\"Bo\",\"age\":3}"])
+         (Ok bo::Person)    (result/map-err (js/decode missing) js/BadValue)
+         (Ok out::String)   @(js/method json "stringify" [bo])
+         _                  @(say! out)
          (Ok date)          @(js/global "Date")
          (Ok day)           @(js/new date [0])
          (Ok year::Int)     @(js/method day "getUTCFullYear" [])

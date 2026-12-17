@@ -8,7 +8,7 @@ type t =
   | String
   | Bool
   | Vector of t
-  | Option of t (* null *)
+  | Option of t (* null or a missing field *)
   | Record of (string * t) list (* these keys; the data's others are ignored *)
   | Words of (string * string) list (* each constructor, by its outside word *)
   | Message of (string * t list) list (* the constructors JavaScript may send *)

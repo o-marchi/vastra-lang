@@ -1,16 +1,14 @@
 (* Records are rows: {:name String | r} is open, {:name String} closed. *)
 
 (* Constraints on type variables, from most to least specific: a whole number
-   is a number, a number is comparable, a comparable type is equatable. A row
-   may be one that gains only keys that may be missing, the tail of a map written out,
-   and its keys may have a constraint of their own. A child of html is an
-   element of that html, a String, or a vector of children. *)
+   is a number, a number is comparable, a comparable type is equatable.
+   A child of html is an element of that html, a String, or a vector of
+   children. *)
 type constr =
   | Integer
   | Number
   | Comparable
   | Equatable
-  | Optional of constr option
   | Child of t
 
 and t =
@@ -54,17 +52,7 @@ let plain = con "plain"
 let vector a = Con ("Vector", [ a ])
 
 (* Of two constraints on one variable, the more specific. *)
-let rec stronger a b =
-  match (a, b) with
-  | Optional x, Optional y -> Optional (both x y)
-  | Optional x, k | k, Optional x -> Optional (both x (Some k))
-  | _ -> if a < b then a else b
-
-and both x y =
-  match (x, y) with
-  | Some x, Some y -> Some (stronger x y)
-  | Some k, None | None, Some k -> Some k
-  | None, None -> None
+let stronger a b = if a < b then a else b
 
 (* A generic function is told the types of its number variables: a literal of
    that type needs it at run time. *)
@@ -76,7 +64,6 @@ let constr_name = function
   | Comparable -> "comparable"
   | Equatable -> "equatable"
   | Child _ -> "child"
-  | Optional _ -> "a"
 
 (* Names variables in order of appearance: a, b, ... for types, r, s, ... for
    rows, number, comparable, ... for constrained ones. One namer per message
@@ -139,7 +126,7 @@ let var_name n v row =
         | Unknown (_, state), _ ->
             let i = Option.fold (String.rindex_opt state '/') ~none:0 ~some:succ in
             ("?" ^ String.sub state i (String.length state - i), true)
-        | _, (None | Some (Optional _)) ->
+        | _, None ->
             ((if row then "rstuvwxyz" else "abcdefghijklmnopq"), false)
         | _, Some k -> (constr_name k, true)
       in
@@ -154,10 +141,6 @@ let var_name n v row =
       in
       Hashtbl.replace n.names v name;
       name
-
-(* A map written out shows as written: the keys that may be missing it could
-   gain don't show. *)
-let open_to_optional n v = match n.constr_of v with Some (Optional _) -> true | _ -> false
 
 (* A row left open: more keys may follow. *)
 let row_tail n v = if n.plain then "..." else "| " ^ var_name n v true
@@ -189,7 +172,6 @@ let rec doc_with n ty : Pretty.t =
             let others, tail = fields rest in
             (field :: others, tail)
         | Row_empty -> ([], "")
-        | v when open_to_optional n v -> ([], "")
         | (Var _ | Gen _) as v -> ([], row_tail n v)
         | other -> ([], "| " ^ Pretty.flat (doc_with n other))
       in
@@ -234,7 +216,6 @@ let rec differ n a b =
     let rest =
       match tail row with
       | Row_empty -> ""
-      | t when open_to_optional n t -> ""
       | (Var _ | Gen _) as t -> " " ^ row_tail n t
       | t -> " | " ^ show_with n t
     in

@@ -477,7 +477,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Item\nadd-b : (-> {:a Int, :b? Int} {:a Int, :b? number})\ni : {:a Int}\n[{:a 1, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\n"
+    "stdout": "type Item\nadd-b : (-> {:a Int, :b (Option Int)} {:a Int, :b (Option number)})\ni : {:a Int, :b (Option Int)}\n[{:a 1, :b (Some 2)} {:a 1, :b None}] : [{:a Int, :b (Option Int)}]\n"
   },
   "a-handler-drops-no-result": {
     "exit": 1,
@@ -507,7 +507,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "type Item\nadd-b : (-> {:a Int, :b? Int} {:a Int, :b? number})\nitem : {:a Int}\n[{:a 1, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\nbump : (-> {:a Int, :b? Int} {:a Int, :b? number})\n[{:a 2, :b? 2} {:a 1}] : [{:a Int, :b? Int}]\n"
+    "stdout": "base : {:a Int}\n{:a 1, :b 2} : {:a Int, :b Int}\n{:a 1} : {:a Int}\ntype Item\nadd-b : (-> {:a Int, :b (Option Int)} {:a Int, :b (Option number)})\nitem : {:a Int, :b (Option Int)}\n[{:a 1, :b (Some 2)} {:a 1, :b None}] : [{:a Int, :b (Option Int)}]\nbump : (-> {:a Int, :b (Option Int)} {:a Int, :b (Option number)})\n[{:a 2, :b (Some 2)} {:a 1, :b None}] : [{:a Int, :b (Option Int)}]\n"
   },
   "a-key-holds-what-the-program-stores-under-it": {
     "exit": 0,
@@ -848,8 +848,8 @@
   "a-name-set!-changes-keeps-its-keys": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: unexpected key :extra?\n  | (set! model :extra? 1)\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = `model` keeps its type: set! and update! cannot change it\n  = expected: {:count Int, :note? String}\n  = found:    {:count Int, :note? String, :extra? number}\n",
-    "stdout": "vastra> vastra> vastra> model : {:count Int, :note? String}\nvastra> unit : Unit\nvastra> {:count 0, :note? \"bye\"} : {:count Int, :note? String}\nvastra> unit : Unit\nvastra> {:count 1} : {:count Int, :note? String}\nvastra> vastra> ada : {:name String}\nvastra> None : (Option a)\nvastra> unit : Unit\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
+    "stderr": "type error: missing key :extra\n  | (set! model :extra 1)\n  |             ^^^^^^\n  = this path goes through :extra, so the map needs it\n  = expected: {:extra _ ...}\n  = found:    {:count Int, :note (Option String)}\ntype error: missing key :title\n  | (:title ada)\n  |         ^^^\n  = (:title m) needs a map with the key :title\n  = expected: {:title _ ...}\n  = found:    {:name String}\n",
+    "stdout": "vastra> model : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 0, :note (Some \"bye\")} : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 1, :note None} : {:count Int, :note (Option String)}\nvastra> vastra> ada : {:name String}\nvastra> vastra> unit : Unit\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "a-named-fn-in-an-expression": {
     "exit": 1,
@@ -2015,18 +2015,6 @@
     "stderr": "",
     "stdout": "{:each [[7 0 0] [0 7 0] [0 0 7]], :screen [0 0 0]} : {:each [[Int]], :screen [Int]}\n"
   },
-  "forgotten-question-mark-in-a-map": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: unexpected key :title\n --> forgotten-question-mark-in-a-map.vas:2:8\n  |\n2 | (greet {:name \"Edsger\" :title \"Prof.\"})\n  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `greet`\n  = expected: {:title? String, :name _ ...}\n  = found:    {:name String, :title String}\n  try: (greet {:name \"Edsger\" :title? \"Prof.\"})\n",
-    "stdout": ""
-  },
-  "forgotten-question-mark-where-read": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: unexpected key :title?\n --> forgotten-question-mark-where-read.vas:2:8\n  |\n2 | (shout {:title? \"Prof.\"})\n  |        ^^^^^^^^^^^^^^^^^\n  = in argument 1 of `shout`\n  = expected: {:title _ ...}\n  = found:    {:title? String}\n  try: (shout {:title \"Prof.\"})\n",
-    "stdout": ""
-  },
   "functions-giving-maps-of-floats-are-written-out-where-called": {
     "exit": 0,
     "mode": "file",
@@ -2390,14 +2378,8 @@
   "key-and-key-with-question-mark-in-one-map": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: unexpected key :title?\n --> key-and-key-with-question-mark-in-one-map.vas:1:49\n  |\n1 | (fn both [person] (str (:title? person) (:title person)))\n  |                                                 ^^^^^^\n  = (:title m) needs a map with the key :title\n  = expected: {:title _ ...}\n  = found:    {:title? _ ...}\n",
+    "stderr": "syntax error: duplicate key :age\n --> key-and-key-with-question-mark-in-one-map.vas:1:14\n  |\n1 | (type Person {:age Int :age? Int})\n  |              ^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
-  },
-  "keys-that-may-be-missing": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "greet : (-> {:title? String, :name a | r} String)\n#<fn greet> : (-> {:title? String, :name a | r} String)\n\" Ada\" : String\n\"Prof. Edsger\" : String\n{:title? \"Prof.\"} : {:title? String}\n[None (Some \"x\")] : [(Option String)]\nfalse : Bool\ntrue : Bool\n"
   },
   "keyword-alone": {
     "exit": 0,
@@ -2789,6 +2771,12 @@
     "stderr": "",
     "stdout": "-0.0 : Float\n0.0 : Float\n-2.5 : Float\n-5 : Int\n123456789012345678901234567890 : Int\n-128 : I8\n255 : U8\nNaN : Float\n-Infinity : Float\n[-1 -2 -3] : [Int]\nnegated : (-> number number)\n-7 : I16\n"
   },
+  "missing-field-in-an-exact-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: missing key :age\n --> missing-field-in-an-exact-type.vas:1:40\n  |\n1 | (fn age [person::{:name String}] (:age person))\n  |                                        ^^^^^^\n  = (:age m) needs a map with the key :age\n  = expected: {:age _ ...}\n  = found:    {:name String}\n",
+    "stdout": ""
+  },
   "missing-steps-leave-the-value-unaltered": {
     "exit": 0,
     "mode": "file",
@@ -3017,6 +3005,42 @@
     "stderr": "",
     "stdout": "(Some 2) : (Option Int)\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result a Int)\n(Err 1) : (Result Int a)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
   },
+  "optional-field-from-a-call-runs-once": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "n : Int\nnext! : (->! {:a Int})\nboth : (-> {:a (Option Int), :b (Option Int)} [(Option Int)])\n[(Some 1) None] : [(Option Int)]\n1 : Int\n"
+  },
+  "optional-fields-and-paths": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Item\nitem : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 4)} : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 3)} : {:id Int, :count (Option Int)}\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n(Some None) : (Option (Option Int))\nNone : (Option (Option Int))\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n"
+  },
+  "optional-fields-inferred-from-use": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "greet : (-> {:title (Option String), :name a | r} String)\n#<fn greet> : (-> {:title (Option String), :name a | r} String)\n\" Ada\" : String\n\"Prof. Edsger\" : String\n\"Dr. Bo\" : String\n\" Bo\" : String\n"
+  },
+  "optional-fields-on-bindings": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Person\nme : {:name String, :age (Option Int)}\nada : {:name String, :age (Option Int)}\n{:name \"Eli\", :age (Some 30)} : {:name String, :age (Option Int)}\n{:name \"Ada\", :age None} : {:name String, :age (Option Int)}\n(Some 30) : (Option Int)\nNone : (Option Int)\n[(Some 30) None] : [(Option Int)]\nps : [{:name String, :age (Option Int)}]\n[{:name \"A\", :age (Some 3)} {:name \"B\", :age None}] : [{:name String, :age (Option Int)}]\nage : (-> {:name String, :age (Option Int)} (Option Int))\n(Some 30) : (Option Int)\nNone : (Option Int)\n(Some 12) : (Option Int)\n(Some 12) : (Option Int)\nraw : {:name String, :age Int}\n(Some 12) : (Option Int)\n{:name \"Bo\", :age 12} : {:name String, :age Int}\n{:name \"Bo\", :age (Some 12)} : {:name String, :age (Option Int)}\ntype Family\nfamily : {:child (Option {:name String, :age (Option Int)})}\npair : {:child {:name String}}\nother : {:child (Option {:name String, :age (Option Int)})}\nexplicit : {:child (Option {:name String, :age (Option Int)})}\n{:child (Some {:name \"Bo\", :age None})} : {:child (Option {:name String, :age (Option Int)})}\ntrue : Bool\ntrue : Bool\n{:child {:name \"Bo\"}} : {:child {:name String}}\n"
+  },
+  "optional-fields-still-check-their-spelling": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: unexpected key :gae\n --> optional-fields-still-check-their-spelling.vas:1:21\n  |\n1 | (let p::{:age? Int} {:gae 4})\n  |                     ^^^^^^^^\n  = as written: `p::{:age? Int}`\n  = expected: {:age (Option Int)}\n  = found:    {:gae number, :age (Option Int)}\n",
+    "stdout": ""
+  },
+  "optional-fields-still-check-their-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: at :age: expected (Option Int), found (Option String)\n --> optional-fields-still-check-their-type.vas:1:21\n  |\n1 | (let p::{:age? Int} {:age \"twelve\"})\n  |                     ^^^^^^^^^^^^^^^\n  = as written: `p::{:age? Int}`\n  = Int does not match String\n",
+    "stdout": ""
+  },
   "or-stop-at-the-prompt-ends-the-submission": {
     "exit": 0,
     "mode": "repl",
@@ -3101,12 +3125,6 @@
     "stderr": "",
     "stdout": "at : (-> [number] Int number)\nends : (-> {:scent [number] | r} number)\n[4 2 3] : [Int]\n"
   },
-  "paths-through-keys-that-may-be-missing": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "(Some 2.0) : (Option Float)\nNone : (Option a)\n{:id 1, :note? \"x\"} : {:id Int, :note? String}\n{:id 1, :note? \"y\"} : {:id Int, :note? String}\n{:id 1} : {:id Int, :count? Int}\n{:id 1, :count? 2} : {:id Int, :count? Int}\n{:id 1} : {:id Int, :window? {:scale Float | r}}\n{:window? {:scale 2.0}} : {:window? {:scale Float}}\n"
-  },
   "polymorphic-identity": {
     "exit": 0,
     "mode": "file",
@@ -3147,6 +3165,30 @@
     "exit": 0,
     "mode": "run",
     "stderr": "",
+    "stdout": ""
+  },
+  "question-mark-in-a-keyword": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: only a key in a type can end in ?\n --> question-mark-in-a-keyword.vas:1:6\n  |\n1 | (map :age? [{:age 12}])\n  |      ^^^^^\n  try: (map :age [{:age 12}])\n",
+    "stdout": ""
+  },
+  "question-mark-in-a-map-value": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: only a key in a type can end in ?\n --> question-mark-in-a-map-value.vas:1:2\n  |\n1 | {:title? \"Prof.\"}\n  |  ^^^^^^^\n  try: {:title \"Prof.\"}\n",
+    "stdout": ""
+  },
+  "question-mark-in-a-path": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: only a key in a type can end in ?\n --> question-mark-in-a-path.vas:1:16\n  |\n1 | (get {:age 12} :age?)\n  |                ^^^^^\n  try: (get {:age 12} :age)\n",
+    "stdout": ""
+  },
+  "question-mark-in-a-read": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: only a key in a type can end in ?\n --> question-mark-in-a-read.vas:1:34\n  |\n1 | (fn title [p::{:title? String}] (:title? p))\n  |                                  ^^^^^^^\n  try: (fn title [p::{:title? String}] (:title p))\n",
     "stdout": ""
   },
   "quot-and-mod-by-a-written-number-keep-every-int-exact": {
@@ -3983,6 +4025,12 @@
     "stderr": "",
     "stdout": "width : Int\nheight : Int\nedge : (-> {:sx number, :sy number | r} {:sx number, :sy number | s} number number number)\nplot : (-> {:depth [Float], :color [a] | r} Int Float a {:depth [Float], :color [a] | r})\nrow : (-> {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float | s}, :v1 {:iz Float, :sy Float | t}, :v2 {:iz Float, :sy Float | u}, :per Float, :color a | v} Int Int Float Float Float Float {:depth [Float], :color [a] | r})\nrows : (-> {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float, :sx Float | s}, :v1 {:iz Float, :sy Float, :sx Float | t}, :v2 {:iz Float, :sy Float, :sx Float | u}, :per Float, :color a | v} Int Float Float Float {:depth [Float], :color [a] | r})\nfill : (-> {:depth [Float], :color [a] | r} {:sx Float, :sy Float, :iz Float | s} {:sx Float, :sy Float, :iz Float | t} {:sx Float, :sy Float, :iz Float | u} a {:depth [Float], :color [a] | r})\nv : (-> a b c {:sx a, :sy b, :iz c})\ndraw : (-> [{:a {:sx Float, :sy Float, :iz Float | r}, :b {:sx Float, :sy Float, :iz Float | s}, :c {:sx Float, :sy Float, :iz Float | t}, :color number | u}] {:depth [Float], :color [number]})\n\"0100022220000000\\n0011122222000000\\n0011222222233000\\n0011222222331000\\n0012222223122000\\n0011111111222220\\n0001111122222222\\n0021112222222222\\n0001100000000000\\n0000000000000000\\n32739482\\n\" : String\n"
   },
+  "two-question-marks-in-a-map-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: an optional key needs a name followed by one ?\n --> two-question-marks-in-a-map-type.vas:1:14\n  |\n1 | (type Person {:age?? Int})\n  |              ^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "type-constructor-taken": {
     "exit": 1,
     "mode": "file",
@@ -4317,13 +4365,13 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module people\ndecode : (-> String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet? (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet? None} {:name \\\"Cy\\\", :age 9}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at character 3\" : String\nread : (-> String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject {\\\"any\\\" (JArray [(JBool true) JNull])}), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
+    "stdout": "module people\ndecode : (-> String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet None} {:name \\\"Cy\\\", :age 9, :pet None}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at character 3\" : String\nread : (-> String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject {\\\"any\\\" (JArray [(JBool true) JNull])}), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
   },
   "written-type-decodes-keys-that-may-be-missing": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module notes\ndecode : (-> String String)\n\"[\\\"milk\\\" \\\"-\\\"]\" : String\n\"in [0].note: expected a string, found null\" : String\n\"in [0]: missing field \\\"due\\\"\" : String\n"
+    "stdout": "module notes\ndecode : (-> String String)\n\"[{:id 1, :note (Some \\\"milk\\\"), :due (Some 3)} {:id 2, :note None, :due None}]\" : String\n\"[{:id 1, :note None, :due (Some 3)}]\" : String\n\"[{:id 1, :note None, :due None}]\" : String\n\"in [0].note: expected a string, found a number\" : String\n"
   },
   "written-type-disagrees-with-the-value": {
     "exit": 1,

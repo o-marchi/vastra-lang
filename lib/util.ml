@@ -25,6 +25,3 @@ let contains text part =
     i + n <= String.length text && (String.sub text i n = part || at (i + 1))
   in
   at 0
-
-(* A map's key that ends in ? may be missing, and reads as an Option. *)
-let may_miss key = String.ends_with ~suffix:"?" key

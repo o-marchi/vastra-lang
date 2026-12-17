@@ -288,8 +288,7 @@ let rec equal a b =
       List.length x = List.length y
       && List.for_all2 (fun (k, v) (k', v') -> equal k k' && equal v v') x y
   | Record x, Record y ->
-      (* Same type means same keys, possibly in another order, but for those
-         that may be missing. *)
+      (* Same keys, possibly in another order. *)
       Array.length x = Array.length y
       && Array.for_all
            (fun (k, v) -> Option.fold (at_key k y) ~none:false ~some:(equal v))
@@ -313,21 +312,18 @@ let rec dict_insert k v = function
   | (k', v') :: rest when compare k k' < 0 -> (k, v) :: (k', v') :: rest
   | e :: rest -> e :: dict_insert k v rest
 
-(* What [key] holds in a map; one that may be missing gives an Option. *)
 let field key fields =
-  match (at_key key fields, Util.may_miss key) with
-  | Some v, false -> v
-  | Some v, true -> Ctor ("Some", [ v ])
-  | None, true -> Ctor ("None", [])
-  | None, false -> raise (Internal ("missing key :" ^ key))
+  match at_key key fields with
+  | Some v -> v
+  | None -> raise (Internal ("missing key :" ^ key))
 
 (* A step of a path at run time: a map's key, or an index or dictionary key. *)
 type step = Key of string | At of t
 
 (* [v] with what is at [path] replaced by [f (Some old)], or [f None] when
-   [adds] (set) and the last step is missing. A missing index, dictionary key
-   or key that may be missing leaves [v] unaltered; another missing map
-   key cannot happen, the types rule it out. A vector or a map is copied at
+   [adds] (set) and the last step is missing. A missing index or dictionary
+   key leaves [v] unaltered. The types rule out a missing map key.
+   A vector or a map is copied at
    the steps of the path [copies] says, counted from 0, and a dictionary is
    made anew. *)
 let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
@@ -348,7 +344,6 @@ let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
           let x = inner (snd fields.(i)) rest f in
           Record (put fields i (k, x))
       | None when adds && last -> Record (Array.append fields [| (k, f None) |])
-      | None when Util.may_miss k -> v
       | None -> raise (Internal ("missing key :" ^ k)))
   | At (Int i) :: rest, Vector items ->
       let n = Array.length items in
@@ -376,17 +371,13 @@ let rec copied v p =
   | _ -> v
 
 (* What is at [path] in [v], as an Option when a step can be missing (an
-   index, a dictionary key, or a key that may be missing); another missing
+   index or a dictionary key); a missing
    map key cannot happen. *)
 let get v path =
   let rec find v path =
     match (path, v) with
     | [], _ -> Some v
-    | Key k :: rest, Record fields -> (
-        match at_key k fields with
-        | Some x -> find x rest
-        | None when Util.may_miss k -> None
-        | None -> raise (Internal ("missing key :" ^ k)))
+    | Key k :: rest, Record fields -> find (field k fields) rest
     | At (Int i) :: rest, Vector items ->
         if Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < Array.length items then
           find items.(Z.to_int i) rest
@@ -398,7 +389,7 @@ let get v path =
     | _ -> raise (Internal "a path through a value of the wrong kind")
   in
   let found = find v path in
-  if List.exists (function At _ -> true | Key k -> Util.may_miss k) path then
+  if List.exists (function At _ -> true | Key _ -> false) path then
     match found with Some x -> Ctor ("Some", [ x ]) | None -> Ctor ("None", [])
   else
     match found with Some x -> x | None -> raise (Internal "a key path found nothing")

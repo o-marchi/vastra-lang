@@ -899,8 +899,7 @@ let program ~show ?(typed = []) ?entry path source =
     let keys = String.concat ", " (List.map js_string keys) in
     p "%s(%s, [%s])" (native "copied-part") v keys
   in
-  (* Keys only, none of them one that may be missing. *)
-  let plain_keys = List.for_all (function Key (k, _) -> not (Util.may_miss k) | At _ -> false) in
+  let plain_keys = List.for_all (function Key _ -> true | At _ -> false) in
   let keys_then_index path =
     match List.rev path with
     | At i :: keys -> if plain_keys keys then Some (List.rev keys, i) else None
@@ -1188,17 +1187,14 @@ let program ~show ?(typed = []) ?entry path source =
     | Get { key = k; record = { kind = Var n; _ } } | Read { target = { kind = Var n; _ }; path = [ Key (k, _) ] }
       when List.mem_assoc n env && Hashtbl.mem scalars (List.assoc n env) ->
         let v = List.assoc k (Hashtbl.find scalars (List.assoc n env)) in
-        if Util.may_miss k then (p "%s(%s)" (native "maybe") v, call) else (v, atom)
+        (v, atom)
     | (Get _ | Read _) when Option.fold (field env e) ~none:false ~some:is_literal -> expr env (Option.get (field env e))
-    | Get { key = k; record } when Util.may_miss k -> (p "%s(%s%s)" (native "maybe") (go ~level:call record) (member k), call)
     | Get { key = k; record } -> (go ~level:call record ^ member k, call)
     | Read { target; path } -> (
         match vector_index target path with
         | Some (keys, i) -> (p "%s(%s%s, %s)" (native "at") (go ~level:call target) (members keys) (go i), call)
         | None when plain_keys path ->
             (go ~level:call target ^ members path, call)
-        | None when (match path with [ Key (k, _) ] -> Util.may_miss k | _ -> false) ->
-            (p "%s(%s%s)" (native "maybe") (go ~level:call target) (members path), call)
         | None -> (p "%s(%s, [%s])" (native "get-path") (go target) (steps path), call))
     (* Written in place, as the checker says: no one else holds it. *)
     | Set { target; path; value }
@@ -1240,7 +1236,7 @@ let program ~show ?(typed = []) ?entry path source =
         else
           let _, it = bind env "it" in
           (p "((%s) => (%s))(%s)" it (set 0 it path) t, call)
-    (* An index, a dictionary's key, or a key that may be missing, on the way. *)
+    (* An index or a dictionary's key on the way. *)
     | Set { target; path; value } ->
         let v = go value in
         (* { would open a block. *)
@@ -1294,10 +1290,9 @@ let program ~show ?(typed = []) ?entry path source =
         else if task then (p "() => %s" (paren ternary code), arrow)
         else if Hashtbl.mem bouncy n && not tail then (p "%s(%s)" (native "settle") (fst code), call)
         else code)
-    | Call { func = { kind = Keyword k; _ }; args = [ r ] } when not (Util.may_miss k) -> (go ~level:call r ^ member k, call)
-    | Call { func = { kind = Keyword k; _ }; args = [ r ] } -> (p "%s(%s%s)" (native "maybe") (go ~level:call r) (member k), call)
-    | Keyword k when not (Util.may_miss k) -> (p "(r) => r%s" (member k), arrow)
-    | Keyword k -> (p "(r) => %s(r%s)" (native "maybe") (member k), arrow)
+    | Call { func = { kind = Keyword k; _ }; args = [ r ] } ->
+        (go ~level:call r ^ member k, call)
+    | Keyword k -> (p "(r) => r%s" (member k), arrow)
     | Call { func; args = xs } when tail -> (p "%s(%s, [%s])" (native "next") (go func) (String.concat ", " (args xs)), call)
     | Call { func; args = xs } -> (p "%s(%s)" (native "settle") (layout (go ~level:call func ^ "(") (args xs) ")"), call)
     | Task_of x -> expr env x
@@ -1341,7 +1336,7 @@ let program ~show ?(typed = []) ?entry path source =
       in_place e
       &&
       match e.kind with
-      | Set { path = [ Key (k, _) ]; _ } -> not (Util.may_miss k)
+      | Set { path = [ Key _ ]; _ } -> true
       | Set { target; path; _ } ->
           Option.fold (vector_index target path) ~none:false ~some:(fun (keys, _) -> keys <> [])
       | _ -> false

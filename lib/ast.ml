@@ -25,8 +25,7 @@ and pat =
    vector or a map before writing it, once the checker has worked that out;
    code it hasn't is copied at each write, as nothing says what sees it. The
    copies of it made to run share it, as a form checked later may add to it. *)
-(* [kind] changes once: the checker gives each step of a with the clauses of
-   its type. *)
+(* The checker selects the clauses of a with and supplies Option fields. *)
 type expr = {
   mutable kind : kind;
   span : span;

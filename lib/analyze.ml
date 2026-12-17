@@ -226,6 +226,19 @@ let unread name span body =
       (Printf.sprintf "`%s` is set here but never read after: this line does nothing" name)
       "a change is seen by the lines after it in its body"
 
+(* Only a type can abbreviate an Option field. *)
+let optional_key key =
+  if String.ends_with ~suffix:"?" key then Some (String.sub key 0 (String.length key - 1))
+  else None
+
+let plain_key span key =
+  match optional_key key with
+  | None -> key
+  | Some name ->
+      Diagnostic.fail
+        (syntax ~why:"keys" span "only a key in a type can end in ?"
+        |> Diagnostic.fix (Edit (span, Diagnostic.rekey key name)))
+
 let rec analyze (node : Reader.node) : expr =
   let make kind = fresh ?origin:node.origin node.span kind in
   match node.form with
@@ -237,11 +250,12 @@ let rec analyze (node : Reader.node) : expr =
   | Symbol name ->
       check_variable name node.span;
       make (Var name)
-  | Keyword key -> make (Keyword key)
+  | Keyword key -> make (Keyword (plain_key node.span key))
   | Vector items -> make (Vector (Util.map_in_order analyze items))
   | Map entries -> make (Record (record entries))
   | List [] -> fail node.span "an empty list () cannot be evaluated"
-  | List ({ form = Keyword key; _ } :: rest) -> (
+  | List ({ form = Keyword key; span; _ } :: rest) -> (
+      let key = plain_key span key in
       match rest with
       | [ record ] -> make (Get { key; record = analyze record })
       | _ -> fail ~why:"arity" node.span
@@ -313,6 +327,7 @@ and record entries =
     (fun ((key : Reader.node), value) ->
       match key.form with
       | Keyword name ->
+          let name = plain_key key.span name in
           if Hashtbl.mem seen name then
             fail ~why:"maps" key.span (Printf.sprintf "duplicate key :%s" name);
           Hashtbl.add seen name ();
@@ -326,7 +341,9 @@ and record entries =
 and path steps =
   Util.map_in_order
     (fun (s : Reader.node) ->
-      match s.form with Keyword k -> Key (k, s.span) | _ -> At (analyze s))
+      match s.form with
+      | Keyword k -> Key (plain_key s.span k, s.span)
+      | _ -> At (analyze s))
     steps
 
 (* (set value step ... new) and (update value step ... f): the last argument is

@@ -2446,17 +2446,20 @@ state.vas
   (set grid 0 :cells 1 9))
 
 ;;; file: a-key-added-to-a-map-gives-a-new-one
+(let base {:a 1})
+(set base :b 2)
+base
 (type Item {:a Int :b? Int})
-(fn add-b [i::Item] (set i :b? 2))
-(let item {:a 1})
+(fn add-b [i::Item] (set i :b 2))
+(let item::Item {:a 1})
 [(add-b item) item]
 (fn bump [i::Item] (update (add-b i) :a inc))
 [(bump item) item]
 
 ;;; file: a-function-written-out-where-it-is-called-hides-no-name-there
 (type Item {:a Int :b? Int})
-(fn add-b [i::Item] (set i :b? 2))
-(let i {:a 1})
+(fn add-b [i::Item] (set i :b 2))
+(let i::Item {:a 1})
 [(add-b i) i]
 
 ;;; run: the-files-state-as-a-map-is-copied-where-something-else-holds-it
@@ -3141,13 +3144,12 @@ unless
 (str count::Int)
 
 ;;; file: written-type-decodes-json
-;; The type written on a pattern's name decodes a Json value: a key ending
-;; in ? may be missing, an Option may be null, and keys the type doesn't name
-;; are ignored.
+;; The type written on a pattern's name decodes a Json value. Missing and
+;; null both give None, and keys the type doesn't name are ignored.
 (ns people (:require [vastra.json :as json]))
 (fn decode [text]
   (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok people::[{:name String :age Int :pet? (Option String)}]) (json/decode data)]
+         (Ok people::[{:name String :age Int :pet? String}]) (json/decode data)]
     (str people)
     [(Err why) why]))
 (decode "[{\"name\": \"Ada\", \"age\": 36, \"pet\": \"cat\", \"born\": 1815}, {\"name\": \"Bo\", \"age\": 3, \"pet\": null}, {\"name\": \"Cy\", \"age\": 9}]")
@@ -3166,17 +3168,17 @@ unless
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [], \"raw\": null, \"on\": \"yes\"}")
 
 ;;; file: written-type-decodes-keys-that-may-be-missing
-;; Outside, a key that may be missing is named without its ?; an Option may be
-;; null, but not missing.
+;; The shorthand and a written Option accept both missing and null.
 (ns notes (:require [vastra.json :as json]))
 (fn decode [text]
   (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
          (Ok notes::[{:id Int :note? String :due (Option Int)}]) (json/decode data)]
-    (str (map (fn [n] (option/or (:note? n) "-")) notes))
+    (str notes)
     [(Err why) why]))
 (decode "[{\"id\": 1, \"note\": \"milk\", \"due\": 3}, {\"id\": 2, \"due\": null}]")
 (decode "[{\"id\": 1, \"note\": null, \"due\": 3}]")
 (decode "[{\"id\": 1}]")
+(decode "[{\"id\": 1, \"note\": 4}]")
 
 ;;; file: json-is-decoded-by-json-decode
 (ns d (:require [vastra.json :as json]))
@@ -3273,44 +3275,92 @@ unless
 (type Gender Female "f" Male "f")
 
 ;; ---------------------------------------------------------------------------
-;; Keys that may be missing: a key ending in ? may be missing, and
-;; reading it gives an Option.
+;; Optional fields hold Options. A ? on a key abbreviates the type only.
 ;; ---------------------------------------------------------------------------
 
-;;; file: keys-that-may-be-missing
+;;; file: optional-fields-inferred-from-use
 (fn greet [person]
-  (let title (option/or (:title? person) ""))
+  (let title (option/or (:title person) ""))
   (str title " " (:name person)))
 greet
 (greet {:name "Ada"})
-(greet {:name "Edsger" :title? "Prof."})
-{:title? "Prof."}
-(map :note? [{:id 1} {:id 2 :note? "x"}])
-(= {:id 1} {:id 1 :note? "x"})
-(= {:id 1 :note? "x"} {:id 1 :note? "x"})
-
-;;; file: paths-through-keys-that-may-be-missing
-;; A path through a key that may be missing is an Option; set makes the
-;; key there, and a change through a missing one leaves the map as it is.
-(get {:window? {:scale 2.0}} :window? :scale)
-(get {:size 1} :window? :scale)
-(set {:id 1} :note? "x")
-(set {:id 1 :note? "x"} :note? "y")
-(update {:id 1} :count? inc)
-(update {:id 1 :count? 1} :count? inc)
-(set {:id 1} :window? :scale 2.0)
-(set {:window? {:scale 1.0}} :window? :scale 2.0)
-
-;;; file: forgotten-question-mark-in-a-map
-(fn greet [person] (str (option/or (:title? person) "") " " (:name person)))
 (greet {:name "Edsger" :title "Prof."})
+(greet {:name "Bo" :title (Some "Dr.")})
+(greet {:name "Bo" :title None})
 
-;;; file: forgotten-question-mark-where-read
-(fn shout [person] (str (:title person) "!"))
-(shout {:title? "Prof."})
+;;; file: optional-fields-on-bindings
+(type Person {:name String :age? Int})
+(let me::Person {:name "Eli" :age 30})
+(let ada::Person {:name "Ada"})
+me
+ada
+(:age me)
+(get ada :age)
+(map :age [me ada])
+(let ps::[Person] [{:name "A" :age 3} {:name "B"}])
+ps
+(fn age [p::{:name String :age (Option Int)}] (:age p))
+(age me)
+(age {:name "Cy"})
+(age {:name "Bo" :age 12})
+(age {:name "Bo" :age (Some 12)})
+(let raw {:name "Bo" :age 12})
+(age raw)
+raw
+(do (let p::Person (if true raw {:name "Cy"})) p)
+(type Family {:child? Person})
+(let family::Family {:child {:name "Bo"}})
+(let pair {:child {:name "Bo"}})
+(let other::Family pair)
+(let explicit::Family {:child (Some {:name "Bo"})})
+family
+(= family other)
+(= family explicit)
+pair
+
+;;; file: optional-fields-and-paths
+(type Item {:id Int :count? Int})
+(let item::Item {:id 1})
+(set item :count 4)
+(set item :count (Some 3))
+(update item :count #(option/map inc %))
+(get [item] 0 :count)
+(get [item] 1 :count)
+item
+
+;;; file: optional-field-from-a-call-runs-once
+(let n 0)
+(fn next! [] (update! n inc) {:a n})
+(fn both [p::{:a? Int :b? Int}] [(:a p) (:b p)])
+(both (next!))
+n
+
+;;; file: question-mark-in-a-map-value
+{:title? "Prof."}
+
+;;; file: question-mark-in-a-read
+(fn title [p::{:title? String}] (:title? p))
+
+;;; file: question-mark-in-a-path
+(get {:age 12} :age?)
+
+;;; file: question-mark-in-a-keyword
+(map :age? [{:age 12}])
 
 ;;; file: key-and-key-with-question-mark-in-one-map
-(fn both [person] (str (:title? person) (:title person)))
+(type Person {:age Int :age? Int})
+
+;;; file: two-question-marks-in-a-map-type
+(type Person {:age?? Int})
+
+;;; file: missing-field-in-an-exact-type
+(fn age [person::{:name String}] (:age person))
+
+;;; file: optional-fields-still-check-their-type
+(let p::{:age? Int} {:age "twelve"})
+
+;;; file: optional-fields-still-check-their-spelling
+(let p::{:age? Int} {:gae 4})
 
 ;;; file: map-written-out-misses-a-key
 (fn names [] [{:id 1 :name "Ada"} {:id 2}])
@@ -3319,16 +3369,14 @@ greet
 (fn names [] [{:id 1} {:id 2 :name "Ada"}])
 
 ;;; repl: a-name-set!-changes-keeps-its-keys
-;; A name set! changes holds one type: its keys that may be missing may
-;; come and go, but it gains no others.
-(let model {:count 0 :note? "hi"})
-(set! model :note? "bye")
+(let model::{:count Int :note? String} {:count 0 :note "hi"})
+(set! model :note "bye")
 model
 (set! model {:count 1})
 model
-(set! model :extra? 1)
+(set! model :extra 1)
 (let ada {:name "Ada"})
-(:title? ada)
+(:title ada)
 (set! ada {:name "Bo"})
 
 ;; ---------------------------------------------------------------------------

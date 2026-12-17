@@ -130,7 +130,7 @@ type unify_error =
   | Arity of { expected : int; found : int }
   | Occurs of int * Types.t
   | Missing_key of { key : string; available : string list }
-  | Extra_key of string * string option (* and the key meant, if one was *)
+  | Extra_key of string
   | Recursive_row
   | Key of string * Types.t * Types.t * unify_error (* at this key of two maps *)
   | Inside of unify_error (* inside a vector, a constructor or a function *)
@@ -316,9 +316,8 @@ let rec map_type f = function
   | ty -> f ty
 
 (* [f] on the types in a constraint: a child's html. *)
-let rec map_constr f = function
+let map_constr f = function
   | Child h -> Child (f h)
-  | Optional k -> Optional (Option.map (map_constr f) k)
   | k -> k
 
 (* Quantify the variables deeper than the current level, and those in their
@@ -365,24 +364,6 @@ let told_vars c ty =
   List.rev !found
 
 let substitute fresh ty = map_type (function Gen i -> fresh.(i) | t -> t) ty
-
-(* A name the code changes holds one type. A map written out in it may
-   be seen with keys that may be missing, which it leaves out: where the
-   name changes, it gains none. *)
-let one_type (s : scheme) =
-  Array.for_all (function Some (Optional _) -> true | _ -> false) s.vars
-
-let close c ty =
-  let optional v = match snd (state c v) with Some (Optional _) -> true | _ -> false in
-  ignore
-    (map_type
-       (function
-         | Var v when optional v ->
-             Dynarray.set c.table v (Link Row_empty);
-             Row_empty
-         | t -> t)
-       (zonk c ty));
-  ty
 
 (* The variable for a name's unknown in this check, at level 0 so that it is
    never generalized; bound to its type if a use fixed it. *)
@@ -482,10 +463,6 @@ let rec occurs c v level ty =
   | Row_extend (_, f, rest) -> occurs c v level f || occurs c v level rest
   | _ -> false
 
-(* :k? for :k, and :k for :k?: keys that are one outside. *)
-let twin key =
-  if Util.may_miss key then String.sub key 0 (String.length key - 1) else key ^ "?"
-
 exception Unsatisfied
 
 (* Make [ty] meet constraint [k], constraining its variables where needed. *)
@@ -507,7 +484,6 @@ let rec satisfy c k ty =
       | Child _, Some _ | _, Some (Child _) -> raise Unsatisfied
       | _ -> set (match k' with Some k' -> stronger k k' | None -> k))
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
-  | ty when (match k with Optional _ -> true | _ -> false) -> optional c k ty
   (* Every number type is comparable; all but Float are integers. *)
   | Con (name, []) when Num.is_name name && not (k = Integer && name = "Float") -> ()
   | Con ("String", []) when k = Comparable || k = Equatable -> ()
@@ -519,17 +495,6 @@ let rec satisfy c k ty =
       satisfy c k rest
   | Row_empty when k = Equatable -> ()
   | _ -> raise Unsatisfied
-
-(* [ty] a row of keys that may be missing, each meeting the constraint
-   [k] has for them. *)
-and optional c k ty =
-  match (resolve c ty, k) with
-  | Row_extend (key, f, rest), Optional keys ->
-      if not (Util.may_miss key) then raise (Unify (Extra_key (key, None)));
-      Option.iter (fun k -> satisfy c k f) keys;
-      optional c k rest
-  | (Var _ as v), _ -> satisfy c k v
-  | _ -> ()
 
 (* A child of html: an element of that html, a String, or a vector of
    children. *)
@@ -569,19 +534,8 @@ and rewrite_row c row key seen =
       let found, rest = rewrite_row c rest key (k :: seen) in
       (found, Row_extend (k, f, rest))
   | Var v ->
-      let missing = Unify (Missing_key { key; available = List.rev seen }) in
-      (* A map with :k and :k? has one of them by mistake. *)
-      if List.mem (twin key) seen then raise (Unify (Extra_key (twin key, Some key)));
-      (* The new field and tail inherit the row variable's constraint. A map
-         written out has all its keys but those that may be missing. *)
       let level, constr = state c v in
-      let keys =
-        match constr with
-        | Some (Optional _) when not (Util.may_miss key) -> raise missing
-        | Some (Optional keys) -> keys
-        | k -> k
-      in
-      let f = fresh_at ?constr:keys c level and rest = fresh_at ?constr c level in
+      let f = fresh_at ?constr c level and rest = fresh_at ?constr c level in
       Dynarray.set c.table v (Link (Row_extend (key, f, rest)));
       (f, rest)
   | Row_empty -> raise (Unify (Missing_key { key; available = List.rev seen }))
@@ -594,10 +548,7 @@ and unify c a b =
   (* The deeper variable goes, so that a name's unknown stays itself. *)
   | Var x, Var y when level_of c x < level_of c y -> bind c y a (Mismatch (a, b))
   | Var v, other -> bind c v other (Mismatch (a, b))
-  | other, Var v -> (
-      (* A map written out, found where it needs more keys, misses them. *)
-      try bind c v other (Mismatch (a, b))
-      with Unify (Extra_key (key, _)) -> raise (Unify (Missing_key { key; available = [] })))
+  | other, Var v -> bind c v other (Mismatch (a, b))
   | Row_empty, Row_empty -> ()
   (* A buffer is a vector that is never copied: to types, a vector. *)
   | Con (("Buffer" | "Vector"), [ x ]), Con (("Buffer" | "Vector"), [ y ]) ->
@@ -632,7 +583,7 @@ and unify c a b =
       | _ -> ());
       (try unify c f f' with Unify e -> raise (Unify (Key (key, f, f', e))));
       unify c rest rest'
-  | Row_empty, Row_extend (key, _, _) -> raise (Unify (Extra_key (key, None)))
+  | Row_empty, Row_extend (key, _, _) -> raise (Unify (Extra_key key))
   | _ -> raise (Unify (Mismatch (a, b)))
 
 (* A path of keys stops at a vector, a constructor or a function. *)
@@ -820,9 +771,7 @@ let explain c error expected found span site =
         | Some s, Changed_key _ -> Diagnostic.fix (Edit (span, fun _ -> Some (":" ^ s))) d
         | Some s, _ -> rekey s key d
         | None, _ -> d)
-    | Extra_key (key, s) ->
-        let d = both (at ("unexpected key :" ^ key)) in
-        Option.fold s ~none:d ~some:(fun s -> rekey key s d)
+    | Extra_key key -> both (at ("unexpected key :" ^ key))
     | Recursive_row -> at mismatch |> note "these maps would need infinitely many keys"
     | Outside ((n, from), f) ->
         let lo, hi = Num.range f in
@@ -1400,9 +1349,20 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
       | [] -> fail "expected a type here")
   | List ({ form = Symbol name; _ } :: args) when Analyze.is_upper name -> named name args
   | Map entries ->
+      let seen = Hashtbl.create 8 in
       let field ((k : Reader.node), v) =
         match k.form with
-        | Keyword key -> (key, parse_type v)
+        | Keyword key ->
+            let key, ty =
+              match Analyze.optional_key key with
+              | Some name when name = "" || Analyze.optional_key name <> None ->
+                  fail "an optional key needs a name followed by one ?"
+              | Some name -> (name, Con ("Option", [ parse_type v ]))
+              | None -> (key, parse_type v)
+            in
+            if Hashtbl.mem seen key then fail ("duplicate key :" ^ key);
+            Hashtbl.add seen key ();
+            (key, ty)
         | _ -> fail "record type keys must be keywords"
       in
       (* {:k T | r}: these keys, and maybe others (r), as types are printed. *)
@@ -1579,13 +1539,9 @@ let rec written_in c (p : Ast.pattern) =
   | _ -> ());
   match p.pat with PCtor (_, ps) | PVector ps -> List.iter (written_in c) ps | _ -> ()
 
-(* A map with [key], and what reading the key gives: an Option when it may be
-   missing. *)
 let keyed c key =
   let field = fresh c in
-  let rest = fresh c in
-  let value = if Util.may_miss key then Con ("Option", [ field ]) else field in
-  (Record (Row_extend (key, field, rest)), value)
+  (Record (Row_extend (key, field, fresh c)), field)
 
 (* A type for the code that runs: a number still open is an Int, as for literals,
    unless a generic function is told it. *)
@@ -1618,9 +1574,107 @@ let typed_as c (e : Ast.expr) t =
   later c (fun () -> if e.typed = Untyped then e.typed <- Type (as_written c (zonk c t)));
   t
 
-let rec infer c (e : Ast.expr) = typed_as c e (infer_kind c e)
+(* A known map type can supply Options. Make ordinary constructor calls
+   here so all three runs see the same map, including keys left out. *)
+let option c t =
+  match resolve c t with Con ("Option", [ a ]) -> Some a | _ -> None
 
-and infer_kind c (e : Ast.expr) =
+let rec map_fields c t =
+  match resolve c t with
+  | Con (n, args) when itself c n -> map_fields c (opened c n args)
+  | Record row ->
+      let rec fields row =
+        match resolve c row with
+        | Row_extend (k, t, rest) -> (k, t) :: fields rest
+        | _ -> []
+      in
+      fields row
+  | _ -> []
+
+let record_type fields =
+  Record (List.fold_right (fun (k, t) r -> Row_extend (k, t, r)) fields Row_empty)
+
+let node c span kind ty =
+  let e = Ast.fresh span kind in
+  ignore (typed_as c e ty);
+  e
+
+let some c (e : Ast.expr) ty =
+  let result = Con ("Option", [ ty ]) in
+  let func = node c e.span (Var "Some") (Fun ([ ty ], result, plain)) in
+  (node c e.span (Call { func; args = [ e ] }) result, result)
+
+let wrap c ty =
+  match resolve c ty with
+  | Con ("Option", _) -> false
+  | Var v -> told (snd (state c v))
+  | _ -> true
+
+let complete c span expected fields =
+  let given (key, (value, ty)) =
+    if Option.bind (List.assoc_opt key expected) (option c) <> None && wrap c ty
+    then (key, some c value ty)
+    else (key, (value, ty))
+  in
+  let missing (key, ty) =
+    if List.mem_assoc key fields || option c ty = None then None
+    else Some (key, (node c span (Var "None") ty, ty))
+  in
+  let fields = List.map given fields @ List.filter_map missing expected in
+  let project f = List.map (fun (k, pair) -> (k, f pair)) fields in
+  (project fst, record_type (project snd))
+
+(* A plain field and an explicit Some both pass the expected type down
+   to the value they hold. *)
+let field_hint c (e : Ast.expr) t =
+  match e.kind with
+  | Call { func = { kind = Var "Some"; _ }; _ } -> t
+  | _ -> Option.value (option c t) ~default:t
+
+let rec needs_fields c expected ty =
+  match resolve c ty with
+  | Record row when row_tail c row = None ->
+      let fields = map_fields c ty in
+      let needs (key, t) =
+        match List.assoc_opt key fields with
+        | None -> option c t <> None
+        | Some actual ->
+            let inner = option c t in
+            (inner <> None && wrap c actual)
+            || needs_fields c (Option.value inner ~default:t) actual
+      in
+      List.exists needs (map_fields c expected)
+  | _ -> false
+
+let rec infer ?expected c (e : Ast.expr) =
+  let ty = infer_kind c expected e in
+  let ty =
+    match (e.kind, expected) with
+    | Record _, _ -> ty
+    | _, Some t when needs_fields c t ty ->
+        (* Evaluate a name or call just once. Check its fields as a map
+           literal, leaving the original map alone for all its other uses. *)
+        let name = "#fields" in
+        let read (key, _) =
+          let record = Ast.fresh e.span (Var name) in
+          (key, Ast.fresh e.span (Get { key; record }))
+        in
+        let body = Ast.fresh e.span (Record (List.map read (map_fields c ty))) in
+        let result =
+          with_locals c [ (name, mono ty) ] (fun () -> infer ~expected:t c body)
+        in
+        let original = node c e.span e.kind ty in
+        let bindings = [ (Ast.name_at name e.span, original) ] in
+        e.kind <- Let { bindings; body; how = Names };
+        result
+    | _ -> ty
+  in
+  typed_as c e ty
+
+and binding_value c (b : Ast.binding) value =
+  infer ?expected:(Option.map (written_type c) b.written) c value
+
+and infer_kind c expected (e : Ast.expr) =
   (* What an earlier check noted may have changed with a redefinition. *)
   e.typed <- Untyped;
   match e.kind with
@@ -1641,30 +1695,40 @@ and infer_kind c (e : Ast.expr) =
       let map, value = keyed c key in
       Fun ([ map ], value, fresh c)
   | Vector items ->
+      let expected =
+        match Option.map (resolve c) expected with
+        | Some (Con ("Vector", [ t ])) -> Some t
+        | _ -> None
+      in
       let elem = fresh c in
-      List.iter (fun (i : Ast.expr) -> unify_at c elem (infer c i) i.span Element) items;
+      List.iter
+        (fun (i : Ast.expr) -> unify_at c elem (infer ?expected c i) i.span Element)
+        items;
       vector elem
   | Record fields ->
-      let typed = Util.map_in_order (fun (k, v) -> (k, infer c v)) fields in
-      (* Its keys, and maybe keys that may be missing, which it leaves out. *)
-      let rest = fresh ~constr:(Optional None) c in
-      Record (List.fold_right (fun (k, t) rest -> Row_extend (k, t, rest)) typed rest)
+      let expected = Option.fold ~none:[] ~some:(map_fields c) expected in
+      let field (key, v) =
+        let expected =
+          Option.map (field_hint c v) (List.assoc_opt key expected)
+        in
+        (key, (v, infer ?expected c v))
+      in
+      let fields, ty = complete c e.span expected (Util.map_in_order field fields) in
+      e.kind <- Record fields;
+      ty
   | Get { key; record } ->
       let record_ty = infer c record in
       let map, value = keyed c key in
       unify_at c map record_ty record.span (Key_access key);
       value
   | Read { target; path } ->
-      (* An Option when a step can be missing: an index, a dictionary key, or
-         a key that may be missing. Other keys cannot be missing; the
-         types rule it out. *)
       let found = read_at c (infer c target) path in
-      if List.exists (function Ast.At _ -> true | Key (k, _) -> Util.may_miss k) path
+      if List.exists (function Ast.At _ -> true | Key _ -> false) path
       then
         Con ("Option", [ found ])
       else found
   | Set { target; path; value } ->
-      change_at c (infer c target) path ~adds:true ~last:value (fun _ -> infer c value)
+      set_at c e target path value ~adds:true
   | Update { target; path; func } ->
       change_at c (infer c target) path ~adds:false ~last:func (fun old ->
           let result = fresh c in
@@ -1683,7 +1747,7 @@ and infer_kind c (e : Ast.expr) =
           |> Diagnostic.note (Printf.sprintf "change it with (set %s ...)" name));
       changes_names c e.span;
       (match Env.find_opt name c.env.vars with
-      | Some s when not (one_type s) ->
+      | Some s when Array.length s.vars > 0 ->
           Diagnostic.fail
             (Diagnostic.make ~why:"changing-type" Type target.span
                (Printf.sprintf "set! cannot change `%s`: its type, %s, is not fully known"
@@ -1693,16 +1757,14 @@ and infer_kind c (e : Ast.expr) =
                  "a name set! changes holds one type, which its let can say: \
                   (let log::[String] [])")
       | _ -> ());
-      let old = close c (lookup c target name) in
+      let old = lookup c target name in
       let ty =
         match value.kind with
         | Set { target; path; value = last } ->
             (* Its type is written on it too, for the printers. *)
             value.typed <- Untyped;
-            let t = infer c target in
-            typed_as c value
-              (change_at c t path ~adds:false ~last (fun _ -> infer c last))
-        | _ -> infer c value
+            typed_as c value (set_at c value target path last ~adds:false)
+        | _ -> infer ~expected:old c value
       in
       unify_at c old ty value.span (Kept_type (shown c.env name, "set! and update!"));
       unit
@@ -1747,13 +1809,13 @@ and infer_kind c (e : Ast.expr) =
       unify_at c (Con ("Task", [ result ])) (infer c task) task.span Awaited;
       result
   | Copy { value; _ } -> infer c value
-  | Let { bindings; body; how } -> let_ c ~how e bindings body
+  | Let { bindings; body; how } -> let_ c ?expected ~how e bindings body
   (* A par/let's bindings use none of each other's names (Analyze). *)
-  | Par_let { bindings; body } -> let_ c ~how:Names e bindings body
+  | Par_let { bindings; body } -> let_ c ?expected ~how:Names e bindings body
   | If { condition; then_branch; else_branch } ->
       unify_at c bool (infer c condition) condition.span (Condition e.origin);
-      let t = infer c then_branch in
-      let e' = infer c else_branch in
+      let t = infer ?expected c then_branch in
+      let e' = infer ?expected c else_branch in
       unify_at c t e' else_branch.span (Branches e.origin);
       t
   | Match { scrutinee; clauses = all } ->
@@ -1775,7 +1837,7 @@ and infer_kind c (e : Ast.expr) =
           let binds = ref [] in
           unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
           written_in c p;
-          let t = with_locals c (List.rev !binds) (fun () -> infer c body) in
+          let t = with_locals c (List.rev !binds) (fun () -> infer ?expected c body) in
           match !result with
           | None -> result := Some t
           | Some r -> unify_at c r t body.span site)
@@ -1798,7 +1860,7 @@ and infer_kind c (e : Ast.expr) =
                   "no step of this with gives a value this clause takes")
          | None -> ());
       Option.get !result
-  | Call { func; args } -> infer_call c func args e.span
+  | Call { func; args } -> infer_call c expected func args e.span
   | Quote _ -> con "Form"
   | Quasi q ->
       let rec template = function
@@ -1834,7 +1896,7 @@ and dropped c (span : Reader.span) ty what =
         "take it with match or with, or drop it on purpose with (let _ ...)"
   | _ -> ()
 
-and let_ c ~how (e : Ast.expr) bindings body =
+and let_ c ?expected ~how (e : Ast.expr) bindings body =
   let saved = c.locals in
   List.iter
     (fun ((b : Ast.binding), (value : Ast.expr)) ->
@@ -1854,7 +1916,7 @@ and let_ c ~how (e : Ast.expr) bindings body =
             let ty = with_locals c [ (b.name, self) ] (fun () -> infer c value) in
             unify_at c self.ty ty b.name_span (Recursion b.name);
             ty
-        | Names -> infer c value
+        | Names -> binding_value c b value
       in
       if b.name = Analyze.ran then dropped c value.span ty "this line";
       written c b.name b.written ty value.span;
@@ -1868,7 +1930,7 @@ and let_ c ~how (e : Ast.expr) bindings body =
       c.made <- (scheme, made) :: c.made;
       c.locals <- (b.name, scheme) :: c.locals)
     bindings;
-  let ty = infer c body in
+  let ty = infer ?expected c body in
   c.locals <- saved;
   ty
 
@@ -1912,9 +1974,8 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
   let ty =
     match value.kind with
     | Set { target; path; value = last } ->
-        typed_as c value
-          (change_at c (infer c target) path ~adds:false ~last (fun _ -> infer c last))
-    | _ -> infer c value
+        typed_as c value (set_at c value target path last ~adds:false)
+    | _ -> infer ~expected:old.ty c value
   in
   unify_at c (instantiate c old) ty value.span (Kept_type (b.name, "set and update"));
   ty
@@ -1928,7 +1989,17 @@ and holds_function c ty =
   | Row_extend (_, t, r) -> holds_function c t || holds_function c r
   | _ -> false
 
-(* The record must already have [key] (of type [old]); returns its row. *)
+and set_at c (e : Ast.expr) target path last ~adds =
+  change_at c (infer c target) path ~adds ~last (fun old ->
+      let expected = field_hint c last old in
+      let ty = infer ~expected c last in
+      match List.rev path with
+      | Ast.Key _ :: _ when option c old <> None && wrap c ty ->
+          let value, ty = some c last ty in
+          e.kind <- Set { target; path; value };
+          ty
+      | _ -> ty)
+
 (* The type of [ty] once what is at [path] becomes [change old]. With
    [adds] (set), a map key missing at the last step is added, where the map's
    keys are all known; in generic code the key must be there, since adding
@@ -1938,16 +2009,10 @@ and change_at c ty path ~adds ~(last : Ast.expr) change =
     match resolve c row with
     | Row_extend (k, _, rest) -> k = key || has_key rest key
     | _ -> false
-  (* Whether [row] can't hold [key] unseen: a map written out has all its keys
-     but those that may be missing. *)
-  and closed row key =
+  and closed row =
     match resolve c row with
-    | Row_extend (_, _, rest) -> closed rest key
+    | Row_extend (_, _, rest) -> closed rest
     | Row_empty -> true
-    | Var v -> (
-        match snd (state c v) with
-        | Some (Optional _) -> not (Util.may_miss key)
-        | _ -> false)
     | _ -> false
   in
   match path with
@@ -1959,7 +2024,7 @@ and change_at c ty path ~adds ~(last : Ast.expr) change =
         match resolve c ty with Con (n, args) when itself c n -> opened c n args | t -> t
       in
       match resolve c ty with
-      | Record row when adds && rest = [] && closed row key && not (has_key row key) ->
+      | Record row when adds && rest = [] && closed row && not (has_key row key) ->
           Record (replace_field c row key (change (fresh c)))
       | _ ->
           let old = field_at c ty key span in
@@ -2076,10 +2141,11 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
     expected;
   Fun (List.map snd params, body, fn_acts)
 
-and infer_call c (func : Ast.expr) args span =
+and infer_call c expected (func : Ast.expr) args span =
   let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
-  let ret = call_type c func func_ty name args span in
+  let hint = if name = Some "Some" then Option.bind expected (option c) else None in
+  let ret = call_type c func func_ty name args span hint in
   (match (name, args) with
   | Some ("vastra.js/message*" | "vastra.js/receive*"), given :: _ ->
       sent c func func_ty given
@@ -2130,7 +2196,7 @@ and sent c (func : Ast.expr) func_ty (given : Ast.expr) =
   in
   func.typed <- Told_type shape
 
-and call_type c (func : Ast.expr) func_ty name args span =
+and call_type c (func : Ast.expr) func_ty name args span hint =
   (* A ! added to the call is no macro's. *)
   let origin = if func.origin = Some "!" then None else func.origin in
   let check params type_of =
@@ -2160,7 +2226,7 @@ and call_type c (func : Ast.expr) func_ty name args span =
               infer_fn
                 ~expected:(types, result, Returned { index; func = name; origin })
                 ?origin:arg.origin c l
-          | _ -> infer c arg);
+          | _ -> infer ~expected:(Option.value hint ~default:param) c arg);
       ret
   (* A number, comparable or equatable type is not a function. *)
   | Var v when snd (state c v) = None -> (
@@ -2413,7 +2479,7 @@ let kept c owner ty =
           Dynarray.set c.table v (Link u);
           u
       | t -> t)
-    (zonk ~lazily:true c (close c ty))
+    (zonk ~lazily:true c ty)
 
 (* What an empty vector, an empty dictionary or None leaves open in a name's
    starting value waits for its uses: a variable whose every place is in one
@@ -2579,8 +2645,7 @@ let named_right c (name : Ast.binding) (value : Ast.expr) ty =
 let check ~general ~use ~disputed c (top : Ast.top) =
   let env = c.env in
   c.acts <- fresh c;
-  (* A name the file's code set!s holds one type, its open parts fixed by its
-     uses, and its maps gain no keys that may be missing. *)
+  (* A name the file sets holds one type, its open parts fixed by its uses. *)
   let changing =
     match top with
     | Def { value = { kind = Fn _; _ }; _ } -> false
@@ -2591,7 +2656,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
     match top with
     | Expr e -> infer c e
     | Def { name; value; _ } when changing -> (
-        let ty = close c (infer c value) in
+        let ty = binding_value c name value in
         (* It keeps the unknowns its uses fixed, except one a file [disputed],
            which it leaves behind. *)
         let left = function Unknown (u, _) when List.mem u disputed -> fresh c | t -> t in
@@ -2611,7 +2676,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         let ty = with_locals c [ (name.name, self) ] (fun () -> infer c value) in
         unify_at c self.ty ty name.name_span (Recursion name.name);
         ty
-    | Def { value; _ } -> infer c value
+    | Def { name; value; _ } -> binding_value c name value
     | On { handler; _ } -> infer c handler
     | View { place; draw; _ } ->
         let place_ty = infer c place in

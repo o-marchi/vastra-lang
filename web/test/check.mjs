@@ -233,6 +233,7 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "max 9",
   '{"name":"Ada","age":36,"title":"Dr","mood":"busy","pet":null}',
   'Ada (Some "Dr")',
+  '{"name":"Bo","age":3,"title":null}',
   "year 1970",
   "note set",
   "waited for 42",

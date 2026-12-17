@@ -304,9 +304,8 @@ let rec occurrences x (e : expr) =
 (* [into] g j: whether x may also be passed to g as its parameter j. *)
 let rec only_keys ?(into = fun _ _ -> false) x (e : expr) =
   match e.kind with
-  | Get { record = { kind = Var n; _ }; key } when n = x -> not (Util.may_miss key)
-  | Read { target = { kind = Var n; _ }; path = [ Key (k, _) ] } when n = x ->
-      not (Util.may_miss k)
+  | Get { record = { kind = Var n; _ }; _ }
+  | Read { target = { kind = Var n; _ }; path = [ Key _ ] } when n = x -> true
   | Var n -> n <> x
   (* map_children leaves these alone, so x may not be in them. *)
   | Update _ | Change _ | Send _ | Par_let _ | Task_of _ | Await _ | Run _ | Quasi _ ->
@@ -540,8 +539,7 @@ let rec plainer ~own (e : expr) =
       let_ (d, w) { m with kind = Match { scrutinee = v; clauses } }
   | Let { bindings = [ (b, { kind = Record fields; _ }) ]; body; how = Names }
     when only_keys b.name body
-         && (not (Rewrite.rebinds b.name body))
-         && not (List.exists (fun (k, _) -> Util.may_miss k) fields) ->
+         && not (Rewrite.rebinds b.name body) ->
       let names =
         List.map (fun (k, _) -> (k, Rewrite.made_name (b.name ^ "-" ^ k))) fields
       in
@@ -554,8 +552,7 @@ let rec plainer ~own (e : expr) =
      each, once, where an end that sets keys made it twice. *)
   | Let { bindings = [ (b, { kind = Record fields; _ }) ]; body; how = Names }
     when at_ends b.name (List.map fst fields) body
-         && (not (Rewrite.rebinds b.name body))
-         && not (List.exists (fun (k, _) -> Util.may_miss k) fields) ->
+         && not (Rewrite.rebinds b.name body) ->
       let names =
         List.map (fun (k, _) -> (k, Rewrite.made_name (b.name ^ "-" ^ k))) fields
       in
@@ -1258,7 +1255,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       (List.filter (function Def { name; _ }, _, _ -> used name.name | _ -> true) entries)
   in
   (* The program's record types, numbered as they are met: their fields,
-     sorted by key. A map with a key that may be missing stays a Value.t. *)
+     sorted by key. *)
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
   (* The types with constructors, at their arguments: each constructor's fields. *)
   let variants = Hashtbl.create 8 and variant_ctors = Dynarray.create () in
@@ -1283,9 +1280,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Con ("Unit", []) -> RUnit
     | Con (c, []) when Num.is_name c -> num_rep (Num.of_name c)
     | Con (("Vector" | "Buffer"), [ a ]) -> RArray (rep_closed a)
-    | Record row
-      when closed row
-           && not (List.exists (fun (k, _) -> Util.may_miss k) (Types.fields row)) -> (
+    | Record row when closed row -> (
         let fields =
           List.sort compare
             (List.map (fun (k, t) -> (k, small ~row k (rep_closed t))) (Types.fields row))
@@ -2729,9 +2724,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       match e.kind with
       | Var n -> List.mem n fixed
       | Int _ | Hex _ | Float _ -> rep_e e = RFloat
-      | Get { record = r; key = k } | Read { target = r; path = [ Key (k, _) ] } -> (
-          (not (Util.may_miss k))
-          && only fixed r
+      | Get { record = r; _ } | Read { target = r; path = [ Key _ ] } -> (
+          only fixed r
           && match rep_e r with RRecord _ -> true | _ -> false)
       | Call { func = { kind = Var op; _ }; args } ->
           List.mem op ops && rep_e e = RFloat && List.for_all (only fixed) args
@@ -3905,7 +3899,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and set_chain (e : expr) =
     match (e.kind, rep_e e) with
     | Set { target; path = [ Key (k, _) ]; value }, (RRecord _ as r)
-      when (not (Util.may_miss k)) && rep_e target = r ->
+      when rep_e target = r ->
         let base, sets = set_chain target in
         (base, sets @ [ (k, value) ])
     | _ -> (e, [])
@@ -3915,8 +3909,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and rebuilt h out path leaf =
     match (h, out, path) with
     | RRecord i, RRecord j, [ Key (key, _) ]
-      when (not (Util.may_miss key))
-           && List.map fst (Dynarray.get record_fields i)
+      when List.map fst (Dynarray.get record_fields i)
               = List.map fst (Dynarray.get record_fields j) ->
         Some
           (fun c ->
@@ -3940,7 +3933,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   and keys_only h path =
     match (h, path) with
     | _, [] -> Some (Fun.id, h)
-    | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
+    | RRecord i, Key (k, _) :: rest ->
         Option.map
           (fun (code, r) -> ((fun c -> code (read i k c)), r))
           (keys_only (field_rep i k) rest)
@@ -4119,7 +4112,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
        changes in place: the map is given back as it is, with no test of what its
        key holds after. *)
     | RRecord i, [ Key (k, _); At index ]
-      when adds && (not (Util.may_miss k))
+      when adds
            && (not (copies level || copies (level + 1)))
            && match field_rep i k with RArray _ -> true | _ -> false ->
         let r = match field_rep i k with RArray r -> r | r -> r in
@@ -4130,7 +4123,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             p "(let %s = %s in %s)" x c
               (set_last ~held:(x, copy) env r true (read i k x) index
                  (leaf "(assert false)" (elem r))))
-    | RRecord i, Key (k, _) :: rest when not (Util.may_miss k) ->
+    | RRecord i, Key (k, _) :: rest ->
         Option.map
           (fun inner c ->
             let x = name "r" and v = name "v" in
