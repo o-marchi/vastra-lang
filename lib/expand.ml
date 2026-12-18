@@ -30,6 +30,15 @@ let rec expand ~macro (node : node) : node =
   | List ({ form = Symbol head; _ } :: _) when List.mem head declarations -> node
   | List [ ({ form = Symbol "quasiquote"; _ } as q); template ] ->
       { node with form = List [ q; holes ~macro template ] }
+  | List (({ form = Symbol "type-case"; _ } as head) :: subject :: arms) ->
+      (* A type pattern may start with ->, also the threading macro. *)
+      let arm (a : node) =
+        match a.form with
+        | Vector (ty :: body) -> { a with form = Vector (ty :: each body) }
+        | _ -> a
+      in
+      let subject = expand ~macro subject in
+      { node with form = List (head :: subject :: Util.map_in_order arm arms) }
   | List items -> { node with form = List (each items) }
   | Vector items -> { node with form = Vector (each items) }
   | Map entries ->

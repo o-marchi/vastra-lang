@@ -429,6 +429,10 @@ let all =
       | _ -> wrong "repeat");
     (* The copy it may take, the call is given (Copies). *)
     fn "buffer" (function [ (Vector _ as v) ] -> v | _ -> wrong "buffer");
+    fn "each-field" (function
+      | [ f; Record fields ] ->
+          Vector (Array.map (fun (k, _) -> call f [ Str k ]) fields)
+      | _ -> wrong "each-field");
     fn "map" (function
       | [ f; Vector v ] -> Vector (Array.map (fun x -> call f [ x ]) v)
       | _ -> wrong "map");

@@ -521,3 +521,20 @@ reaches it, is what to report.
 Ctrl+C stops what the prompt is running, and nothing from that submission
 is kept: it is put back as a failed submission is, so the session is
 as it was before it.
+
+## specialization
+type-case chooses a clause from the type of its input. match chooses from
+the value. A type test never fixes an unknown type to make a clause fit.
+
+  (fn present [v]
+    (type-case v [(Option _) (option/some? v)] [_ true]))
+
+each-field visits the keys in the order the map prints them. The key is a
+String and the value has the type of that field. The body is checked for
+each key, and its results must fit in one vector.
+
+  (each-field [k v {:name "Ana" :age 20}] v)        ; two different types
+  (each-field [k v {:name "Ana" :age 20}] (str v))  ; two Strings
+
+A named function can pass the input along. Its calls supply the types.
+To pass the function itself, use it where its input type is known.

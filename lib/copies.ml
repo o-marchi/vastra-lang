@@ -742,6 +742,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
   and step ~tail scope st (e : expr) =
     (match e.kind with Set _ | Update _ | Call _ -> tell e | _ -> ());
     match e.kind with
+    | Type_case _ | Each_field _ -> assert false
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> (st, plain)
     | Var x -> (st, name scope x e)
     | Vector items ->
@@ -1204,7 +1205,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
     | Macro { params; rest; body; _ } ->
         ignore (lambda [] { params = params @ Option.to_list rest; body });
         None
-    | Type _ | Native _ | Ns _ -> None
+    | Type _ | Native _ | Ns _ | Specialized _ -> None
   in
   (* A branch lets go each vector that every working out of it let go. *)
   List.iter

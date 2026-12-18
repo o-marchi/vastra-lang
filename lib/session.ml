@@ -40,6 +40,7 @@ type definition = {
   top : Ast.top;
   deps : string list;
   text : string;
+  source : string; (* the submission the spans in top refer to *)
   user : bool;
   at : (string * int) option;
 }
@@ -200,9 +201,14 @@ let key st name =
    what the others found: a function's summary, as when it is defined again,
    or what the state shares, which every form reads, as handlers run in any
    order. *)
-let rec note_copies s st (top : Ast.top) =
-  let source = s.source and trusted = s.trusted and changing = st.env.changing in
-  let file = Option.fold s.file ~none:"" ~some:fst in
+let rec note_copies ?from s st (top : Ast.top) =
+  let changing = st.env.changing in
+  let source, trusted, file =
+    match from with
+    | Some (d : definition) -> (d.source, not d.user, Option.map fst d.at)
+    | None -> (s.source, s.trusted, Option.map fst s.file)
+  in
+  let file = Option.value file ~default:"" in
   (* Gives whether it changed what the forms found; [again], on a pass over
      all of them, where each summary only grows, so the passes end. *)
   let work ~again =
@@ -294,14 +300,16 @@ let copy_list s =
     (List.sort_uniq compare s.copies)
 
 (* [top] checked, and the session with what it fixed of the names' types. *)
-let checked s st top text (span : Reader.span) =
+let checked ?source s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
   let scheme, env =
-    Infer.check_expr ~disputed:s.disputed ~use:(use st top text at) st.env top
+    Infer.check_expr ?source ~disputed:s.disputed ~use:(use st top text at) st.env top
   in
-  own_changes s st top;
-  note_copies s { st with env } top;
+  own_changes s st (Option.value source ~default:top);
+  (match top with
+  | Def { name; _ } when Env.mem name.name env.templates -> ()
+  | _ -> note_copies s { st with env } top);
   (scheme, { st with env })
 
 let resolve_type ?own st = Ast.rename_type (resolve ?own st)
@@ -359,7 +367,7 @@ let resolve_top st (top : Ast.top) : Ast.top =
           place = Ast.rename (resolve st) ~call v.place;
           draw = Ast.rename (resolve st) ~call v.draw;
         }
-  | Ns _ -> top
+  | Ns _ | Specialized _ -> top
 
 let constructor_value name arity =
   if arity = 0 then Value.Ctor (name, [])
@@ -376,6 +384,7 @@ let running before after (value : Ast.expr) =
 
 (* The top-level form as it runs, with keys: what `vastra build` compiles. *)
 let ran before after : Ast.top -> Ast.top = function
+  | Def { name; _ } when Env.mem name.name after.env.templates -> Specialized name
   | Def ({ name; value; _ } as d) ->
       Def
         {
@@ -425,7 +434,7 @@ let remember s st name top text deps (span : Reader.span) =
     st with
     defs =
       Env.add name
-        { top; deps; text; user = not s.trusted; at }
+        { top; deps; text; source = s.source; user = not s.trusted; at }
         st.defs;
     order;
   }
@@ -720,7 +729,7 @@ let let_name (node : Reader.node) =
 
 (* The global names a form refers to. *)
 let refers (top : Ast.top) =
-  let exprs = List.concat_map Ast.references in
+  let exprs = List.concat_map (fun e -> Ast.references e) in
   match top with
   | Def { value; _ } -> exprs [ value ]
   | Expr e | On { handler = e; _ } -> exprs [ e ]
@@ -729,7 +738,7 @@ let refers (top : Ast.top) =
   | Type { ctors; shape; _ } ->
       List.concat_map Ast.type_names
         (Option.to_list shape @ List.concat_map (fun (c : Ast.ctor) -> c.fields) ctors)
-  | Native _ | Ns _ -> []
+  | Native _ | Ns _ | Specialized _ -> []
 
 (* Where [name] is used in [e], to point at. *)
 let rec use_of name (e : Ast.expr) =
@@ -785,14 +794,17 @@ let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   | Expr _ when not s.trusted ->
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
   | _ -> ());
-  let st', outcome = run_top s st text node top in
+  let source = top in
+  let top = Infer.prepare st.env source in
+  let st', outcome = run_top s st text node source top in
   (match top with Native _ | Macro _ -> note_copies s st' top | _ -> ());
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
   Option.iter (fun t -> s.trace <- Some ((ran st st' top, outcome, shown) :: t)) s.trace;
   (st', outcome)
 
-and run_top s st text node top =
+and run_top s st text node source top =
   match top with
+  | Specialized _ -> assert false
   | Type _ -> (
       match run_types s st [ (text, node, top) ] with
       | st, [ outcome ] -> (st, outcome)
@@ -838,7 +850,8 @@ and run_top s st text node top =
       | _ -> ());
       (* A function used above it had a stand-in type, not an old one. *)
       let ahead = List.mem name.name st.env.waiting in
-      let scheme, st = checked s st top text node.span in
+      let was_template = Env.mem name.name st.env.templates in
+      let scheme, st = checked ~source s st top text node.span in
       let previous =
         match Env.find_opt name.name st.env.vars with
         | Some _ when ahead -> None
@@ -858,13 +871,13 @@ and run_top s st text node top =
         owned s st "the type of" name.name name.name_span [];
       let after = if changed then new_version st name.name else st in
       let fn = match value.kind with Fn _ -> true | _ -> false in
-      let skip = (not fn) && s.check_only in
+      let skip = Env.mem name.name st.env.templates || ((not fn) && s.check_only) in
       (* Saving a file restarts the lines that changed, and the values computed
          from one that restarts, through the functions they call too. A value
          on a line that didn't keeps what it holds, what set! gave included;
          a name the file's code changes is the program's state, so it keeps
          what fits even when what it reads restarts. *)
-      let deps = List.filter (( <> ) name.name) (Ast.references value) in
+      let deps = List.filter (( <> ) name.name) (refers source) in
       let seen = Hashtbl.create 16 in
       let rec stale n =
         List.mem n s.fresh
@@ -916,10 +929,13 @@ and run_top s st text node top =
             | _ -> v)
       in
       let st =
-        remember s (set_value s after name.name scheme v) name.name top text deps node.span
+        remember s (set_value s after name.name scheme v) name.name source text deps
+          node.span
       in
       if changed then s.changed <- s.changed @ [ short st name.name ];
-      let st = if changed then suspend st name.name node.span else st in
+      let st =
+        if changed || was_template then suspend st name.name node.span else st
+      in
       ( st,
         Defined
           {
@@ -972,7 +988,8 @@ and run_top s st text node top =
         s.views <- s.views @ [ { Value.at = Option.map fst s.file; place; draw } ]);
       (st, Declared ("view " ^ v.shown))
   (* `vastra FILE` runs no tasks: the one an @ would run is shown. *)
-  | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
+  | Expr { kind = Run task; _ } when not s.run_tasks ->
+      run_top s st text node source (Expr task)
   | Expr e when s.check_only || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
       dropped s st scheme node.span ~runs:(match e.kind with Run _ -> true | _ -> false);
@@ -1389,6 +1406,7 @@ let drop st name =
       {
         env with
         vars = Env.remove name env.vars;
+        templates = Env.remove name env.templates;
         suspended = Env.remove name env.suspended;
         types;
         ctors = List.fold_left (fun m c -> Env.remove c m) env.ctors ctors;
@@ -1402,14 +1420,16 @@ let rec restore s st =
   let check (x : suspension) =
     let def = Env.find x.name st.defs in
     try
-      ( x,
-        Ok
-          (Infer.check_expr ~use:(use st def.top def.text def.at) st.env def.top) )
+      let top = Infer.prepare st.env def.top in
+      let scheme, env =
+        Infer.check_expr ~source:def.top ~use:(use st def.top def.text def.at) st.env top
+      in
+      (x, Ok (scheme, env, top))
     with Diagnostic.Error d -> (x, Error d)
   in
   let attempts = List.map check st.suspended in
   match List.find_map (function x, Ok r -> Some (x, r) | _ -> None) attempts with
-  | Some (x, (scheme, env)) ->
+  | Some (x, (scheme, env, top)) ->
       let st = { st with env } in
       let changed = not (Infer.same env scheme x.old) in
       let st = if changed then new_version st x.name else st in
@@ -1417,8 +1437,11 @@ let rec restore s st =
       (* A function is made again, so it calls what the submission redefined;
          a value keeps what it was computed with. *)
       let value =
-        match (Env.find x.name st.defs).top with
+        match top with
+        | Def _ when Env.mem x.name env.templates -> Value.Unit
         | Def ({ name; value = { kind = Fn _; _ } as e; _ } as d) ->
+            (* A fresh specialization may now write where the old one read. *)
+            note_copies ~from:(Env.find x.name st.defs) s st top;
             let e = running st st e in
             let top =
               Ast.Def { d with name = { name with name = key st x.name }; value = e }
@@ -1784,6 +1807,7 @@ let type_of_source s source =
     | Ok [ node ] -> (
         match analyze s s.state node with
         | Expr _ as top ->
+            let top = Infer.prepare s.state.env top in
             Ok
               (show s.state ?width:s.width ~col:2
                  (fst

@@ -87,6 +87,9 @@ and kind =
   | Par_let of { bindings : (binding * expr) list; body : expr }
     (* the bindings run together: none uses another or waits for a task *)
   | If of { condition : expr; then_branch : expr; else_branch : expr }
+  (* Both forms disappear when the checker knows the input's type. *)
+  | Type_case of { subject : expr; arms : (Reader.node * expr) list }
+  | Each_field of { key : binding; value : binding; record : expr; body : expr }
   | Match of { scrutinee : expr; clauses : (pattern * expr) list }
   | Call of { func : expr; args : expr list }
   | Quote of Reader.node
@@ -126,6 +129,7 @@ type ctor = {
 
 type top =
   | Def of { name : binding; doc : string option; value : expr }
+  | Specialized of binding (* trace only: emitted at its uses *)
   | Expr of expr
   | Type of {
       name : binding;
@@ -180,6 +184,8 @@ let children e =
   | Let { bindings; body; _ } | Par_let { bindings; body } ->
       List.map snd bindings @ [ body ]
   | If { condition; then_branch; else_branch } -> [ condition; then_branch; else_branch ]
+  | Type_case { subject; arms } -> subject :: List.map snd arms
+  | Each_field { record; body; _ } -> [ record; body ]
   | Match { scrutinee; clauses } -> scrutinee :: List.map snd clauses
   | Call { func; args } -> func :: args
   | Quasi q ->
@@ -235,7 +241,7 @@ let rec type_names (node : Reader.node) =
   | _ -> []
 
 (* The global names an expression uses: names not bound inside it. *)
-let references e =
+let references ?(free = fun _ _ -> ()) e =
   let found = Hashtbl.create 16 in
   let note n = Hashtbl.replace found n () in
   (* So are the types written on its names: code checked against a type
@@ -256,7 +262,8 @@ let references e =
   let rec go bound e =
     let go' = go bound in
     match e.kind with
-    | Var n -> if not (List.mem n bound) then note n
+    | Var n ->
+        if not (List.mem n bound) then (free n e; note n)
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ -> ()
     | Vector es -> List.iter go' es
     | Record fs -> List.iter (fun (_, v) -> go' v) fs
@@ -302,6 +309,12 @@ let references e =
         go' condition;
         go' then_branch;
         go' else_branch
+    | Type_case { subject; arms } ->
+        go' subject;
+        List.iter (fun (w, body) -> written (Some w); go' body) arms
+    | Each_field { key; value; record; body } ->
+        go' record;
+        go (key.name :: value.name :: bound) body
     | Match { scrutinee; clauses } ->
         go' scrutinee;
         List.iter (fun (p, body) -> go (pat_names p @ bound) body) clauses
@@ -332,19 +345,23 @@ let rec rename_type f (node : Reader.node) =
   | _ -> node
 
 (* [e] with every global name (free variables, constructors) mapped by [f];
-   names bound inside [e], or in [bound], are left alone. A call to a global is
-   then given to [call], renamed, to rewrite. *)
-let rename f ?(call = Fun.id) ?(bound = []) e =
+   [local] maps bound names. A call to a global is then given to [call] to
+   rewrite. [copy] starts a fresh check. A function copied into a caller
+   points into the caller's source, even across files and REPL entries. *)
+let rename f ?(call = Fun.id) ?(bound = []) ?(local = Fun.id) ?(copy = false)
+    ?at e =
+  let here span = Option.value at ~default:span in
   let written = Option.map (rename_type f) in
   let rec pat p =
-    let p = if p.written = None then p else { p with written = written p.written } in
+    let p = { p with pat_span = here p.pat_span; written = written p.written } in
     match p.pat with
+    | PVar n -> { p with pat = PVar (local n) }
     | PCtor (c, ps) -> { p with pat = PCtor (f c, List.map pat ps) }
     | PVector ps -> { p with pat = PVector (List.map pat ps) }
     | _ -> p
   in
   let binding (b : binding) =
-    if b.written = None then b else { b with written = written b.written }
+    { name = local b.name; name_span = here b.name_span; written = written b.written }
   in
   let rec pat_names p =
     match p.pat with
@@ -357,7 +374,7 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
     let steps = List.map (function At e -> At (go' e) | key -> key) in
     let kind =
       match e.kind with
-      | Var n -> if List.mem n bound then e.kind else Var (f n)
+      | Var n -> Var (if List.mem n bound then local n else f n)
       | (Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _) as k -> k
       | Vector es -> Vector (List.map go' es)
       | Record fs -> Record (List.map (fun (k, v) -> (k, go' v)) fs)
@@ -388,6 +405,13 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
               then_branch = go' then_branch;
               else_branch = go' else_branch;
             }
+      | Type_case { subject; arms } ->
+          let arm (w, body) = (rename_type f w, go' body) in
+          Type_case { subject = go' subject; arms = List.map arm arms }
+      | Each_field { key; value; record; body } ->
+          let body = go (key.name :: value.name :: bound) body in
+          Each_field
+            { key = binding key; value = binding value; record = go' record; body }
       | Match { scrutinee; clauses } ->
           Match
             {
@@ -402,7 +426,7 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
             when String.ends_with ~suffix:"!" n
                  && (not (List.mem n bound))
                  && List.mem (unbang n) bound ->
-              let func = { func with kind = Var (unbang n); origin = Some "!" } in
+              let func = { func with kind = Var (local (unbang n)); origin = Some "!" } in
               Call { func; args = List.map go' args }
           | Var n when not (List.mem n bound) ->
               (call { e with kind = Call { func = go' func; args = List.map go' args } })
@@ -421,7 +445,7 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
           in
           Quasi (quasi q)
     in
-    { e with kind }
+    if copy then fresh ?origin:e.origin (here e.span) kind else { e with kind }
   and let_ ?(self = false) bound bindings body =
     let bound, bindings =
       List.fold_left

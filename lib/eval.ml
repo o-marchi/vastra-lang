@@ -165,6 +165,7 @@ let rec eval ev (e : Ast.expr) locals =
 and run ev (e : Ast.expr) locals =
   let here x = eval ev x locals in
   match e.kind with
+  | Type_case _ | Each_field _ -> assert false
   | Int n | Hex n -> ( match e.typed with Literal t -> literal (num e.span locals t) n | _ -> Int n)
   | Float f -> Float f
   | Bool b -> Bool b
