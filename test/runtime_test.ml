@@ -6,7 +6,8 @@
 
 let platform =
   [ "Array"; "ArrayBuffer"; "BigInt"; "Date"; "Error"; "Math"; "Number"; "Object"; "Set"; "String";
-    "TextDecoder"; "TextEncoder"; "URL"; "Uint32Array"; "clearTimeout"; "console"; "crypto";
+    "Symbol"; "TextDecoder"; "TextEncoder"; "URL"; "Uint32Array"; "clearTimeout";
+    "console"; "crypto";
     "Uint8Array"; "document"; "fetch"; "globalThis"; "parseInt"; "performance"; "process";
     "requestAnimationFrame"; "setTimeout"; "undefined" ]
 

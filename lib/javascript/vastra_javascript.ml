@@ -85,7 +85,14 @@ let identifier k =
   k <> "" && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) k
   && not (match k.[0] with '0' .. '9' -> true | _ -> false)
 
-let key k = if identifier k then k else js_string k
+let key k =
+  if k = "__proto__" then "[\"__proto__\"]"
+  else if identifier k then k else js_string k
+
+let index_key k =
+  match int_of_string_opt k with
+  | Some n -> n >= 0 && n < 4294967295 && string_of_int n = k
+  | None -> false
 
 (* A name as an object's property, where JavaScript's words are allowed: html/class → class. *)
 let property name =
@@ -1183,7 +1190,11 @@ let program ~show ?(typed = []) ?entry path source =
     | Record fields ->
         let one = List.map (fun (k, v) -> match go v with js when js = k -> js | js -> p "%s: %s" (key k) js) fields in
         let line = "{ " ^ String.concat ", " one ^ " }" in
-        if String.length line <= 72 then (line, atom) else (layout "{" one "}", atom)
+        let obj = if String.length line <= 72 then line else layout "{" one "}" in
+        if List.exists (fun (k, _) -> index_key k) fields then
+          let keys = String.concat ", " (List.map (fun (k, _) -> js_string k) fields) in
+          (p "%s(%s, [%s])" (native "ordered-record") obj keys, call)
+        else (obj, atom)
     | Get { key = k; record = { kind = Var n; _ } } | Read { target = { kind = Var n; _ }; path = [ Key (k, _) ] }
       when List.mem_assoc n env && Hashtbl.mem scalars (List.assoc n env) ->
         let v = List.assoc k (Hashtbl.find scalars (List.assoc n env)) in
@@ -1221,7 +1232,11 @@ let program ~show ?(typed = []) ?entry path source =
           let levels = List.init (List.length path) (( + ) level) in
           let here = List.for_all (fun l -> not (copies e l)) levels in
           match path with
-          | _ when here -> p "(%s%s = %s, %s)" target (members path) (go value) target
+          | [ Key (k, _) ] when index_key k ->
+              p "%s(%s, %s, %s)" (native "put-index-key") target (js_string k) (go value)
+          | _ when here && not (List.exists (function
+              | Key (k, _) -> index_key k | At _ -> false) path) ->
+              p "(%s%s = %s, %s)" target (members path) (go value) target
           | [ Key (k, _) ] -> p "{ ...%s, %s: %s }" target (key k) (go value)
           | Key (k, _) :: rest ->
               let inner = set (level + 1) (target ^ member k) rest in
@@ -1336,7 +1351,7 @@ let program ~show ?(typed = []) ?entry path source =
       in_place e
       &&
       match e.kind with
-      | Set { path = [ Key _ ]; _ } -> true
+      | Set { path = [ Key (k, _) ]; _ } -> not (index_key k)
       | Set { target; path; _ } ->
           Option.fold (vector_index target path) ~none:false ~some:(fun (keys, _) -> keys <> [])
       | _ -> false
