@@ -90,8 +90,6 @@
 (native repeat (-> Int a [a]))
 ; A vector the build never copies; it takes v as a write does.
 (native buffer (-> [a] (Buffer a)))
-; Only the checker calls this, with a checked branch for each key.
-(native each-field (->? (->? String a) {| r} [a]))
 ; These call their function once for each element, in order, so they take an
 ; action, and act when it does: (map! hit! enemies).
 (native map (->? (->? a b) [a] [b]))

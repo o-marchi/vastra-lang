@@ -32,7 +32,6 @@ type unknown = Open of constr option | Fixed of Types.t * string
 
 type env = {
   vars : scheme Env.t;
-  templates : Ast.lambda Env.t; (* checked with the argument types at each use *)
   types : typedef Env.t; (* by key: see [type_key] *)
   ctors : string Env.t; (* constructor → its type's key *)
   suspended : string Env.t; (* definition → the redefinition that suspended it *)
@@ -97,7 +96,6 @@ let primitive n =
 let empty_env =
   {
     vars = Env.empty;
-    templates = Env.empty;
     types =
       Env.of_list
         (List.map (fun t -> (Num.name t, primitive 0)) Num.all
@@ -192,7 +190,6 @@ type call = {
 
 type checker = {
   env : env;
-  mutable specializing : (string * int) list;
   mutable locals : (string * scheme) list;
   table : var_state Dynarray.t;
   mutable level : int;
@@ -232,7 +229,6 @@ type checker = {
 let checker env =
   {
     env;
-    specializing = [];
     locals = [];
     table = Dynarray.create ();
     level = 1;
@@ -1650,145 +1646,8 @@ let rec needs_fields c expected ty =
       List.exists needs (map_fields c expected)
   | _ -> false
 
-(* An open type is not a failed test. In a named function, carry the test
-   to its callers until one knows enough. Elsewhere point at the use. *)
-exception Needs_type of Diagnostic.t
-
-let need span message =
-  raise
-    (Needs_type
-       (Diagnostic.make ~why:"specialization" Type span message
-       |> Diagnostic.note "give the input a type, or pass it to a named function"))
-
-let local_name env n =
-  if Env.mem n env.vars || Env.mem n env.suspended then "@local." ^ n else n
-
-let template c name =
-  if List.mem_assoc name c.locals || not (Env.mem name c.env.vars) then None
-  else Env.find_opt name c.env.templates
-
-let type_pattern env w =
-  let var n span =
-    if n = "_" || n = "->?" then Gen (-1)
-    else
-      Diagnostic.fail
-        (Diagnostic.make ~why:"specialization" Type span
-           "a type pattern uses _ for any type")
-  in
-  parse_type env var w
-
-let type_arms env arms =
-  let rec read seen = function
-    | [] -> []
-    | ((w : Reader.node), body) :: rest ->
-        let p = type_pattern env w in
-        if List.mem (Gen (-1)) seen || List.mem p seen then
-          Diagnostic.fail
-            (Diagnostic.make ~why:"specialization" Type w.span
-               "an earlier type-case clause already takes this type");
-        (p, body) :: read (p :: seen) rest
-  in
-  read [] arms
-
-let as_record c t =
-  match resolve c t with
-  | Con (n, args) when itself c n -> opened c n args
-  | t -> t
-
-(* Compare types without unifying them. A test must never supply a missing
-   field or choose a type for an unconstrained parameter. *)
-let fits c span pattern actual =
-  let unknown () = need span "type-case needs to know which type this is" in
-  let rec test p t =
-    match (p, resolve c t) with
-    | Gen (-1), _ -> true
-    | _, Var v when told (snd (state c v)) -> (
-        match p with
-        | Con (n, []) when Num.is_name n ->
-            (* A literal defaults to Int. Don't silently choose that arm if a
-               later use fixes the literal to another number type. *)
-            later c (fun () ->
-                match num c t with Known Int -> () | _ -> unknown ());
-            n = "Int"
-        | _ -> false)
-    | _, (Var _ | Unknown _ | Gen _) -> unknown ()
-    | Con (n, ps), Con (m, ts) -> n = m && List.for_all2 test ps ts
-    | Fun (ps, r, a), Fun (ts, s, b) ->
-        List.length ps = List.length ts && List.for_all2 test ps ts
-        && test r s
-        && (match resolve c b with
-           | Var _ when a = plain ->
-               later c (fun () -> if resolve c b = acts then unknown ());
-               true
-           | _ -> test a b)
-    | Record row, t -> (
-        match as_record c t with
-        | Record actual ->
-            if row_tail c actual <> None then unknown ();
-            let want = map_fields c (Record row) and fields = map_fields c t in
-            (List.length want = List.length fields || open_row row)
-            && List.for_all
-                 (fun (k, p) -> Option.fold ~none:false ~some:(test p)
-                     (List.assoc_opt k fields))
-                 want
-        | _ -> false)
-    | _ -> false
-  and open_row = function
-    | Row_extend (_, _, r) -> open_row r
-    | Gen (-1) -> true
-    | _ -> false
-  in
-  test pattern actual
-
-(* Stop recursive expansion unless the input types get strictly smaller.
-   In particular a walk down a finite nested map can call itself on a field. *)
-let rec type_size c t =
-  let total ts = List.fold_left (fun n t -> n + type_size c t) 0 ts in
-  1 +
-  match resolve c t with
-  | Con (_, ts) -> total ts
-  | Fun (ps, r, _) -> total (r :: ps)
-  | Record r -> type_size c r
-  | Row_extend (_, t, r) -> total [ t; r ]
-  | _ -> 0
-
-let rec uses_static env (e : Ast.expr) =
-  match e.kind with
-  | Type_case _ | Each_field _ -> true
-  | Var n -> Env.mem n env.templates
-  | _ -> List.exists (uses_static env) (Ast.children e)
-
-(* The type supplies a checked body for each key. The value supplies the
-   order, which can differ between two maps of exactly the same type. *)
-let field_loop span key value body fields =
-  let last = List.length fields - 1 in
-  let make kind = Ast.fresh span kind in
-  let var n = make (Var n) in
-  let get k = make (Get { key = k; record = var "@record" }) in
-  let arm i (k, _) =
-    let pat = if i = last then Ast.PWild else PStr k in
-    let bindings = [ (key, var "@field"); (value, get k) ] in
-    let body = Ast.rename Fun.id ~copy:true body in
-    ( { Ast.pat; pat_span = span; written = None },
-      Ast.fresh ~origin:"each-field" span (Let { bindings; body; how = Names }) )
-  in
-  match fields with
-  | [] -> make (Vector [])
-  | _ ->
-      let clauses = List.mapi arm fields in
-      let body = make (Match { scrutinee = var "@field"; clauses }) in
-      let f = make (Fn { params = [ Ast.name_at "@field" span ]; body }) in
-      make (Call { func = var "each-field"; args = [ f; var "@record" ] })
-
 let rec infer ?expected c (e : Ast.expr) =
-  let ty =
-    try infer_kind c expected e with
-    | Diagnostic.Error d when e.origin = Some "each-field" -> (
-        match e.kind with
-        | Let { bindings = [ _; (_, { kind = Get { key; _ }; _ }) ]; _ } ->
-            Diagnostic.fail (Diagnostic.note ("in field :" ^ key) d)
-        | _ -> Diagnostic.fail d)
-  in
+  let ty = infer_kind c expected e in
   let ty =
     match (e.kind, expected) with
     | Record _, _ -> ty
@@ -1831,11 +1690,6 @@ and infer_kind c expected (e : Ast.expr) =
       match constructor c name e.span with
       | [], result -> result
       | fields, result -> Fun (fields, result, fresh c))
-  | Var name when Option.is_some (template c name) -> (
-      match Option.map (resolve c) expected with
-      | Some (Fun (params, result, _)) ->
-          specialize c name e (Option.get (template c name)) params result
-      | _ -> need e.span ("use `" ^ shown c.env name ^ "` with known argument types"))
   | Var name ->
       let t = lookup c e name in
       if name = "vastra.window/open" then
@@ -1968,37 +1822,6 @@ and infer_kind c expected (e : Ast.expr) =
       let e' = infer ?expected c else_branch in
       unify_at c t e' else_branch.span (Branches e.origin);
       t
-  | Type_case { subject; arms } ->
-      let ty = infer c subject in
-      let arms = type_arms c.env arms in
-      let body =
-        match List.find_opt (fun (p, _) -> fits c subject.span p ty) arms with
-        | Some (_, b) -> b
-        | None ->
-            Diagnostic.fail
-              (Diagnostic.make ~why:"specialization" Type subject.span
-                 ("type-case has no clause for " ^ show_with (namer_of c) (zonk c ty)))
-      in
-      let bindings = [ (Ast.name_at "@subject" subject.span, subject) ] in
-      e.kind <- Let { bindings; body; how = Names };
-      infer ?expected c body
-  | Each_field { key; value; record; body } ->
-      let ty = infer c record in
-      let fields =
-        match as_record c ty with
-        | Record row when row_tail c row = None -> map_fields c ty
-        | Var v when snd (state c v) = None ->
-            need record.span "each-field needs all the keys of a map"
-        | Record _ -> need record.span "each-field needs all the keys of a map"
-        | _ ->
-            Diagnostic.fail
-              (Diagnostic.make ~why:"specialization" Type record.span
-                 ("each-field needs a map, got " ^ show_with (namer_of c) (zonk c ty)))
-      in
-      let body = field_loop e.span key value body fields in
-      let bindings = [ (Ast.name_at "@record" record.span, record) ] in
-      e.kind <- Let { bindings; body; how = Names };
-      with_locals c [ ("@record", mono ty) ] (fun () -> infer ?expected c body)
   | Match { scrutinee; clauses = all } ->
       let clauses =
         match (e.origin, all) with
@@ -2322,64 +2145,11 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
     expected;
   Fun (List.map snd params, body, fn_acts)
 
-(* An ordinary, fresh lambda at the call keeps argument evaluation, effects
-   and copies on the same path as any other call. Its free names belong to
-   its definition, even under a parameter of the caller with the same name. *)
-and specialize c name (func : Ast.expr) (l : Ast.lambda) params result =
-  let fail message =
-    Diagnostic.fail (Diagnostic.make ~why:"specialization" Type func.span message)
-  in
-  let size = List.fold_left (fun n t -> n + type_size c t) 0 params in
-  (match List.assoc_opt name c.specializing with
-  | Some old when size >= old ->
-      fail ("recursive specialization of `" ^ shown c.env name
-            ^ "` needs a smaller input type")
-  | _ -> ());
-  if List.length params <> List.length l.params then
-    fail ("wrong number of parameters for `" ^ shown c.env name ^ "`");
-  let locals = c.locals and outer = c.specializing and naming = c.naming in
-  c.locals <- [];
-  c.specializing <- (name, size) :: outer;
-  c.naming <- Some name;
-  let l =
-    let source = Ast.fresh func.span (Fn l) in
-    let local = local_name c.env in
-    match (Ast.rename Fun.id ~local ~copy:true ~at:func.span source).kind with
-    | Fn fresh -> fresh
-    | _ -> assert false
-  in
-  let reason = Returned { index = 0; func = Some name; origin = None } in
-  let ty =
-    try infer_fn ~expected:(params, result, reason) c l with
-    | Diagnostic.Error d ->
-        Diagnostic.fail
-          (Diagnostic.note ("while checking `" ^ shown c.env name ^ "` here")
-             { d with span = func.span; marks = []; fix = None })
-    | Needs_type d -> raise (Needs_type { d with span = func.span })
-  in
-  c.locals <- locals;
-  c.specializing <- outer;
-  c.naming <- naming;
-  func.kind <- Fn l;
-  typed_as c func ty
-
 and infer_call c expected (func : Ast.expr) args span =
+  let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
-  let func_ty, ret =
-    match Option.bind name (template c) with
-    | Some l ->
-        let param (b : Ast.binding) =
-          match b.written with Some w -> written_type c w | None -> fresh c
-        in
-        let params = List.map param l.params and result = fresh c in
-        let shape = Fun (params, result, fresh c) in
-        let ret = call_type c func shape name args span None in
-        (specialize c (Option.get name) func l params result, ret)
-    | None ->
-        let ty = infer c func in
-        let hint = if name = Some "Some" then Option.bind expected (option c) else None in
-        (ty, call_type c func ty name args span hint)
-  in
+  let hint = if name = Some "Some" then Option.bind expected (option c) else None in
+  let ret = call_type c func func_ty name args span hint in
   (match (name, args) with
   | Some ("vastra.js/message*" | "vastra.js/receive*"), given :: _ ->
       sent c func func_ty given
@@ -2391,7 +2161,7 @@ and infer_call c expected (func : Ast.expr) args span =
       let shows =
         match name with
         (* Calling a parameter needs no !: the call that gives it shows one. *)
-        | Some n -> bang n || added || parameter c n || n = "each-field"
+        | Some n -> bang n || added || parameter c n
         | None -> false
       in
       let passes = List.exists given args in
@@ -2443,23 +2213,11 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
               | None -> "this function")
               (Diagnostic.plural (List.length params) "argument")
               (List.length args)));
-    (* In (map f people), the vector tells a specialized f its input.
-       Only checking waits for it. The arguments still run left to right. *)
-    let ordinary (_, _, (arg : Ast.expr)) =
-      match arg.kind with
-      | Var n -> template c n = None
-      | Fn _ -> not (uses_static c.env arg)
-      | _ -> true
-    in
-    let now, later =
-      List.partition ordinary
-        (List.mapi (fun i (p, a) -> (i, p, a)) (List.combine params args))
-    in
-    List.iter
-      (fun (index, param, (arg : Ast.expr)) ->
+    List.iteri
+      (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
         unify_at c param found arg.span (Argument { index; func = name; origin }))
-      (now @ later)
+      (List.combine params args)
   in
   match resolve c func_ty with
   | Fun (params, ret, _) ->
@@ -2929,7 +2687,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         let draw_ty = infer c draw in
         viewed c env place place_ty draw draw_ty;
         draw_ty
-    | Type _ | Native _ | Macro _ | Ns _ | Specialized _ -> unit
+    | Type _ | Native _ | Macro _ | Ns _ -> unit
   in
   (match top with
   | Def { name; value; _ } -> written c name.name name.written ty value.span
@@ -2999,62 +2757,14 @@ let check ~general ~use ~disputed c (top : Ast.top) =
              "set! changes it, so it holds one type: give it a starting value fixing it")
   | _, scheme -> (scheme, env)
 
-(* Keep the unselected arms for rechecking after a redefinition. Rename a
-   local that could capture a global in a function specialized inside it. *)
-let prepare env (top : Ast.top) =
-  let static = uses_static env in
-  let local = local_name env in
-  let copy ?self e =
-    if static e then (
-      (* Even an empty map or an unselected arm must not hide a typo. *)
-      let free n at =
-        if Some n <> self && not (Env.mem n env.vars || Env.mem n env.ctors)
-        then ignore (lookup (checker env) at n)
-      in
-      let rec patterns (e : Ast.expr) =
-        (match e.kind with
-        | Type_case { arms; _ } -> ignore (type_arms env arms)
-        | _ -> ());
-        List.iter patterns (Ast.children e)
-      in
-      patterns e;
-      ignore (Ast.references ~free e);
-      Ast.rename Fun.id ~local ~copy:true e)
-    else if self <> None then
-      (* Rechecking also has to start before optional keys were supplied. *)
-      Ast.rename Fun.id ~copy:true e
-    else e
-  in
-  match top with
-  | Def ({ value = { kind = Fn _; _ } as value; _ } as d) ->
-      Ast.Def { d with value = copy ~self:d.name.name value }
-  | Def d -> Ast.Def { d with value = copy d.value }
-  | Expr e -> Expr (copy e)
-  | On o -> On { o with handler = copy o.handler }
-  | View v -> View { v with place = copy v.place; draw = copy v.draw }
-  | _ -> top
-
 (* [general]: an expression's most general type, as :type shows it without
    running it. [use]: how an error names this check, if it fixes a name's
    unknown, and [disputed], the unknowns a file fixes otherwise. Also gives
    the environment with what it fixed. *)
-let rec check_expr ?(general = false) ?(disputed = []) ?opened ?source ~use env top =
+let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
   let c = { (checker env) with opened } in
-  try
-    let scheme, env = check ~general ~use ~disputed c top in
-    match top with
-    | Ast.Def { name; _ } ->
-        (scheme, { env with templates = Env.remove name.name env.templates })
-    | _ -> (scheme, env)
-  with
-  | Needs_type d -> (
-      match source with
-      | Some (Ast.Def { name; value = { kind = Fn l; _ }; _ })
-        when l.params <> [] && not (List.mem name.name env.waiting) ->
-          let templates = Env.add name.name l env.templates in
-          (mono (con "specialized"), { env with templates })
-      | _ -> Diagnostic.fail d)
-  | Diagnostic.Error d when opened = None -> (
+  try check ~general ~use ~disputed c top
+  with Diagnostic.Error d when opened = None -> (
     (* An error that a fixed unknown taken as open would not make disagrees
        with the use that fixed it. *)
     let fixed =
@@ -3066,7 +2776,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ?source ~use env 
         c.named []
     in
     let over (u, _, _) =
-      match check_expr ~general ~disputed ?source ~opened:u ~use env top with
+      match check_expr ~general ~disputed ~opened:u ~use env top with
       | _ -> true
       | exception Diagnostic.Error _ -> false
     in
@@ -3092,7 +2802,7 @@ let same env a b =
 
 (* A macro is a function from forms to a Form, or to a (Result String Form)
    when it may reject its input. The rest parameter collects the extra forms. *)
-let infer_macro env (params : Ast.binding list) (rest : Ast.binding option)
+let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
     (body : Ast.expr) =
   let c = { (checker env) with place = Macro_body } in
   c.acts <- fresh c;
@@ -3115,6 +2825,3 @@ let infer_macro env (params : Ast.binding list) (rest : Ast.binding option)
             ("a macro must return a Form or a (Result String Form), not "
             ^ show_with (namer_of c) (zonk c result)))));
   List.iter (fun note -> note ()) c.later
-
-let check_macro env params rest body =
-  try infer_macro env params rest body with Needs_type d -> Diagnostic.fail d

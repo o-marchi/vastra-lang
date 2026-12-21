@@ -80,15 +80,6 @@ let rec anf (e : expr) =
       let task = snd t || snd f in
       awaited e binds task
         (If { condition; then_branch = branch task t; else_branch = branch task f })
-  | Each_field { key; value; record; body } ->
-      let binds, record = anf record in
-      (binds, rebuild (Each_field { key; value; record; body = fst (lifted body) }))
-  | Type_case { subject; arms } ->
-      let binds, subject = anf subject in
-      let bodies = Util.map_in_order (fun (_, body) -> lifted body) arms in
-      let task = List.exists snd bodies in
-      let arms = List.map2 (fun (w, _) b -> (w, branch task b)) arms bodies in
-      awaited e binds task (Type_case { subject; arms })
   | Match { scrutinee; clauses } ->
       let binds, scrutinee = anf scrutinee in
       let bodies = Util.map_in_order (fun (_, body) -> lifted body) clauses in

@@ -1540,8 +1540,6 @@ let program ~show ?(typed = []) ?entry path source =
     (* par/ gives what map and filter give; here its parts run one after another. *)
     (* Floats or fixed-width numbers may be in a typed array, whose map gives
        one of its own kind. *)
-    | "each-field", [ f; r ] ->
-        (p "%s(%s).map(%s)" (native "record-keys") (go r) (given f), call)
     | ("map" | "par/map"), [ f; xs ] when typed_array (element (type_of xs)) <> None ->
         (layout (p "Array.from(%s, " (go xs)) [ given f ] ")", call)
     | ("map" | "par/map"), [ f; xs ] -> (layout (go ~level:call xs ^ ".map(") [ given f ] ")", call)

@@ -9,8 +9,6 @@ let special_forms =
     "par/let";
     "if";
     "match";
-    "type-case";
-    "each-field";
     "cond";
     "type";
     "native";
@@ -279,32 +277,6 @@ let rec analyze (node : Reader.node) : expr =
       fail_usage node.span "send! takes one message" "for example: (send! (Tick now))"
   | List ({ form = Symbol "par/let"; _ } :: rest) -> make (par_let node.span rest)
   | List ({ form = Symbol "if"; _ } :: rest) -> make (if_ node.span rest)
-  | List ({ form = Symbol "type-case"; _ } :: subject :: (_ :: _ as arms)) ->
-      let arm ((clause : Reader.node), ty, lines) =
-        (ty, expression_body clause.span "clause" [] lines)
-      in
-      let arms = Util.map_in_order arm (clauses_of "type-case" arms) in
-      make (Type_case { subject = analyze subject; arms })
-  | List ({ form = Symbol "type-case"; _ } :: _) ->
-      fail_usage node.span "type-case needs a value and at least one clause"
-        "for example: (type-case x [String x] [_ (str x)])"
-  | List
-      ({ form = Symbol "each-field"; _ } :: { form = Vector [ v; record ]; _ } :: lines)
-    ->
-      let value = local v in
-      let key = name_at "@key" v.span in
-      let body = expression_body node.span "each-field" [ value.name ] lines in
-      make (Each_field { key; value; record = analyze record; body })
-  | List
-      ({ form = Symbol "each-field"; _ }
-      :: { form = Vector [ k; v; record ]; _ } :: lines) ->
-      let key = local k and value = local v in
-      unique "field binding" [ (key.name, k.span); (value.name, v.span) ];
-      let body = expression_body node.span "each-field" [ key.name; value.name ] lines in
-      make (Each_field { key; value; record = analyze record; body })
-  | List ({ form = Symbol "each-field"; _ } :: _) ->
-      fail_usage node.span "each-field needs [key value record] and a body"
-        "for example: (each-field [k v person] k)"
   | List ({ form = Symbol "match"; _ } :: rest) -> make (match_ node.span rest)
   | List ({ form = Symbol "cond"; _ } :: rest) -> analyze (cond node rest)
   | List [ { form = Symbol "quote"; _ }; x ] -> make (Quote x)

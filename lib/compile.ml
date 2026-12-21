@@ -3000,7 +3000,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            path)
     in
     match e.kind with
-    | Type_case _ | Each_field _ -> assert false
     | _ when Ranges.Nodes.length before_loop > 0 && Ranges.Nodes.mem before_loop e ->
         Ranges.Nodes.find before_loop e
     | _ when Ranges.Nodes.length bounds > 0 && Ranges.Nodes.mem bounds e ->
@@ -4925,7 +4924,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                    RValue)
                imports)
           ^ say shown text )
-    | Macro _ | Specialized _ -> ("", say shown text)
+    | Macro _ -> ("", say shown text)
   in
   let references =
     List.filter_map

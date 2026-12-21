@@ -1841,84 +1841,6 @@
     "stderr": "",
     "stdout": "answer : Int\ntwice : (->? (->? a a) a a)\n42 : Int\n"
   },
-  "each-field-across-modules": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "module app\nkeys : specialized\n[\"b\" \"a\"] : [String]\n[[\"a\" \"b\"] [\"b\" \"a\"]] : [[String]]\n"
-  },
-  "each-field-cannot-hide-an-action": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `log` changes in `collect`, line 2: take it as a parameter\n --> each-field-cannot-hide-an-action.vas:3:2\n  |\n3 | (collect {:a 1 :b 2})\n  |  ^^^^^^^\n  = `collect` is a plain function, which sees no change; ! functions and handlers read the names that change\n  = in field :a\n  = while checking `collect` here\n",
-    "stdout": ""
-  },
-  "each-field-checks-every-body": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: `+` takes a number, and this is a String\n --> each-field-checks-every-body.vas:2:2\n  |\n2 | (add-one {:n 1 :name \"Ana\"})\n  |  ^^^^^^^\n  = in argument 1 of `+`\n  = in field :name\n  = while checking `add-one` here\n",
-    "stdout": ""
-  },
-  "each-field-decoded-at-runtime": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "module people\ntype Person\nfields : specialized\nread : (-> String [String])\n[\"name=Ana\" \"absent\"] : [String]\n[\"name=Ana\" \"absent\"] : [String]\n[\"name=Ana\" \"present\"] : [String]\n"
-  },
-  "each-field-duplicate-binding": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: the field binding `k` appears twice\n --> each-field-duplicate-binding.vas:1:16\n  |\n1 | (each-field [k k {:x true}] k)\n  |                ^\n",
-    "stdout": ""
-  },
-  "each-field-empty-still-checks-names": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "name error: unknown name `unknown`\n --> each-field-empty-still-checks-names.vas:1:23\n  |\n1 | (each-field [k v {}] (unknown v))\n  |                       ^^^^^^^\n",
-    "stdout": ""
-  },
-  "each-field-forwards-the-whole-map": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "present : specialized\ncount-present : specialized\ntally : specialized\n2 : Int\n1 : Int\n4 : Int\n2 : Int\n0 : Int\ntype Person\nada : {:name String, :age (Option Int)}\nbo : {:name String, :age (Option Int)}\n[1 2] : [Int]\n[\"name=Ada\" \"age=None\"] : [String]\n"
-  },
-  "each-field-needs-a-map": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: each-field needs a map, got Bool\n --> each-field-needs-a-map.vas:2:2\n  |\n2 | (keys true)\n  |  ^^^^\n  = while checking `keys` here\n",
-    "stdout": ""
-  },
-  "each-field-nested-and-shadowing": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "prefix : String\nlabel : specialized\nlabels : specialized\ncall : specialized\n[\"other\" \"global/abc\"] : [String]\nnested : specialized\n[[\"outer-inner\" \"outer-other\"]] : [[String]]\n"
-  },
-  "each-field-numeric-keys": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "record : {:z Int, :10 Int, :2 Int, :a Int}\n{:z 1, :10 2, :2 3, :a 4} : {:z Int, :10 Int, :2 Int, :a Int}\n[\"z\" \"10\" \"2\" \"a\"] : [String]\n[\"z\" \"10\" \"2\" \"a\" \"1\"] : [String]\n[\"z\" \"10\" \"2\" \"a\" \"test\"] : [String]\n[\"abc\" \"2\"] : [String]\n"
-  },
-  "each-field-one-element-type": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: this result is a Bool, and the one before a String\n --> each-field-one-element-type.vas:1:1\n  |\n1 | (each-field [k v {:a \"hello\" :b true}] v)\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
-  "each-field-order-and-effects": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "log : String\nmake! : (->! Bool {:z number, :a number1})\nvisit! : specialized\n[\"z\" \"a\"] : [String]\n[\"z=1\" \"a=2\"] : [String]\n[\"a=3\" \"z=4\"] : [String]\n\".za.az\" : String\ntrue : Bool\n\".za.az.\" : String\nempty! : (->! {})\n0 : Int\n\".za.az.empty\" : String\n"
-  },
-  "each-field-result-keeps-a-copy": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "values : specialized\nrecord : {:a [Int], :b [Int]}\nbefore : [[Int]]\n[[1 99] [3 4]] : [[Int]]\n{:a [1 2], :b [3 4]} : {:a [Int], :b [Int]}\n[[1 2] [3 4]] : [[Int]]\n"
-  },
   "empty-file": {
     "exit": 0,
     "mode": "file",
@@ -3095,12 +3017,6 @@
     "stderr": "",
     "stdout": "type Item\nitem : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 4)} : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 3)} : {:id Int, :count (Option Int)}\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n(Some None) : (Option (Option Int))\nNone : (Option (Option Int))\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n"
   },
-  "optional-fields-are-supplied-afresh": {
-    "exit": 0,
-    "mode": "repl",
-    "stderr": "",
-    "stdout": "vastra> type Person\nvastra> make : (-> {:name String, :age (Option Int)})\nvastra> {:name \"Ana\", :age None} : {:name String, :age (Option Int)}\nvastra> type Person\nvastra> {:name \"Ana\"} : {:name String}\nvastra> vastra> \n"
-  },
   "optional-fields-inferred-from-use": {
     "exit": 0,
     "mode": "file",
@@ -3863,30 +3779,6 @@
     "stderr": "syntax error: `if` is a special form and cannot be used as a value\n --> special-form-as-value.vas:1:1\n  |\n1 | if\n  | ^^\n",
     "stdout": ""
   },
-  "specialization-must-stop": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: recursive specialization of `check` needs a smaller input type\n --> specialization-must-stop.vas:2:2\n  |\n2 | (check false)\n  |  ^^^^^\n  = while checking `check` here\n",
-    "stdout": ""
-  },
-  "specialized-functions-follow-redefinitions": {
-    "exit": 0,
-    "mode": "repl",
-    "stderr": "type error: redefining `show` breaks `known`\n  | (fn show [x] (type-case x [Int \"number\"]))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in `known`: type-case has no clause for String\n  = redefine `known` in the same submission to change both\n",
-    "stdout": "vastra> show : specialized\nvastra> twice : specialized\nvastra> known : (-> String String)\nvastra> \"hihi\" : String\nvastra> show : specialized\nvastra> \"hellohello\" : String\nvastra> \"hello\" : String\nvastra> vastra> \"hello\" : String\nvastra> vastra> \n"
-  },
-  "specialized-inputs-run-once-in-order": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "seen : String\nread! : (->! a a)\npair : specialized\n\"aabb\" : String\n\"ab\" : String\n"
-  },
-  "specializing-on-smaller-inputs": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "leaves : specialized\n3 : Int\nkind : specialized\n\"function\" : String\n\"function\" : String\n\"other\" : String\n"
-  },
   "sqrt-takes-a-float": {
     "exit": 0,
     "mode": "repl",
@@ -4137,60 +4029,6 @@
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: an optional key needs a name followed by one ?\n --> two-question-marks-in-a-map-type.vas:1:14\n  |\n1 | (type Person {:age?? Int})\n  |              ^^^^^^^^^^^^\n",
-    "stdout": ""
-  },
-  "type-case-forwarded-body": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "body : specialized\npost : specialized\nsend : specialized\n\"plain Oi\" : String\n\"fields [\\\"text\\\"]\" : String\n"
-  },
-  "type-case-map-patterns": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "type Point\nwhich : specialized\n\"point\" : String\n\"with x\" : String\n\"map\" : String\n\"other\" : String\n"
-  },
-  "type-case-missing-type": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: type-case has no clause for Bool\n --> type-case-missing-type.vas:3:2\n  |\n3 | (forward false)\n  |  ^^^^^^^\n  = while checking `stringify` here\n  = while checking `forward` here\n",
-    "stdout": ""
-  },
-  "type-case-selects-by-type": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "kind : specialized\n\"Int\" : String\n\"Float\" : String\n\"hello\" : String\n\"Option\" : String\n\"Vector\" : String\n\"other\" : String\nint-kind : (-> Int String)\n\"Int\" : String\nthrough : (->? (->? a b) a b)\n\"Option\" : String\n[\"Float\" \"Float\"] : [String]\n"
-  },
-  "type-case-type-names-checked-before-use": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "name error: unknown type `Strng`\n --> type-case-type-names-checked-before-use.vas:1:48\n  |\n1 | (fn render [r] (each-field [v r] (type-case v [Strng v] [_ (str v)])))\n  |                                                ^^^^^\n  try: (fn render [r] (each-field [v r] (type-case v [String v] [_ (str v)])))\n",
-    "stdout": ""
-  },
-  "type-case-unknown-name": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "name error: unknown name `oops`\n --> type-case-unknown-name.vas:1:36\n  |\n1 | (fn kind [v] (type-case v [String (oops v)] [_ \"ok\"]))\n  |                                    ^^^^\n",
-    "stdout": ""
-  },
-  "type-case-unreachable": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: an earlier type-case clause already takes this type\n --> type-case-unreachable.vas:1:27\n  |\n1 | (type-case \"hello\" [_ 0] [String 1])\n  |                           ^^^^^^\n",
-    "stdout": ""
-  },
-  "type-case-unresolved-payload": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: type-case needs to know which type this is\n --> type-case-unresolved-payload.vas:1:12\n  |\n1 | (type-case None [(Option String) \"string\"] [_ \"other\"])\n  |            ^^^^\n  = give the input a type, or pass it to a named function\n",
-    "stdout": ""
-  },
-  "type-case-unspecialized-value": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: use `label` with known argument types\n --> type-case-unspecialized-value.vas:2:8\n  |\n2 | (let f label)\n  |        ^^^^^\n  = give the input a type, or pass it to a named function\n",
     "stdout": ""
   },
   "type-constructor-taken": {
