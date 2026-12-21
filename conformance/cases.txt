@@ -3125,6 +3125,10 @@ unless
 ;;; file: written-type-of-a-parameter-checks-the-body
 (fn add [x::String] (+ x 1))
 
+;;; file: written-type-leaves-each-blank-open
+(let ages::(Dict _ _) (dict/insert "Ana" 42 dict/empty))
+(let read::(Result _ _) (Err "missing"))
+
 ;;; file: written-type-of-a-pattern-name
 (fn parse [s] (match (string/to-int s) [(Some n::Float) n] [None 0.0]))
 

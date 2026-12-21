@@ -1385,8 +1385,8 @@ let written_type c w =
   let vars = Hashtbl.create 2 in
   let var v _ =
     match Hashtbl.find_opt vars v with
-    | Some t -> t
-    | None ->
+    | Some t when v <> "_" -> t
+    | _ ->
         let t = fresh c in
         Hashtbl.add vars v t;
         t

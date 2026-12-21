@@ -4397,6 +4397,12 @@
     "stderr": "type error: 300 doesn't fit in a U8\n --> written-type-holds-the-literal.vas:1:16\n  |\n1 | (let level::U8 300)\n  |                ^^^\n  = as written: `level::U8`\n  = a U8 holds 0 to 255\n",
     "stdout": ""
   },
+  "written-type-leaves-each-blank-open": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "ages : (Dict String Int)\nread : (Result String a)\n"
+  },
   "written-type-not-in-an-expression": {
     "exit": 1,
     "mode": "file",
