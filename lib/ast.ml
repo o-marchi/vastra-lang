@@ -333,8 +333,9 @@ let rec rename_type f (node : Reader.node) =
 
 (* [e] with every global name (free variables, constructors) mapped by [f];
    names bound inside [e], or in [bound], are left alone. A call to a global is
-   then given to [call], renamed, to rewrite. *)
-let rename f ?(call = Fun.id) ?(bound = []) e =
+   then given to [call], renamed, to rewrite. [unseen]: as new code, with
+   nothing the checkers found out about it. *)
+let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
   let written = Option.map (rename_type f) in
   let rec pat p =
     let p = if p.written = None then p else { p with written = written p.written } in
@@ -421,7 +422,7 @@ let rename f ?(call = Fun.id) ?(bound = []) e =
           in
           Quasi (quasi q)
     in
-    { e with kind }
+    if unseen then fresh ?origin:e.origin e.span kind else { e with kind }
   and let_ ?(self = false) bound bindings body =
     let bound, bindings =
       List.fold_left

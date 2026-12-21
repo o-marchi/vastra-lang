@@ -3356,6 +3356,13 @@ n
 ;;; file: missing-field-in-an-exact-type
 (fn age [person::{:name String}] (:age person))
 
+;;; repl: optional-fields-are-supplied-afresh
+(type Person {:name String :age? Int})
+(fn make [] (let p::Person {:name "Ana"}) p)
+(make)
+(type Person {:name String})
+(make)
+
 ;;; file: optional-fields-still-check-their-type
 (let p::{:age? Int} {:age "twelve"})
 

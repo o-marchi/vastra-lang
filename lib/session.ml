@@ -40,6 +40,7 @@ type definition = {
   top : Ast.top;
   deps : string list;
   text : string;
+  source : string; (* the submission the spans in top refer to *)
   user : bool;
   at : (string * int) option;
 }
@@ -200,9 +201,14 @@ let key st name =
    what the others found: a function's summary, as when it is defined again,
    or what the state shares, which every form reads, as handlers run in any
    order. *)
-let rec note_copies s st (top : Ast.top) =
-  let source = s.source and trusted = s.trusted and changing = st.env.changing in
-  let file = Option.fold s.file ~none:"" ~some:fst in
+let rec note_copies ?from s st (top : Ast.top) =
+  let changing = st.env.changing in
+  let source, trusted, file =
+    match from with
+    | Some (d : definition) -> (d.source, not d.user, Option.map fst d.at)
+    | None -> (s.source, s.trusted, Option.map fst s.file)
+  in
+  let file = Option.value file ~default:"" in
   (* Gives whether it changed what the forms found; [again], on a pass over
      all of them, where each summary only grows, so the passes end. *)
   let work ~again =
@@ -425,7 +431,7 @@ let remember s st name top text deps (span : Reader.span) =
     st with
     defs =
       Env.add name
-        { top; deps; text; user = not s.trusted; at }
+        { top; deps; text; source = s.source; user = not s.trusted; at }
         st.defs;
     order;
   }
@@ -778,6 +784,14 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
         "a line that only computes does nothing here: name its value with let, or run a \
          task with @"
 
+(* A function as written: checking it fills in what a type supplies, which a
+   type defined again may no longer do, so its next check starts from here. *)
+let as_new (top : Ast.top) =
+  match top with
+  | Def ({ value = { kind = Fn _; _ } as value; _ } as d) ->
+      Ast.Def { d with value = Ast.rename Fun.id ~unseen:true value }
+  | top -> top
+
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
@@ -838,6 +852,7 @@ and run_top s st text node top =
       | _ -> ());
       (* A function used above it had a stand-in type, not an old one. *)
       let ahead = List.mem name.name st.env.waiting in
+      let source = as_new top in
       let scheme, st = checked s st top text node.span in
       let previous =
         match Env.find_opt name.name st.env.vars with
@@ -916,7 +931,8 @@ and run_top s st text node top =
             | _ -> v)
       in
       let st =
-        remember s (set_value s after name.name scheme v) name.name top text deps node.span
+        remember s (set_value s after name.name scheme v) name.name source text deps
+          node.span
       in
       if changed then s.changed <- s.changed @ [ short st name.name ];
       let st = if changed then suspend st name.name node.span else st in
@@ -1401,15 +1417,16 @@ let drop st name =
 let rec restore s st =
   let check (x : suspension) =
     let def = Env.find x.name st.defs in
+    let top = as_new def.top in
     try
-      ( x,
-        Ok
-          (Infer.check_expr ~use:(use st def.top def.text def.at) st.env def.top) )
+      let use = use st top def.text def.at in
+      let scheme, env = Infer.check_expr ~use st.env top in
+      (x, Ok (scheme, env, top))
     with Diagnostic.Error d -> (x, Error d)
   in
   let attempts = List.map check st.suspended in
   match List.find_map (function x, Ok r -> Some (x, r) | _ -> None) attempts with
-  | Some (x, (scheme, env)) ->
+  | Some (x, (scheme, env, top)) ->
       let st = { st with env } in
       let changed = not (Infer.same env scheme x.old) in
       let st = if changed then new_version st x.name else st in
@@ -1417,8 +1434,9 @@ let rec restore s st =
       (* A function is made again, so it calls what the submission redefined;
          a value keeps what it was computed with. *)
       let value =
-        match (Env.find x.name st.defs).top with
+        match top with
         | Def ({ name; value = { kind = Fn _; _ } as e; _ } as d) ->
+            note_copies ~from:(Env.find x.name st.defs) s st top;
             let e = running st st e in
             let top =
               Ast.Def { d with name = { name with name = key st x.name }; value = e }

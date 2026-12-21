@@ -3017,6 +3017,12 @@
     "stderr": "",
     "stdout": "type Item\nitem : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 4)} : {:id Int, :count (Option Int)}\n{:id 1, :count (Some 3)} : {:id Int, :count (Option Int)}\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n(Some None) : (Option (Option Int))\nNone : (Option (Option Int))\n{:id 1, :count None} : {:id Int, :count (Option Int)}\n"
   },
+  "optional-fields-are-supplied-afresh": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "",
+    "stdout": "vastra> type Person\nvastra> make : (-> {:name String, :age (Option Int)})\nvastra> {:name \"Ana\", :age None} : {:name String, :age (Option Int)}\nvastra> type Person\nvastra> {:name \"Ana\"} : {:name String}\nvastra> vastra> \n"
+  },
   "optional-fields-inferred-from-use": {
     "exit": 0,
     "mode": "file",
