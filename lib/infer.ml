@@ -294,13 +294,17 @@ let rec zonk ?(lazily = false) c ty =
   | Row_extend (k, f, rest) -> Row_extend (k, zonk ~lazily c f, zonk ~lazily c rest)
   | ty -> ty
 
+(* [f] on the types in a constraint: a child's html, those a match asks for. *)
+let map_constr f = function
+  | Child h -> Child (f h)
+  | One_of ts -> One_of (Util.map_in_order f ts)
+  | k -> k
+
 (* Types as errors show them. *)
 let namer_of c =
   namer ~plain:true
     ~constr_of:(function
-      | Var v -> (
-          match snd (state c v) with Some (Child h) -> Some (Child (zonk c h)) | k -> k)
-      | _ -> None)
+      | Var v -> Option.map (map_constr (zonk c)) (snd (state c v)) | _ -> None)
     ~shown:(shown c.env) ()
 
 let rec map_type f = function
@@ -315,53 +319,49 @@ let rec map_type f = function
       Row_extend (k, fld, map_type f rest)
   | ty -> f ty
 
-(* [f] on the types in a constraint: a child's html. *)
-let map_constr f = function
-  | Child h -> Child (f h)
-  | k -> k
-
-(* Quantify the variables deeper than the current level, and those in their
-   constraints. *)
-let generalize c ty =
-  let gens = ref [] in
-  let rec gen = function
-    | Var v when level_of c v > c.level -> (
-        match List.assoc_opt v !gens with
-        | Some (g, _) -> Gen g
-        | None ->
-            let g = List.length !gens in
-            gens := (v, (g, None)) :: !gens;
-            let k = Option.map (map_constr (fun h -> map_type gen (zonk c h))) in
-            gens := (v, (g, k (snd (state c v)))) :: List.remove_assoc v !gens;
-            Gen g)
-    | ty -> ty
-  in
-  let ty = map_type gen (zonk c ty) in
-  let vars = Array.make (List.length !gens) None in
-  List.iter (fun (_, (g, k)) -> vars.(g) <- k) !gens;
-  let holds =
-    List.filter_map
-      (fun (v, (g, _)) ->
-        Option.map (fun ((lo, _), (hi, _)) -> (g, (lo, hi))) (Hashtbl.find_opt c.holds v))
-      !gens
-  in
-  { vars; ty; holds; told = None }
-
-(* The variables of [ty] that [generalize] quantifies and a generic function
-   is told, in the order of its scheme. *)
-let told_vars c ty =
+(* The variables of [ty] deeper than the current level, and those in their
+   constraints, in the order they are met. *)
+let quantified c ty =
   let found = ref [] in
-  ignore
-    (map_type
-       (function
-         | Var v as t ->
-             let level, k = state c v in
-             if level > c.level && told k && not (List.mem v !found) then
-               found := v :: !found;
-             t
-         | t -> t)
-       (zonk c ty));
+  let rec see t =
+    let var = function
+      | Var v as t ->
+          let level, k = state c v in
+          if level > c.level && not (List.mem v !found) then (
+            found := v :: !found;
+            ignore (Option.map (map_constr see) k));
+          t
+      | t -> t
+    in
+    map_type var (zonk c t)
+  in
+  ignore (see ty);
   List.rev !found
+
+let generalize c ty =
+  let vars = quantified c ty in
+  let gen t =
+    let var = function
+      | Var v as t ->
+          Option.fold (List.find_index (( = ) v) vars) ~none:t ~some:(fun g -> Gen g)
+      | t -> t
+    in
+    map_type var (zonk c t)
+  in
+  let constr v = Option.map (map_constr gen) (snd (state c v)) in
+  let holds =
+    List.concat
+      (List.mapi
+         (fun g v ->
+           match Hashtbl.find_opt c.holds v with
+           | Some ((lo, _), (hi, _)) -> [ (g, (lo, hi)) ]
+           | None -> [])
+         vars)
+  in
+  { vars = Array.of_list (List.map constr vars); ty = gen ty; holds; told = None }
+
+(* Those a generic function is told, in the order of its scheme. *)
+let told_vars c ty = List.filter (fun v -> told (snd (state c v))) (quantified c ty)
 
 let substitute fresh ty = map_type (function Gen i -> fresh.(i) | t -> t) ty
 
@@ -416,7 +416,7 @@ let fresh_vars ?from c (s : scheme) =
     (fun v k ->
       match (v, k) with
       | Var v, Some k ->
-          let k = map_constr (substitute fresh) k in
+          let k = map_constr (fun t -> knowns c (substitute fresh t)) k in
           Dynarray.set c.table v (Unbound (c.level, Some k))
       | _ -> ())
     fresh s.vars;
@@ -425,26 +425,40 @@ let fresh_vars ?from c (s : scheme) =
 
 let instantiate c (s : scheme) = knowns c (substitute (fresh_vars c s) s.ty)
 
-(* A number type as running code finds it: known here, or told to a generic
-   function around it. One that nothing fixed is an Int. *)
-let num c ty : Ast.num =
-  match resolve c ty with
-  | Con (name, []) -> Known (Num.of_name name)
-  | Var v when List.mem v c.generic -> Hidden v
-  | _ -> Known Int
+(* What a variable that nothing fixed is: a number is an Int, and what a match
+   asks for, one of its types. No value has it, or its type would be known. *)
+let left_open = function
+  | One_of ts when not (List.mem int ts) -> List.hd ts
+  | Any _ -> unit
+  | _ -> int
 
-(* Only functions are generic over number. One is told the types of
+(* A type for the code that runs: a variable still open is what [left_open]
+   says, unless a generic function is told it. *)
+let rec as_written c t =
+  map_type
+    (function
+      | Var v as ty -> (
+          match Dynarray.get c.table v with
+          | Unbound (_, Some k) when told (Some k) && not (List.mem v c.generic) ->
+              as_written c (zonk c (left_open k))
+          | _ -> ty)
+      | ty -> ty)
+    t
+
+(* A type as running code finds it: known here, or told to a generic function
+   around it. *)
+let num c ty : Ast.num =
+  match as_written c (zonk c ty) with
+  | Con (name, []) when Num.is_name name -> Known (Num.of_name name)
+  | Var v when List.mem v c.generic -> Hidden v
+  | t -> Other t
+
+(* Only functions are generic over what they are told. One is told the types of
    these variables. *)
 let generic c (fn : Ast.expr) ty =
   let vars = told_vars c ty in
   c.generic <- vars @ c.generic;
   if vars <> [] then fn.typed <- Generic vars
-
-(* Any other value keeps one number type, which what uses it fixes... *)
-let monomorphic c ty =
-  List.iter
-    (fun v -> Dynarray.set c.table v (Unbound (c.level, snd (state c v))))
-    (told_vars c ty)
 
 (* Does [v] occur in [ty]? Also lowers [ty]'s variables to [level]. *)
 let rec occurs c v level ty =
@@ -452,16 +466,38 @@ let rec occurs c v level ty =
   | Var u when u = v -> true
   | Var u ->
       let l, k = state c u in
-      if l > level then (
-        Dynarray.set c.table u (Unbound (level, k));
-        (* A child's html goes with it. *)
-        match k with Some (Child h) -> ignore (occurs c v level h) | _ -> ());
-      false
+      if l > level then Dynarray.set c.table u (Unbound (level, k));
+      (* What its constraint holds goes with it. *)
+      (match k with
+      | Some (Child h) when l > level ->
+          ignore (occurs c v level h);
+          false
+      | Some (One_of ts) -> List.exists (occurs c v level) ts
+      | _ -> false)
   | Con (_, args) -> List.exists (occurs c v level) args
   | Fun (ps, r, e) -> List.exists (occurs c v level) (e :: r :: ps)
   | Record row -> occurs c v level row
   | Row_extend (_, f, rest) -> occurs c v level f || occurs c v level rest
   | _ -> false
+
+(* Any other value keeps one of these types, which what uses it fixes... *)
+let monomorphic c ty =
+  List.iter (fun v -> ignore (occurs c (-1) c.level (Var v))) (told_vars c ty)
+
+(* What a match on types goes by: the outside of a type, not what it holds. A
+   named map that holds itself is a map. *)
+let outline types = function
+  | Con ("Buffer", _) -> Some "Vector"
+  | Con (n, _) -> (
+      match Env.find_opt n types with
+      | Some { holds_itself = true; _ } -> Some "map"
+      | _ -> Some n)
+  | Record _ -> Some "map"
+  | Fun _ -> Some "function"
+  | _ -> None
+
+let alike c a b =
+  outline c.env.types (resolve c a) = outline c.env.types (resolve c b)
 
 exception Unsatisfied
 
@@ -471,7 +507,29 @@ let rec satisfy c k ty =
   | Var u -> (
       let l, k' = state c u in
       let set k = Dynarray.set c.table u (Unbound (l, Some k)) in
+      (* Of the types a match asks for, those that [meet] the other constraint. *)
+      let narrow ts meet =
+        match List.filter (fun t -> try meet t; true with Unsatisfied -> false) ts with
+        | [] -> raise Unsatisfied
+        | [ t ] ->
+            Dynarray.set c.table u (Unbound (l, None));
+            unify c (Var u) t
+        | ts ->
+            Option.iter
+              (fun t -> raise (Unify (Occurs (u, t))))
+              (List.find_opt (occurs c u l) ts);
+            set (One_of ts)
+      in
+      let any k = set (if number k then Option.get k else Any k) in
+      let both a b =
+        match (a, b) with Some a, Some b -> Some (stronger a b) | None, k | k, None -> k
+      in
       match (k, k') with
+      | One_of ts, _ -> narrow ts (fun t -> Option.iter (fun k -> satisfy c k t) k')
+      | _, Some (One_of ts) -> narrow ts (satisfy c k)
+      | Any _, Some (Child _) | Child _, Some (Any _) -> raise Unsatisfied
+      | Any k, Some (Any k') | Any k, k' -> any (both k k')
+      | _, Some (Any k') -> any (both (Some k) k')
       (* A child is no number, and only a String compares (an element holds
          functions). *)
       | Child h, Some (Child h') -> unify c h h'
@@ -484,6 +542,14 @@ let rec satisfy c k ty =
       | Child _, Some _ | _, Some (Child _) -> raise Unsatisfied
       | _ -> set (match k' with Some k' -> stronger k k' | None -> k))
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
+  | ty when (match k with One_of _ | Any _ -> true | _ -> false) -> (
+      match k with
+      | One_of ts -> (
+          match List.find_opt (alike c ty) ts with
+          | Some t -> inside (fun () -> unify c t ty)
+          | None -> raise Unsatisfied)
+      | Any k -> Option.iter (fun k -> satisfy c k ty) k
+      | _ -> ())
   (* Every number type is comparable; all but Float are integers. *)
   | Con (name, []) when Num.is_name name && not (k = Integer && name = "Float") -> ()
   | Con ("String", []) when k = Comparable || k = Equatable -> ()
@@ -614,9 +680,7 @@ let described n = function
   | Record _ -> "a map"
   | Fun _ -> "a function"
   | Con ("Vector", _) -> "a vector"
-  | t ->
-      let s = show_with n t in
-      (if String.contains "AEIOU" s.[0] then "an " else "a ") ^ s
+  | t -> kind (show_with n t) t
 
 let explain c error expected found span site =
   let n = namer_of c in
@@ -654,7 +718,15 @@ let explain c error expected found span site =
   in
   (* The headline says what the type is for, in the form as written;
      [restated] when it says what the context note would. *)
-  let want, got = (kind expected_s (zonk c expected), kind found_s (zonk c found)) in
+  let kind s t =
+    match resolve c t with
+    | Var v when match snd (state c v) with Some (One_of _) -> true | _ -> false ->
+        let each t = kind (show_with n t) t in
+        let ts = match snd (state c v) with Some (One_of ts) -> ts | _ -> [] in
+        String.concat " or " (List.map (fun t -> each (zonk c t)) ts)
+    | _ -> kind s (zonk c t)
+  in
+  let want, got = (kind expected_s expected, kind found_s found) in
   let headline, restated =
     match (versions, site) with
     | _ when path <> [] -> (mismatch, false)
@@ -695,7 +767,7 @@ let explain c error expected found span site =
     match resolve c t with
     | Var v -> (
         match snd (state c v) with
-        | Some ((Comparable | Equatable) as k) -> Some k
+        | Some ((Comparable | Equatable) as k) | Some (Any (Some k)) -> Some k
         | _ -> None)
     | _ -> None
   in
@@ -1380,7 +1452,7 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
   | _ -> fail "expected a type here"
 
 (* A written type: each lowercase name in it is a variable, which
-   inference fills in. *)
+   inference fills in, and each _ one of its own. *)
 let written_type c w =
   let vars = Hashtbl.create 2 in
   let var v _ =
@@ -1543,18 +1615,6 @@ let keyed c key =
   let field = fresh c in
   (Record (Row_extend (key, field, fresh c)), field)
 
-(* A type for the code that runs: a number still open is an Int, as for literals,
-   unless a generic function is told it. *)
-let as_written c t =
-  map_type
-    (function
-      | Var v as ty -> (
-          match Dynarray.get c.table v with
-          | Unbound (_, Some (Integer | Number)) when not (List.mem v c.generic) -> int
-          | _ -> ty)
-      | ty -> ty)
-    t
-
 (* A with's shared clauses: a clause goes to the steps whose pattern's type it
    matches, one with a constructor of the same type, or, for _ or a name, any
    step that can fail. Each clause some step kept, by where it is written. *)
@@ -1581,6 +1641,10 @@ let option c t =
 
 let rec map_fields c t =
   match resolve c t with
+  | Var v -> (
+      match snd (state c v) with
+      | Some (One_of ts) -> List.concat_map (map_fields c) ts
+      | _ -> [])
   | Con (n, args) when itself c n -> map_fields c (opened c n args)
   | Record row ->
       let rec fields row =
@@ -1604,10 +1668,13 @@ let some c (e : Ast.expr) ty =
   let func = node c e.span (Var "Some") (Fun ([ ty ], result, plain)) in
   (node c e.span (Call { func; args = [ e ] }) result, result)
 
-let wrap c ty =
+let rec wrap c ty =
   match resolve c ty with
   | Con ("Option", _) -> false
-  | Var v -> told (snd (state c v))
+  | Var v -> (
+      match snd (state c v) with
+      | Some (One_of ts) -> List.for_all (wrap c) ts
+      | k -> number k)
   | _ -> true
 
 let complete c span expected fields =
@@ -1645,6 +1712,144 @@ let rec needs_fields c expected ty =
       in
       List.exists needs (map_fields c expected)
   | _ -> false
+
+(* Whether a match is on types: each clause but the last takes the values of
+   the type written on its name, and the last those or the rest. *)
+let on_types (e : Ast.expr) clauses =
+  let name (p : Ast.pattern) = match p.pat with PVar _ -> true | _ -> false in
+  let typed (p : Ast.pattern) = name p && p.written <> None in
+  (match e.origin with Some ("with" | "with step" | "later" | "on") -> false | _ -> true)
+  &&
+  match List.rev_map fst clauses with
+  | (last : Ast.pattern) :: (_ :: _ as others) ->
+      List.for_all typed others && (name last || last.pat = PWild)
+  | _ -> false
+
+let matching (span : Reader.span) message note =
+  Diagnostic.fail
+    (Diagnostic.make ~why:"matching-types" Type span message |> Diagnostic.note note)
+
+(* What running code knows the values of a type by, [Value.kind]. *)
+let kinds (c : checker) (p : Ast.pattern) t =
+  match (outline c.env.types (resolve c t), resolve c t) with
+  | Some "map", _ -> [ "map" ]
+  | _, Con (n, _) when (Env.find n c.env.types).ctors <> [] ->
+      List.map fst (Env.find n c.env.types).ctors
+  | Some n, _ when n = "function" || Env.mem n empty_env.types ->
+      [ String.lowercase_ascii n ]
+  | _ ->
+      matching p.pat_span
+        (Printf.sprintf "a match can't tell a value is %s"
+           (described (namer_of c) (zonk c t)))
+        "the platform makes these values, and they don't say what they are"
+
+(* The type each clause of a match on types takes, where it is written; and
+   the value matched is asked for one of them, or, with a clause for the rest,
+   for any. *)
+let asked_types c subject clauses =
+  c.level <- c.level + 1;
+  let types =
+    List.filter_map
+      (fun ((p : Ast.pattern), _) ->
+        Option.map (fun w -> (p, written_type c w)) p.written)
+      clauses
+  in
+  c.level <- c.level - 1;
+  let rec distinct seen = function
+    | ((p : Ast.pattern), t) :: rest ->
+        let w = Reader.to_source (Option.get p.written) in
+        (match resolve c t with
+        | Var _ ->
+            matching p.pat_span
+              (Printf.sprintf "`%s` stands for any type, so this clause takes every value" w)
+              "write the name alone, in the last clause"
+        | _ -> ());
+        if List.exists (alike c t) seen then
+          matching p.pat_span "this clause can never match"
+            (Printf.sprintf
+               "a clause before it takes the same values: a match sees that a value is %s, \
+                not what it holds"
+               (described (namer_of c) (zonk c t)));
+        distinct (t :: seen) rest
+    | [] -> ()
+  in
+  distinct [] types;
+  let asked = fresh c in
+  let closed = List.length types = List.length clauses in
+  satisfy c (if closed then One_of (List.map snd types) else Any None) asked;
+  unify_at c subject asked (fst (List.hd clauses)).Ast.pat_span Pattern;
+  types
+
+(* With a clause for the rest, the function's type says it takes any value, so
+   each other clause takes every value that is what its type is on the outside:
+   all that is inside is open still, once its body is checked. *)
+let takes_all c ((p : Ast.pattern), t) =
+  let inside =
+    match resolve c t with
+    | Con (_, ts) -> ts
+    | Record row -> [ row ]
+    | t -> [ t ]
+  in
+  let rec open_ seen = function
+    | t :: rest -> (
+        match resolve c t with
+        | Var v when (not (List.mem v seen)) && level_of c v > c.level ->
+            snd (state c v) = None && open_ (v :: seen) rest
+        | _ -> false)
+    | [] -> true
+  in
+  if not (open_ [] inside) then
+    let every =
+      match resolve c t with
+      | Con (("Vector" | "Buffer"), _) -> "vector"
+      | Con (n, _) when outline c.env.types (Con (n, [])) <> Some "map" -> shown c.env n
+      | Fun _ -> "function"
+      | _ -> "map"
+    in
+    matching p.pat_span
+      (Printf.sprintf "this clause must take every %s, and it takes only some" every)
+      "the last clause makes the match take any type: to say more about one, write a \
+       clause for each type it takes instead"
+
+(* Once the types are known, what each clause takes is written on it, for the
+   code that runs; and each takes something. *)
+let told_apart c subject clauses types () =
+  (* A number nothing fixed is an Int by now; any other type still open is one
+     no value has, or one a generic function is told. *)
+  let subject =
+    match zonk c subject with
+    | Var v as t when number (snd (state c v)) -> as_written c t
+    | t -> t
+  in
+  let never (p : Ast.pattern) =
+    matching p.pat_span "this clause can never match"
+      (Printf.sprintf "the value matched is %s"
+         (described (namer_of c) subject))
+  in
+  let possible t =
+    match subject with
+    | Var v -> (
+        match snd (state c v) with
+        | Some (One_of ts) -> List.exists (alike c t) ts
+        | Some ((Integer | Number) as k) | Some (Any (Some (Comparable as k))) -> (
+            try satisfy c k t; true with Unsatisfied -> false)
+        | _ -> true)
+    | s -> alike c s t
+  in
+  List.iter
+    (fun ((p : Ast.pattern), t) ->
+      if not (possible t) then never p;
+      p.takes <- Some (as_written c (zonk c t), kinds c p t))
+    types;
+  let last = fst (List.nth clauses (List.length clauses - 1)) in
+  let covered t = List.exists (fun (_, t') -> alike c t t') types in
+  if not (List.mem_assq last types) then
+    match subject with
+    | Var v -> (
+        match snd (state c v) with
+        | Some (One_of ts) when List.for_all covered ts -> never last
+        | _ -> ())
+    | s -> if covered s then never last
 
 let rec infer ?expected c (e : Ast.expr) =
   let ty = infer_kind c expected e in
@@ -1836,18 +2041,30 @@ and infer_kind c expected (e : Ast.expr) =
       let site = Clauses e.origin in
       let subject = infer c scrutinee in
       let result = ref None in
+      (* What a match on types gives is checked a level deeper, to see whether
+         a clause's type is still as open as it is written. *)
+      let level = c.level in
+      let types = if on_types e clauses then asked_types c subject clauses else [] in
+      if types <> [] then c.level <- level + 1;
       List.iter
         (fun ((p : Ast.pattern), (body : Ast.expr)) ->
           let binds = ref [] in
-          unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
-          written_in c p;
+          let taken = Option.value (List.assq_opt p types) ~default:subject in
+          unify_at c taken (infer_pattern c binds p) p.pat_span Pattern;
+          p.takes <- None;
+          if types = [] then written_in c p;
           let t = with_locals c (List.rev !binds) (fun () -> infer ?expected c body) in
           match !result with
           | None -> result := Some t
           | Some r -> unify_at c r t body.span site)
         clauses;
+      c.level <- level;
+      if types <> [] then (
+        ignore (occurs c (-1) level (Option.get !result));
+        if List.length types < List.length clauses then List.iter (takes_all c) types;
+        later c (told_apart c subject clauses types))
       (* A handler's match ends with _, so that an event it doesn't take is None. *)
-      if e.origin <> Some "on" then
+      else if e.origin <> Some "on" then
         Exhaustive.check
           ~clauses:
             (match e.origin with
@@ -2646,6 +2863,18 @@ let named_right c (name : Ast.binding) (value : Ast.expr) ty =
              "a function that takes functions can't share its name, plus !, with another")
   | _ -> ()
 
+(* A match asks which of several types [name] holds, and nothing says. *)
+let untyped c name span =
+  let name = shown c.env name in
+  matching span
+    (Printf.sprintf "the type of `%s` is not fully known" name)
+    (Printf.sprintf
+       "a match takes several types there, and a name holds one: write the type on it, as \
+        %s::T"
+       name)
+
+let numbers = List.map (fun t -> con (Num.name t)) Num.all
+
 let check ~general ~use ~disputed c (top : Ast.top) =
   let env = c.env in
   c.acts <- fresh c;
@@ -2711,18 +2940,36 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   settle c;
   (match top with Def { name; value; _ } -> named_right c name value ty | _ -> ());
   c.level <- 0;
+  let numeric v =
+    match snd (state c v) with
+    | Some (One_of ts) -> List.for_all (fun t -> List.mem t numbers) ts
+    | k -> number k
+  in
+  let settled v =
+    match (state c v, top) with
+    | (_, Some k), _ when numeric v -> unify c (Var v) (left_open k)
+    | (_, Some _), (Def { name = { name = n; name_span = at; _ }; _ }) ->
+        let n = Option.fold (Hashtbl.find_opt c.named v) ~none:n ~some:snd in
+        untyped c n at
+    | (_, Some _), (Expr e | On { handler = e; _ } | View { draw = e; _ }) ->
+        let n = Option.fold (Hashtbl.find_opt c.named v) ~none:"this" ~some:snd in
+        untyped c n e.span
+    | _ -> ()
+  in
   (match top with
   | Def { value = { kind = Fn _; _ } as fn; _ } | Expr ({ kind = Fn _; _ } as fn) ->
       generic c fn ty
   | _ when general -> ()
-  (* ...and at the top level nothing comes after to fix it: it is an Int. *)
-  | _ -> List.iter (fun v -> unify c (Var v) int) (told_vars c ty));
+  (* ...and at the top level nothing comes after to fix it: it is an Int. An
+     expression can still be a function that takes several types. *)
+  | Expr _ -> List.iter (fun v -> if numeric v then settled v) (told_vars c ty)
+  | _ -> List.iter settled (told_vars c ty));
   (* So is a literal that meets a name's unknown, in a function too: no later
      use can change the code checked now. *)
   if not general then
     for v = 0 to Dynarray.length c.table - 1 do
       match Dynarray.get c.table v with
-      | Unbound (0, k) when told k -> unify c (Var v) int
+      | Unbound (0, k) when told k -> settled v
       (* A child of html is an element. *)
       | Unbound (0, Some (Child h)) -> unify c (Var v) h
       | _ -> ()
@@ -2794,6 +3041,13 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
                    by
              | _ -> Printf.sprintf "the type of `%s` was fixed %s" name by)
              d) with against = Some (owner, u) })
+
+(* The type of a value kept, as *1 is: it holds one of the types it is told. *)
+let kept_as env (s : scheme) =
+  let c = checker env in
+  let ty = as_written c (substitute (fresh_vars c s) s.ty) in
+  c.level <- 0;
+  generalize c ty
 
 (* The same type, as a redefinition keeps it. *)
 let same env a b =

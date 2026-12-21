@@ -162,6 +162,7 @@ let literal t n =
   | Known (Fixed f) ->
       p "(Value.Fixed (Num.%s, (%ldl)))" (Num.name (Fixed f)) (Num.of_z f n)
   | Hidden v -> p "(Value.literal %s %s)" (told v) (z n)
+  | Other _ -> Rt.internal "a literal of a type that is no number's"
 
 (* A global's name without its version (see Session.key). *)
 let unversioned n = List.hd (String.split_on_char ' ' n)
@@ -955,9 +956,18 @@ let unique_vars entries =
         | Hidden v ->
             high := max !high v;
             Hidden (v + k)
+        | Other t -> Other (shift t)
         | n -> n
       in
       let renumber (e : expr) =
+        (match e.kind with
+        | Match m when Rewrite.on_types m.clauses ->
+            let clause ((q : pattern), b) =
+              let takes = Option.map (fun (t, kinds) -> (shift t, kinds)) q.takes in
+              ({ q with takes }, b)
+            in
+            e.kind <- Match { m with clauses = List.map clause m.clauses }
+        | _ -> ());
         e.typed <-
           (match e.typed with
           | Type t -> Type (shift t)
@@ -975,6 +985,7 @@ let unique_vars entries =
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     ?(types = Infer.Env.empty) ?(worked = fun _ -> None) entries =
   let entries = Rewrite.copies_in entries in
+  Rewrite.types := types;
   unique_vars entries;
   (* A buffer is its vector, once the copy it may take is written in. *)
   let rec unbuffered (e : expr) =
@@ -1716,6 +1727,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Known (Fixed _ as t) -> p "(Num.Fixed Num.%s)" (Num.name t)
     | Known t -> "Num." ^ Num.name t
     | Hidden v -> told v
+    | Other _ -> "Num.Int" (* no literal has this type, so nothing reads it *)
   in
   (* The number types a generic name is used at, for a generic function's
      original, which is told them as it runs. *)
@@ -1807,10 +1819,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           match (use.typed, fn.typed) with
           | Use ns, Generic vars when List.length ns = List.length vars ->
               List.combine vars
-                (List.map
-                   (function
-                     | Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
-                   ns)
+                (List.map Rewrite.type_told ns)
           | _ -> []
         in
         let subst =
@@ -4220,7 +4229,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let rec go h (pat : pattern) =
       match (pat.pat, h) with
       | PWild, _ -> Some "_"
-      | PVar n, _ ->
+      | PVar n, _ when pat.takes = None ->
           binds := (n, h) :: !binds;
           Some (local n)
       | PInt n, RInt ->
@@ -4254,7 +4263,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let each ps = String.concat "; " (List.map (pattern guards) ps) in
     match pat.pat with
     | PWild -> "_"
-    | PVar n -> local n
+    | PVar n ->
+        Option.iter
+          (fun (_, kinds) ->
+            let kinds = String.concat "; " (List.map (p "%S") kinds) in
+            guards := p "List.mem (Value.kind %s) [ %s ]" (local n) kinds :: !guards)
+          pat.takes;
+        local n
     | PInt n ->
         let v = name "n" in
         guards := p "Value.is_whole %s %s" (z n) v :: !guards;

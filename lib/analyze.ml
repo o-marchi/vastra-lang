@@ -157,7 +157,7 @@ let unique what names =
     names
 
 let rec pattern (node : Reader.node) =
-  let make pat = { pat; pat_span = node.span; written = None } in
+  let make pat = { pat; pat_span = node.span; written = None; takes = None } in
   match node.form with
   | Symbol "_" -> make PWild
   | Symbol name when is_upper name -> make (PCtor (name, []))
@@ -165,7 +165,7 @@ let rec pattern (node : Reader.node) =
   (* name::Type: the type the name has, which decodes what comes from outside. *)
   | List [ { form = Symbol "::"; _ }; ({ form = Symbol name; _ } as n); t ]
     when not (is_upper name) ->
-      { pat = PVar (local n).name; pat_span = node.span; written = Some t }
+      { pat = PVar (local n).name; pat_span = node.span; written = Some t; takes = None }
   | Int n | Hex n -> make (PInt n)
   | Str s -> make (PStr s)
   | Bool b -> make (PBool b)
@@ -936,7 +936,7 @@ let handler (node : Reader.node) (pattern_node : Reader.node) body =
   let rest =
     match p.pat with
     | PWild | PVar _ -> []
-    | _ -> [ ({ pat = PWild; pat_span = node.span; written = None }, made (Var "None")) ]
+    | _ -> [ ({ pat = PWild; pat_span = node.span; written = None; takes = None }, made (Var "None")) ]
   in
   (* No program can write this name: it has a space. *)
   let event = name_at "on event" node.span in

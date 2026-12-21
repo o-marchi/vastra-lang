@@ -433,6 +433,8 @@ let program ~show ?(typed = []) ?entry path source =
       | Ok _ -> ())
     entry;
   let entries = Rewrite.copies_in (List.rev (Option.value s.trace ~default:[])) in
+  Rewrite.types := s.state.env.types;
+  Compile.unique_vars entries;
   (* An OCaml value a program names runs only natively. *)
   List.iter
     (fun (top, _, _) ->
@@ -635,9 +637,12 @@ let program ~show ?(typed = []) ?entry path source =
     | _ -> e
   in
   let entries =
+    let told e = let e = local_types e in if asks e then renamed Fun.id [] e else e in
     let go = function
-      | Def d -> Def { d with value = local_types (let_go d.value) }
-      | Expr e -> Expr (local_types (let_go e))
+      | Def d -> Def { d with value = told (let_go d.value) }
+      | Expr e -> Expr (told (let_go e))
+      | On o -> On { o with handler = told o.handler }
+      | View v -> View { v with draw = told v.draw }
       | t -> t
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
@@ -705,11 +710,7 @@ let program ~show ?(typed = []) ?entry path source =
     entries;
   (* While a copy is printed, the types of its variables. *)
   let copying = ref [] and copies = Hashtbl.create 16 and wanted = Queue.create () in
-  let resolve = function
-    | Hidden v as n -> (
-        match List.assoc_opt v !copying with Some (Types.Con (c, [])) -> Known (Num.of_name c) | _ -> n)
-    | n -> n
-  in
+  let resolve n = match retyped !copying (Use [ n ]) with Use [ n ] -> n | _ -> n in
   let def_name n = if Hashtbl.mem own n then own_js n else internal n in
   let needed = Hashtbl.create 64 in
   let global n =
@@ -774,7 +775,7 @@ let program ~show ?(typed = []) ?entry path source =
         | Known Num.Int -> whole n
         | Known Num.Float -> number (js_float (Z.to_float n))
         | Known (Num.Fixed f) -> Z.to_string (Num.to_z f (Num.of_z f n))
-        | Hidden _ -> fail ("a literal of a type not known here"))
+        | Hidden _ | Other _ -> fail ("a literal of a type not known here"))
     | _ -> whole n
   in
   (* What the checker found an expression to be; a generic function's copy
@@ -783,8 +784,7 @@ let program ~show ?(typed = []) ?entry path source =
     let concrete = Infer.map_type (function Types.Var v as t -> Option.value (List.assoc_opt v !copying) ~default:t | t -> t) in
     match e.typed with
     | Type t -> Some (concrete t)
-    | Literal t -> (match resolve t with Known n -> Some (Types.con (Num.name n)) | Hidden _ -> None)
-    | Use [ t ] -> (match resolve t with Known n -> Some (Types.con (Num.name n)) | Hidden _ -> None)
+    | Literal t | Use [ t ] -> (match resolve t with Known n -> Some (Types.con (Num.name n)) | _ -> None)
     | _ -> None
   in
   let named t = match t with Some (Types.Con (c, _)) -> c | _ -> "" in
@@ -803,7 +803,7 @@ let program ~show ?(typed = []) ?entry path source =
       match (f.typed, Hashtbl.find_opt generics n) with
       | Use ns, Some (vars, _) ->
           List.combine vars
-            (List.map (fun t -> match resolve t with Known t -> Types.con (Num.name t) | Hidden _ -> fail ("types of " ^ n)) ns)
+            (List.map (fun t -> match resolve t with Hidden _ -> fail ("types of " ^ n) | t -> type_told t) ns)
       | _ -> []
     in
     let others =
@@ -1163,7 +1163,7 @@ let program ~show ?(typed = []) ?entry path source =
               match (type_of e, e.typed) with
               | Some (Types.Fun _ as t), _ -> Some t
               | _, Use ns -> (
-                  let known t = match resolve t with Known k -> Some (Types.con (Num.name k)) | Hidden _ -> None in
+                  let known t = match resolve t with Hidden _ -> None | t -> Some (type_told t) in
                   match (Infer.Env.find_opt n s.state.env.vars, List.map known ns) with
                   (* Told its number variables only, in order; the others stay. *)
                   | Some scheme, ts when List.for_all Option.is_some ts
@@ -1947,6 +1947,7 @@ let program ~show ?(typed = []) ?entry path source =
     in
     match pat.pat with
     | PWild -> ([], [])
+    | PVar _ when pat.takes <> None -> fail "a match on a type not known here"
     | PVar n -> ([], [ (n, it) ])
     | PInt n -> ([ p "%s === %s" it (whole n) ], [])
     | PStr s -> ([ p "%s === %s" it (js_string s) ], [])
@@ -2132,6 +2133,13 @@ let program ~show ?(typed = []) ?entry path source =
   while not (Queue.is_empty wanted) do
     let n, subst, js = Queue.pop wanted in
     let l = match Hashtbl.find_opt generics n with Some (_, l) -> l | None -> snd (Hashtbl.find poly n) in
+    let l =
+      if not (asks l.body) then l
+      else
+        match renamed (retyped subst) [] (Ast.fresh l.body.span (Fn l)) with
+        | { kind = Fn l; _ } -> l
+        | _ -> l
+    in
     copying := subst;
     mine := Hashtbl.mem own n;
     Hashtbl.add made n (function_ ~env:[] ~task:(gives_task n) ~self:n js l);

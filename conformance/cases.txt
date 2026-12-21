@@ -1152,6 +1152,180 @@ Circle
 (sound "cat")
 (sound "fish")
 
+;;; file: match-on-types
+(fn describe [v]
+  (match v
+    [s::String (str "text " s)]
+    [n::Int    (str "number " (inc n))]))
+(describe "Ana")
+(describe 42)
+(map describe [1 2])
+;; Each clause may give the value's own name its type.
+(fn describe-it [v] (match v [v::String (str "text " v)] [v::Int (str "number " (inc v))]))
+(describe-it "Ana")
+(describe-it 42)
+
+;;; file: match-on-types-refuses-another-type
+(fn describe [v] (match v [s::String (str "text " s)] [n::Int (str "number " n)]))
+(describe true)
+
+;;; file: match-on-types-with-a-clause-for-the-rest
+(fn present [v] (match v [o::(Option _) (option/some? o)] [_ true]))
+(present None)
+(present (Some 3))
+(present "x")
+(map present [None (Some 1)])
+(fn kind [v]
+  (match v
+    [m::{| _} "map"]
+    [xs::[_] "vector"]
+    [d::(Dict _ _) "dict"]
+    [u::Unit "unit"]
+    [other (str "other " other)]))
+(kind {:a 1})
+(kind [])
+(kind (dict/insert "a" 1 dict/empty))
+(kind unit)
+(kind 1.5)
+
+;;; file: match-on-types-checks-each-clause-where-it-is-written
+(fn describe [v] (match v [s::String (inc s)] [n::Int n]))
+
+;;; file: match-on-types-checks-a-function-nothing-calls
+(fn present [v] (match v [o::(Option _) (option/some? o)] [_ true]))
+(fn report [person] (if (present person) (inc "oops") 0))
+
+;;; file: match-on-types-gives-one-type
+(fn describe [v] (match v [s::String s] [n::Int n]))
+
+;;; file: match-on-types-passes-through-functions
+(fn describe [v] (match v [s::String (str "text " s)] [n::Int (str "number " (inc n))]))
+(fn send [v] (describe v))
+(send 1)
+(send "one")
+(fn both [a b] (str (describe a) ", " (describe b)))
+(both 1 "x")
+(both "x" 1)
+(fn each-of [v] (match v [xs::[_] (str (map describe xs))] [n::Int (describe n)]))
+(each-of ["a"])
+(each-of [1 2])
+(each-of 3)
+(fn counted [v]
+  (fn go [w n] (if (= n 0) (describe w) (go w (- n 1))))
+  (str (go v 3) ", " (go "z" 50000)))
+(counted 5)
+(let f::(-> Int String) describe)
+(f 3)
+
+;;; file: match-on-types-of-numbers
+(fn size [v] (match v [n::Int (str "whole " (+ n 1))] [x::Float (str "part " (+ x 1))]))
+(size 1)
+(size 1.0)
+(size 12345678901234567890)
+(map size [1.0 2.5])
+(fn total [v] (match v [xs::[_] (reduce + 0 xs)] [n::Int n]))
+(total [1 2])
+(total 4)
+;; The same function at two types of number besides.
+(fn plus [v k] (match v [s::String (str s (+ k 1))] [n::Int (str n "/" (+ k 1))]))
+(plus "a" 1)
+(plus "a" 1.5)
+(plus 2 1.5)
+
+;;; file: match-on-types-of-the-program
+(type Person {:name String :age? Int})
+(type Shape (Circle Int) (Square Int))
+(type (Tree a) {:value a :children [(Tree a)]})
+(fn label [v]
+  (match v
+    [p::Person (str (:name p) " " (option/some? (:age p)))]
+    [s::Shape  (match s [(Circle r) (str "circle " r)] [(Square a) (str "square " a)])]
+    [s::String s]))
+(label {:name "Ana"})
+(label {:name "Ana" :age 3})
+(label (Circle 2))
+(label (Square 5))
+(label "Bo")
+(fn width [v] (match v [t::(Tree _) (count (:children t))] [n::Int n]))
+(width {:value "x" :children [{:value "y" :children []}]})
+(width 3)
+(fn answer [v] (match v [r::(Result _ _) (match r [(Ok x) (str "ok " x)] [(Err e) (str "err " e)])] [s::String s]))
+(answer (Ok 1))
+(answer (Err "bad"))
+(answer "s")
+
+;;; file: match-on-types-reads-its-value-once
+(let seen [])
+(fn note! [x] (set! seen (conj seen (str x))) x)
+(fn twice! [v] (match (note! v) [s::String (str s s)] [n::Int (str (+ n n))]))
+(twice! "a")
+(twice! 4)
+seen
+(fn keep! [v] (match v [s::String (set! seen [s])] [_ (set! seen [])]))
+(keep! "z")
+seen
+(keep! 1.5)
+seen
+
+;;; file: match-on-types-runs-tasks
+(ns say (:require [vastra.console :as console]))
+(fn say [v]
+  (match v
+    [s::String @(console/print s) (str "said " s)]
+    [n::Int @(console/print (str "n" n)) (str "counted " n)]))
+@(say "hello")
+@(say 3)
+
+;;; file: match-on-types-in-another-module
+(ns app (:require [lib.words :as words]))
+(words/word "x")
+(words/word 2)
+(words/word words/Happy)
+;;;; file: lib/words.vas
+(ns lib.words)
+(type Mood Happy Sad)
+(fn word [v] (match v [m::Mood (match m [Happy "glad"] [Sad "sorry"])] [s::String s] [_ "?"]))
+
+;;; file: match-on-types-that-nothing-decides
+(fn unused [] (let f (fn [v] (match v [s::String s] [_ "x"]))) 3)
+(unused)
+(map (fn [v] (match v [s::String s] [n::Int "n"])) [])
+(match None [(Some x) (match x [s::String s] [n::Int "n"])] [None "none"])
+
+;;; repl: match-on-types-refusals
+(fn two [v] (match v [a::[Int] 1] [b::[String] 2]))
+:why
+(fn some-of [v] (match v [xs::[Int] 1] [_ 2]))
+(fn named [v] (match v [p::{:name String | _} (:name p)] [_ ""]))
+(fn called [v] (match v [f::(-> _ _) 1] [_ 2]))
+(fn known [v] (match (inc v) [s::String 1] [n::Int 2]))
+(match 3 [n::Int n] [_ 0])
+(match 3 [x::Float x] [_ 0.0])
+(match true [n::Int n] [s::String 0])
+(fn misspelt [v] (match v [s::Strin s] [n::Int "n"]))
+(fn any [v] (match v [x::a "any"] [n::Int "n"]))
+(fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))
+
+;;; repl: match-on-types-and-a-name-holding-one
+(fn describe [v] (match v [s::String "text"] [n::Int "number"]))
+(let f describe)
+(let f::(-> Int String) describe)
+(f 3)
+describe
+(*1 3)
+(*2 "z")
+
+;;; repl: match-on-types-redefined
+(fn describe [v] (match v [s::String "text"] [n::Int "number"]))
+(fn send [v] (describe v))
+(send true)
+(fn describe [v] (match v [s::String "TEXT"] [n::Int "NUMBER"] [b::Bool "FLAG"]))
+send
+(send true)
+(send 3)
+(fn describe [v] (match v [s::String "text"] [_ "rest"]))
+(send 1.5)
+
 ;;; file: type-unknown-type
 (type Box (Box Strng))
 

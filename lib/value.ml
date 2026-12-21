@@ -72,6 +72,25 @@ let is_whole n = function
   | Fixed (f, x) -> Z.equal (Num.to_z f x) n
   | _ -> false
 
+(* What a value is, for a match on types: its constructor, or the word for its
+   type, which no constructor can be, as it starts in lowercase. *)
+let kind = function
+  | Int _ -> "int"
+  | Float _ -> "float"
+  | Fixed (f, _) -> String.lowercase_ascii (Num.name (Fixed f))
+  | Bool _ -> "bool"
+  | Str _ -> "string"
+  | Unit -> "unit"
+  | Vector _ -> "vector"
+  | Dict _ -> "dict"
+  | Record _ -> "map"
+  | Ctor (c, _) -> c
+  | Form _ -> "form"
+  | Task _ -> "task"
+  | Running _ -> "running"
+  | Keyword _ | Closure _ | Builtin _ | Generic _ | Global _ -> "function"
+  | Opaque _ | Told _ -> ""
+
 (* While a macro runs: its name and where it is used. Code the macro builds
    gets this location, so errors in an expansion point at the use. *)
 let site : (string * Reader.span) option ref = ref None

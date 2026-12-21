@@ -2729,6 +2729,102 @@
     "stderr": "type error: this match does not handle every case\n --> match-missing-vector.vas:1:11\n  |\n1 | (fn f [v] (match v [[] 0] [[x] x]))\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: _ (add a clause for it, or end with a _ clause)\n",
     "stdout": ""
   },
+  "match-on-types": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "describe : (-> String|Int String)\n\"text Ana\" : String\n\"number 43\" : String\n[\"number 2\" \"number 3\"] : [String]\ndescribe-it : (-> String|Int String)\n\"text Ana\" : String\n\"number 43\" : String\n"
+  },
+  "match-on-types-and-a-name-holding-one": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: the type of `f` is not fully known\n  | (let f describe)\n  |      ^\n  = a match takes several types there, and a name holds one: write the type on it, as f::T\ntype error: `*2` takes an Int, and this is a String\n  | (*2 \"z\")\n  |     ^^^\n  = in argument 1 of `*2`\n",
+    "stdout": "vastra> describe : (-> String|Int String)\nvastra> vastra> f : (-> Int String)\nvastra> \"number\" : String\nvastra> #<fn describe> : (-> String|Int String)\nvastra> \"number\" : String\nvastra> vastra> vastra> \n"
+  },
+  "match-on-types-checks-a-function-nothing-calls": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `inc` takes a number, and this is a String\n --> match-on-types-checks-a-function-nothing-calls.vas:2:47\n  |\n2 | (fn report [person] (if (present person) (inc \"oops\") 0))\n  |                                               ^^^^^^\n  = in argument 1 of `inc`\n",
+    "stdout": ""
+  },
+  "match-on-types-checks-each-clause-where-it-is-written": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `inc` takes a number, and this is a String\n --> match-on-types-checks-each-clause-where-it-is-written.vas:1:43\n  |\n1 | (fn describe [v] (match v [s::String (inc s)] [n::Int n]))\n  |                                           ^\n  = in argument 1 of `inc`\n",
+    "stdout": ""
+  },
+  "match-on-types-gives-one-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this result is an Int, and the one before a String\n --> match-on-types-gives-one-type.vas:1:49\n  |\n1 | (fn describe [v] (match v [s::String s] [n::Int n]))\n  |                            ---------            ^ an Int\n  |                            a String\n",
+    "stdout": ""
+  },
+  "match-on-types-in-another-module": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\n\"x\" : String\n\"?\" : String\n\"glad\" : String\n"
+  },
+  "match-on-types-of-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "size : (-> Int|Float String)\n\"whole 2\" : String\n\"part 2.0\" : String\n\"whole 12345678901234567891\" : String\n[\"part 2.0\" \"part 3.5\"] : [String]\ntotal : (-> [Int]|Int Int)\n3 : Int\n4 : Int\nplus : (-> String|Int number String)\n\"a2\" : String\n\"a2.5\" : String\n\"2/2.5\" : String\n"
+  },
+  "match-on-types-of-the-program": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Person\ntype Shape\ntype (Tree a)\nlabel : (-> {:name String, :age (Option Int)}|Shape|String String)\n\"Ana false\" : String\n\"Ana true\" : String\n\"circle 2\" : String\n\"square 5\" : String\n\"Bo\" : String\nwidth : (-> (Tree a)|Int Int)\n1 : Int\n3 : Int\nanswer : (-> (Result a b)|String String)\n\"ok 1\" : String\n\"err bad\" : String\n\"s\" : String\n"
+  },
+  "match-on-types-passes-through-functions": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "describe : (-> String|Int String)\nsend : (-> String|Int String)\n\"number 2\" : String\n\"text one\" : String\nboth : (-> String|Int (String|Int)1 String)\n\"number 2, text x\" : String\n\"text x, number 2\" : String\neach-of : (-> [String|Int]|Int String)\n\"[\\\"text a\\\"]\" : String\n\"[\\\"number 2\\\" \\\"number 3\\\"]\" : String\n\"number 4\" : String\ncounted : (-> String|Int String)\n\"number 6, text z\" : String\nf : (-> Int String)\n\"number 4\" : String\n"
+  },
+  "match-on-types-reads-its-value-once": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "seen : [?seen]\nnote! : (->! a a)\ntwice! : (->! String|Int String)\n\"aa\" : String\n\"8\" : String\n[\"a\" \"4\"] : [String]\nkeep! : (->! a Unit)\nunit : Unit\n[\"z\"] : [String]\nunit : Unit\n[] : [String]\n"
+  },
+  "match-on-types-redefined": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `send` takes a String or an Int, and this is a Bool\n  | (send true)\n  |       ^^^^\n  = in argument 1 of `send`\n",
+    "stdout": "vastra> describe : (-> String|Int String)\nvastra> send : (-> String|Int String)\nvastra> vastra> describe : (-> String|Int|Bool String)\nvastra> #<fn send> : (-> String|Int|Bool String)\nvastra> \"FLAG\" : String\nvastra> \"NUMBER\" : String\nvastra> describe : (-> a String)\nvastra> \"rest\" : String\nvastra> vastra> \n"
+  },
+  "match-on-types-refusals": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: this clause can never match\n  | (fn two [v] (match v [a::[Int] 1] [b::[String] 2]))\n  |                                    ^^^^^^^^^^^\n  = a clause before it takes the same values: a match sees that a value is a vector, not what it holds\ntype error: this clause must take every vector, and it takes only some\n  | (fn some-of [v] (match v [xs::[Int] 1] [_ 2]))\n  |                           ^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause must take every map, and it takes only some\n  | (fn named [v] (match v [p::{:name String | _} (:name p)] [_ \"\"]))\n  |                         ^^^^^^^^^^^^^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause must take every function, and it takes only some\n  | (fn called [v] (match v [f::(-> _ _) 1] [_ 2]))\n  |                          ^^^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause can never match\n  | (fn known [v] (match (inc v) [s::String 1] [n::Int 2]))\n  |                               ^^^^^^^^^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match 3 [n::Int n] [_ 0])\n  |                      ^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match 3 [x::Float x] [_ 0.0])\n  |           ^^^^^^^^\n  = the value matched is an Int\ntype error: this pattern matches an Int or a String, and the value matched is a Bool\n  | (match true [n::Int n] [s::String 0])\n  |              ^^^^^^\nname error: unknown type `Strin`\n  | (fn misspelt [v] (match v [s::Strin s] [n::Int \"n\"]))\n  |                               ^^^^^\n  try: (fn misspelt [v] (match v [s::String s] [n::Int \"n\"]))\ntype error: `a` stands for any type, so this clause takes every value\n  | (fn any [v] (match v [x::a \"any\"] [n::Int \"n\"]))\n  |                       ^^^^\n  = write the name alone, in the last clause\ntype error: this would need a type that contains itself\n  | (fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))\n  |     ^^^\n  = `sum` is used recursively with a different type\n",
+    "stdout": "vastra> vastra> A match tells types apart when each clause is a name with its type, and a\nlast clause may be a name alone or _, for the rest. The function takes just\nthose types: each clause is checked where it is written, with its name being\nthat type in it, and a call with another type is refused.\n\n  (fn describe [v]\n    (match v\n      [s::String (str \"text \" s)]\n      [n::Int    (str \"number \" (inc n))]))\n  (describe true)                   ; refused: a String or an Int\n\nA match sees what a value is, not what it holds: an empty vector doesn't say\nwhat it is a vector of. So two clauses can't take vectors, and before a clause\nfor the rest a type leaves open what is inside, with _.\n\n  (match v [xs::[Int] 1] [xs::[String] 2])  ; refused: both are vectors\n  (match v [xs::[Int] 1] [_ 2])             ; refused: only some vectors\n  (match v [xs::[_] 1] [_ 2])\n\nA name holds one type, so one given such a function says which.\n\n  (let f describe)                  ; refused\n  (let f::(-> Int String) describe)\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "match-on-types-refuses-another-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `describe` takes a String or an Int, and this is a Bool\n --> match-on-types-refuses-another-type.vas:2:11\n  |\n2 | (describe true)\n  |           ^^^^\n  = in argument 1 of `describe`\n",
+    "stdout": ""
+  },
+  "match-on-types-runs-tasks": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module say\nsay : (-> String|Int (Task String))\n#<task> : (Task String)\n#<task> : (Task String)\n"
+  },
+  "match-on-types-that-nothing-decides": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "unused : (-> number)\n3 : Int\n[] : [String]\n\"none\" : String\n"
+  },
+  "match-on-types-with-a-clause-for-the-rest": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "present : (-> a Bool)\nfalse : Bool\ntrue : Bool\ntrue : Bool\n[false true] : [Bool]\nkind : (-> a String)\n\"map\" : String\n\"vector\" : String\n\"dict\" : String\n\"unit\" : String\n\"other 1.5\" : String\n"
+  },
   "match-pattern-type-mismatch": {
     "exit": 1,
     "mode": "file",

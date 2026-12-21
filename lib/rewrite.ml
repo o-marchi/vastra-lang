@@ -6,6 +6,15 @@ open Ast
 
 let p = Printf.sprintf
 
+(* The program's types, which say what a named one is; each printer sets it. *)
+let types = ref Infer.Env.empty
+
+(* The type a function is told, or its variable. *)
+let type_told = function
+  | Known t -> Types.con (Num.name t)
+  | Hidden v -> Types.Var v
+  | Other t -> t
+
 let rec has_var = function
   | Types.Var _ -> true
   | Con (_, ts) -> List.exists has_var ts
@@ -128,10 +137,9 @@ let made_name base =
 
 let binding_of (e : expr) name : binding = { name; name_span = e.span; written = None }
 
-let let_ bs (body : expr) =
+let let_ ?(how = Names) bs (body : expr) =
   List.fold_right
-    (fun b (body : expr) ->
-      { body with kind = Let { bindings = [ b ]; body; how = Names } })
+    (fun b (body : expr) -> { body with kind = Let { bindings = [ b ]; body; how } })
     bs body
 
 (* [e] with the copies the checker placed before calls and functions made
@@ -208,8 +216,48 @@ let rec given args (t : Types.t) : Types.t =
   | Row_extend (k, t, r) -> Row_extend (k, given args t, given args r)
   | t -> t
 
+(* [typed] with the types [subst] gives variables. *)
+let retyped subst (typed : typed) =
+  let var = function
+    | Types.Var v as t -> Option.value (List.assoc_opt v subst) ~default:t
+    | t -> t
+  in
+  let num = function
+    | Known _ as n -> n
+    | n -> (
+        match Infer.map_type var (type_told n) with
+        | Con (c, []) when Num.is_name c -> Known (Num.of_name c)
+        | Var v -> Hidden v
+        | t -> Other t)
+  in
+  match typed with
+  | Type t -> (Type (Infer.map_type var t) : typed)
+  | Literal n -> Literal (num n)
+  | Use ns -> Use (List.map num ns)
+  | t -> t
+
+(* The clause a match on types takes for a value of type [t], and the types in
+   the clause's own, once [t] is known. *)
+let clause_for t clauses =
+  let outline = Infer.outline !types in
+  let taken ((q : pattern), _) =
+    match q.takes with Some (t', _) -> outline t' = outline t | None -> true
+  in
+  match List.find_opt taken clauses with
+  | Some (({ takes = Some (t', _); _ }, _) as c) -> Some (c, bind_types ~vars:true [] t' t)
+  | Some c -> Some (c, [])
+  | None -> None
+
+let on_types clauses = List.exists (fun ((q : pattern), _) -> q.takes <> None) clauses
+
+(* Whether a match in [e] is still to be told its value's type. *)
+let rec asks (e : expr) =
+  (match e.kind with Match { clauses; _ } -> on_types clauses | _ -> false)
+  || List.exists asks (Ast.children e)
+
 (* [e] as a new copy, with new names for what it binds and its types through
-   [ty]; [env] gives each name's replacement. *)
+   [ty]; [env] gives each name's replacement. A match on types whose value's type
+   is known in the copy is the clause that takes it. *)
 let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   let fresh env (b : binding) =
     let n = made_name b.name in
@@ -220,8 +268,14 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
     match q.pat with
     | PVar n ->
         let n' = made_name n in
+        let takes =
+          Option.map
+            (fun (t, kinds) ->
+              ((match ty (Type t) with Type t -> t | _ -> t), kinds))
+            q.takes
+        in
         ( (n, fun (v : expr) -> { v with kind = Var n'; typed = ty v.typed }) :: env,
-          { q with pat = PVar n' } )
+          { q with pat = PVar n'; takes } )
     | PCtor (c, ps) ->
         let env, ps = patterns env ps in
         (env, { q with pat = PCtor (c, ps) })
@@ -244,7 +298,31 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
         (env, acc @ [ b ]))
       (env, []) bs
   in
+  let taken =
+    match e.kind with
+    | Match { scrutinee; clauses } when on_types clauses -> (
+        match ty scrutinee.typed with
+        | Type (Var _) | Untyped -> None
+        | Type t -> clause_for t clauses
+        | Literal n | Use [ n ] -> clause_for (type_told n) clauses
+        | _ -> None)
+    | _ -> None
+  in
   match e.kind with
+  | Match { scrutinee; _ } when taken <> None ->
+      let (q, body), types = Option.get taken in
+      let value = go env scrutinee in
+      let ty typed = retyped types (ty typed) in
+      let name = match q.pat with PVar n -> n | _ -> "_" in
+      (match scrutinee.kind with
+      | Var x when List.mem_assoc x env ->
+          let value (_ : expr) = { value with kind = value.kind } in
+          renamed ~origin ty ((name, value) :: env) body
+      | _ ->
+          let n = made_name name in
+          let named (v : expr) = { v with kind = Var n; typed = ty v.typed } in
+          let body = renamed ~origin ty ((name, named) :: env) body in
+          let_ [ (binding_of e n, value) ] body)
   | Var n ->
       let copy =
         match List.assoc_opt n env with
@@ -310,10 +388,7 @@ let types_of ?result (f : expr) (typed : typed) (l : lambda) (args : expr list) 
   let numbers =
     match (f.typed, typed) with
     | Use ns, Generic vars when List.length ns = List.length vars ->
-        List.combine vars
-          (List.map
-             (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
-             ns)
+        List.combine vars (List.map type_told ns)
     | _ -> []
   in
   let params =
@@ -344,28 +419,8 @@ let types_of ?result (f : expr) (typed : typed) (l : lambda) (args : expr list) 
   in
   numbers @ List.filter (fun (v, _) -> not (List.mem_assoc v numbers)) others
 
-(* [typed] with the types [subst] gives variables. *)
-let retyped subst (typed : typed) =
-  let num = function
-    | Hidden v as n -> (
-        match List.assoc_opt v subst with
-        | Some (Types.Con (c, [])) when Num.is_name c -> Known (Num.of_name c)
-        | Some (Types.Var w) -> Hidden w
-        | _ -> n)
-    | n -> n
-  in
-  let var = function
-    | Types.Var v as t -> Option.value (List.assoc_opt v subst) ~default:t
-    | t -> t
-  in
-  match typed with
-  | Type t -> (Type (Infer.map_type var t) : typed)
-  | Literal n -> Literal (num n)
-  | Use ns -> Use (List.map num ns)
-  | t -> t
-
-(* A function a let names, generic over numbers but used at one set of number
-   types, is one function at those types: its literals and arithmetic know them. *)
+(* A function a let names that is told types is one function at each set of
+   them it is used at, whose literals, arithmetic and matches know them. *)
 let rec local_types (e : expr) =
   let e = map_children local_types e in
   let rec uses n (e : expr) =
@@ -376,15 +431,27 @@ let rec local_types (e : expr) =
   | Let
       ({ bindings = [ (b, ({ kind = Fn _; typed = Generic vars; _ } as fn)) ]; body; _ }
        as l) -> (
+      let at ?(env = []) ns =
+        let types = List.combine vars (List.map type_told ns) in
+        { (renamed (retyped types) env fn) with typed = Untyped }
+      in
       match List.sort_uniq compare (uses b.name body) with
       | [ ns ] when List.length ns = List.length vars ->
-          let types =
-            List.map
-              (function Known t -> Types.con (Num.name t) | Hidden w -> Types.Var w)
-              ns
+          { e with kind = Let { l with bindings = [ (b, at ns) ] } }
+      | _ :: _ as sets when List.for_all (fun ns -> List.length ns = List.length vars) sets
+        ->
+          let named = List.map (fun ns -> (ns, made_name b.name)) sets in
+          let var n (v : expr) = { v with kind = Var n; typed = Untyped } in
+          let used (v : expr) =
+            match v.typed with Use ns -> var (List.assoc ns named) v | _ -> v
           in
-          let fn = renamed (retyped (List.combine vars types)) [] fn in
-          { e with kind = Let { l with bindings = [ (b, { fn with typed = Untyped }) ] } }
+          let_ ~how:l.how
+            (List.map
+               (fun (ns, n) -> (binding_of fn n, at ~env:[ (b.name, var n) ] ns))
+               named)
+            (renamed Fun.id [ (b.name, used) ] body)
+      (* One nothing uses is never told, so there is nothing to write. *)
+      | [] when not (List.mem b.name (free body)) -> body
       | _ -> e)
   | _ -> e
 

@@ -159,8 +159,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   in
   each walk entries;
   let known = function
-    | Known t -> Some (Types.con (Num.name t))
     | Hidden v -> Hashtbl.find_opt told v
+    | n -> Some (Rewrite.type_told n)
   in
   let rec fix () =
     let grew = ref false in

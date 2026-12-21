@@ -31,6 +31,7 @@ let told =
 
 let num span locals : Ast.num -> Num.t = function
   | Known t -> t
+  | Other _ -> Int (* no literal has this type, so nothing reads it *)
   | Hidden v -> (
       match List.assoc_opt (told v) locals with
       | Some (Told t) -> t
@@ -52,7 +53,10 @@ let generic (fn : Ast.expr) locals closure =
 let rec matches (p : Ast.pattern) v binds =
   match (p.pat, v) with
   | PWild, _ -> Some binds
-  | PVar name, _ -> Some ((name, v) :: binds)
+  | PVar name, _ ->
+      let taken (_, kinds) = List.mem (kind v) kinds in
+      if Option.fold p.takes ~none:true ~some:taken then Some ((name, v) :: binds)
+      else None
   | PInt a, v -> if is_whole a v then Some binds else None
   | PStr a, Str b -> if a = b then Some binds else None
   | PBool a, Bool b -> if a = b then Some binds else None

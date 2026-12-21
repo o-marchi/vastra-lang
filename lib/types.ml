@@ -3,13 +3,16 @@
 (* Constraints on type variables, from most to least specific: a whole number
    is a number, a number is comparable, a comparable type is equatable.
    A child of html is an element of that html, a String, or a vector of
-   children. *)
+   children. A match on types asks its value for one of them, or, when it ends
+   with a clause for the rest, for any type, met by what else is asked of it. *)
 type constr =
   | Integer
   | Number
   | Comparable
   | Equatable
   | Child of t
+  | One_of of t list
+  | Any of constr option
 
 and t =
   | Var of int
@@ -54,16 +57,11 @@ let vector a = Con ("Vector", [ a ])
 (* Of two constraints on one variable, the more specific. *)
 let stronger a b = if a < b then a else b
 
-(* A generic function is told the types of its number variables: a literal of
-   that type needs it at run time. *)
-let told = function Some (Integer | Number) -> true | _ -> false
+let number = function Some (Integer | Number) -> true | _ -> false
 
-let constr_name = function
-  | Integer -> "integer"
-  | Number -> "number"
-  | Comparable -> "comparable"
-  | Equatable -> "equatable"
-  | Child _ -> "child"
+(* A generic function is told the types of its number variables, as a literal
+   of that type needs it at run time, and those a match in it asks for. *)
+let told k = number k || match k with Some (One_of _ | Any _) -> true | _ -> false
 
 (* Names variables in order of appearance: a, b, ... for types, r, s, ... for
    rows, number, comparable, ... for constrained ones. One namer per message
@@ -82,7 +80,8 @@ let namer ?(plain = false) ?(constr_of = fun _ -> None) ?(shown = Fun.id) () =
     plain;
     names = Hashtbl.create 8;
     counts = Hashtbl.create 4;
-    constr_of;
+    (* That a match asks for any type is not shown: it takes them all. *)
+    constr_of = (fun t -> match constr_of t with Some (Any k) -> k | k -> k);
     shown;
     given = [];
   }
@@ -111,10 +110,22 @@ let arrow n = function
 (* In an error, a part not known is _, and a number left open is number or
    integer, the literals that make it; what else a constraint allows is said
    in words. *)
-let plain_name n v =
-  match n.constr_of v with Some Number -> "number" | Some Integer -> "integer" | _ -> "_"
+let rec plain_name n v =
+  match n.constr_of v with
+  | Some ((Number | Integer | One_of _) as k) -> constr_name n k
+  | _ -> "_"
 
-let var_name n v row =
+and constr_name n = function
+  | Integer -> "integer"
+  | Number -> "number"
+  | Comparable -> "comparable"
+  | Equatable -> "equatable"
+  | Child _ -> "child"
+  | One_of ts ->
+      String.concat "|" (Util.map_in_order (fun t -> Pretty.flat (doc_with n t)) ts)
+  | Any k -> Option.fold k ~none:"_" ~some:(constr_name n)
+
+and var_name n v row =
   match Hashtbl.find_opt n.names v with
   | Some name -> name
   | None when n.plain -> plain_name n v
@@ -128,12 +139,16 @@ let var_name n v row =
             ("?" ^ String.sub state i (String.length state - i), true)
         | _, None ->
             ((if row then "rstuvwxyz" else "abcdefghijklmnopq"), false)
-        | _, Some k -> (constr_name k, true)
+        | _, Some k -> (constr_name n k, true)
       in
       let i = Option.value (Hashtbl.find_opt n.counts pool) ~default:0 in
       Hashtbl.replace n.counts pool (i + 1);
       let name =
-        if word then if i = 0 then pool else pool ^ string_of_int i
+        if word then
+          if i = 0 then pool
+          else
+            (match constrained with Some (One_of _) -> "(" ^ pool ^ ")" | _ -> pool)
+            ^ string_of_int i
         else
           let round = i / String.length pool in
           String.make 1 pool.[i mod String.length pool]
@@ -143,9 +158,9 @@ let var_name n v row =
       name
 
 (* A row left open: more keys may follow. *)
-let row_tail n v = if n.plain then "..." else "| " ^ var_name n v true
+and row_tail n v = if n.plain then "..." else "| " ^ var_name n v true
 
-let rec doc_with n ty : Pretty.t =
+and doc_with n ty : Pretty.t =
   let group opening items closing = Pretty.Group { opening; items; sep = " "; closing } in
   match ty with
   | (Var _ | Gen _) when n.plain && Hashtbl.find_opt n.names ty = None -> (

@@ -263,6 +263,31 @@ its values.
   (match flag [true "yes"])         ; refused: false is missing
   (match flag [true "yes"] [false "no"])
 
+## matching-types
+A match tells types apart when each clause is a name with its type, and a
+last clause may be a name alone or _, for the rest. The function takes just
+those types: each clause is checked where it is written, with its name being
+that type in it, and a call with another type is refused.
+
+  (fn describe [v]
+    (match v
+      [s::String (str "text " s)]
+      [n::Int    (str "number " (inc n))]))
+  (describe true)                   ; refused: a String or an Int
+
+A match sees what a value is, not what it holds: an empty vector doesn't say
+what it is a vector of. So two clauses can't take vectors, and before a clause
+for the rest a type leaves open what is inside, with _.
+
+  (match v [xs::[Int] 1] [xs::[String] 2])  ; refused: both are vectors
+  (match v [xs::[Int] 1] [_ 2])             ; refused: only some vectors
+  (match v [xs::[_] 1] [_ 2])
+
+A name holds one type, so one given such a function says which.
+
+  (let f describe)                  ; refused
+  (let f::(-> Int String) describe)
+
 ## unknown-name
 A name is defined in the file, a fn or a type anywhere in it and a let
 above its use, as a parameter, by a required module, or in the prelude. A

@@ -1895,6 +1895,7 @@ let export s =
    the version it was checked against if a later value has another type. *)
 let define_result s name (value, scheme) =
   let st = s.state in
+  let scheme = Infer.kept_as st.env scheme in
   let st =
     match Env.find_opt name st.env.vars with
     | Some p when not (Infer.same st.env p scheme) -> new_version st name

@@ -8,8 +8,15 @@ type binding = { name : string; name_span : span; written : Reader.node option }
 
 let name_at name name_span = { name; name_span; written = None }
 
-(* A let's name is a pattern when the let has failure clauses. *)
-type pattern = { pat : pat; pat_span : span; written : Reader.node option }
+(* A let's name is a pattern when the let has failure clauses. [takes]: in a
+   match on types, the type of the values a clause takes, and their kinds, by
+   which running code knows them ([Value.kind]). *)
+type pattern = {
+  pat : pat;
+  pat_span : span;
+  written : Reader.node option;
+  mutable takes : (Types.t * string list) option;
+}
 
 and pat =
   | PWild
@@ -48,18 +55,20 @@ and copy =
   | State of string * string list
   | Gone of string
 
-(* The number types running code needs. *)
+(* The types running code needs, and a printer. *)
 and typed =
   | Untyped
   | Literal of num (* a whole number of this type *)
-  | Use of num list (* a name generic over number, used at these types *)
-  | Generic of int list (* a function told the types of these number variables *)
+  | Use of num list (* a name told types, used at these *)
+  | Generic of int list (* a function told the types of these variables *)
   | In_module of string (* a native given the module where it is used *)
   | Told_type of Shape.t (* a native told the written type of what it gives *)
   | Type of Types.t (* any other expression's type, for a printer that needs it *)
 
-(* [Hidden v]: the type an enclosing generic function is told for its variable v. *)
-and num = Known of Num.t | Hidden of int
+(* [Hidden v]: the type an enclosing generic function is told for its variable
+   v. [Other t]: a type that is no number's, which only a printer needs, as
+   running code asks the value itself. *)
+and num = Known of Num.t | Hidden of int | Other of Types.t
 
 and kind =
   | Int of Z.t
