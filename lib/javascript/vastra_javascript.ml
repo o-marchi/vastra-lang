@@ -434,13 +434,12 @@ let shorten chunk =
 let copied = ref []
 
 let program ~show ?(typed = []) ?entry path source =
-  let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
-  s.check_only <- true;
-  s.run_tasks <- not show;  (* as vastra build: a definition may run a task; --show shows it *)
-  s.platform <- "js";
-  (match Session.eval_source ~file:path s source with
-  | Error d -> raise (Refused (Diagnostic.render d source path))
-  | Ok _ -> ());
+  (* As vastra build: a definition may run a task; --show shows it. *)
+  let s =
+    match Session.check_program ~platform:"js" ~run_tasks:(not show) path source with
+    | Error d -> raise (Refused (Diagnostic.render d source path))
+    | Ok s -> s
+  in
   copied := Session.copy_list s;
   (* For a page's prompt: what was typed there before, as its session took it;
      then [entry], typed now. Where each starts among the forms. *)

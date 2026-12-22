@@ -5169,13 +5169,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
    the libraries it links with (a window's links SDL, a desktop's ctypes) and
    where it copies a vector or a map. *)
 let program ~show path source =
-  let s = Session.create ~base_dir:(Filename.dirname path) ~trace:true () in
-  s.check_only <- true;
   (* Like `vastra FILE` when showing results, like `vastra run` otherwise. *)
-  s.run_tasks <- not show;
-  match Session.eval_source ~file:path s source with
+  match Session.check_program ~platform:"native" ~run_tasks:(not show) path source with
   | Error d -> Error d
-  | Ok _ -> (
+  | Ok s -> (
       (* Results show names as typed in the program's file. *)
       let names =
         let env = s.state.env in

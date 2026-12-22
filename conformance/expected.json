@@ -35,6 +35,12 @@
     "stderr": "",
     "stdout": "screen : (Buffer Int)\n3 : Int\ntotal : (-> [number] number)\n0 : Int\n[1 1 1] : [Int]\ntrue : Bool\n\"[0 0 0]\" : String\nclear : (-> [number] Int [number])\n[0 2] : [Int]\n[1.5 2.5] : (Buffer Float)\n[1 1 7] : (Buffer U8)\n[0.5 0.5 3.0] : [Float]\n[\"1.5\" \"1.5\"] : [String]\n"
   },
+  "a-buffer-is-copied-in-one-platforms-clause": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `px` is a buffer, and (set px 0 n) would copy it, as `px` still holds it\n --> a-buffer-is-copied-in-one-platforms-clause.vas:5:25\n  |\n5 |     [:native (let after (set px 0 n)) (str px after)]))\n  |                         ^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-buffer-parameter-is-a-promise": {
     "exit": 0,
     "mode": "file",
@@ -136,6 +142,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "shades : (-> [Int] Int)\n2868 : Int\n"
+  },
+  "a-clause-changes-another-files-name": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `cart/items` changes only in its own file\n --> a-clause-changes-another-files-name.vas:2:36\n  |\n2 | (fn empty! [] (platform [:js (set! cart/items [])]))\n  |                                    ^^^^^^^^^^\n  = it is defined at cart.vas:2\n  = call one of that file's ! functions to change it\n",
+    "stdout": ""
   },
   "a-clause-is-a-body": {
     "exit": 0,

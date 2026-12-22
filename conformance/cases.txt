@@ -5862,6 +5862,21 @@ top
 ;;;; file: term.vas
 (ns term (:target :native))
 
+;;; file: a-buffer-is-copied-in-one-platforms-clause
+(fn frame [n::Int]
+  (let px (buffer (repeat 3 0)))
+  (platform
+    [:js     (str (set px 0 n))]
+    [:native (let after (set px 0 n)) (str px after)]))
+
+;;; file: a-clause-changes-another-files-name
+(ns app (:require [cart :as cart]))
+(fn empty! [] (platform [:js (set! cart/items [])]))
+;;;; file: cart.vas
+(ns cart)
+(let items ["loom"])
+(fn add! [item] (set! items (conj items item)))
+
 ;;; run: the-other-platforms-module-does-not-run
 app.vas
 ;;;; file: app.vas

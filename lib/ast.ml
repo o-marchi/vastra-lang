@@ -212,6 +212,10 @@ let children e =
       in
       holes q
 
+(* Whether [e] has a platform in it. *)
+let rec splits e =
+  match e.kind with Platform _ -> true | _ -> List.exists splits (children e)
+
 (* Whether a clause's body may leave the value to the clauses after it. *)
 let passes body =
   match body.kind with If { else_branch = { kind = Pass; _ }; _ } -> true | _ -> false

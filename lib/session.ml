@@ -94,6 +94,7 @@ type t = {
   mutable aside : bool;
       (* the one being loaded is the other platform's: it is checked, and is not in
          the program *)
+  mutable splits : bool; (* whether the code checked so far has a platform in it *)
   mutable expressions : (string option * string) list;
       (* the text of the user's top-level expressions in the last accepted submission,
          each with the file it is in (None at the prompt) *)
@@ -309,11 +310,11 @@ let copy_list s =
 let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
+  own_changes s st top;
   let scheme, env =
     Infer.check_expr ~disputed:s.disputed ~platform:s.platform
       ~use:(use st top text at) st.env top
   in
-  own_changes s st top;
   note_copies s { st with env } top;
   (scheme, { st with env })
 
@@ -1228,6 +1229,7 @@ and run_nodes s st source nodes =
         let t = analyze s !st nodes.(i) in
         st := reaching s !st t;
         own_platform s !st t;
+        if List.exists Ast.splits (exprs t) then s.splits <- true;
         tops.(i) <- Some t;
         t
   in
@@ -1768,13 +1770,13 @@ let saved_state st =
 
 (* With [keep] false, everything is put back even when the submission
    succeeds: for checking. [fresh] is what the save defined anew in the files
-   it took before this one. *)
-let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
+   it took before this one. [aside]: the file is the other platform's. *)
+let rec eval_source ?(keep = true) ?(fresh = []) ?(aside = false) ?file s source =
   Value.assigned := Some [];
   Eval.source := None;
   s.file <- Option.map (fun f -> (f, source)) file;
   s.source <- source;
-  s.aside <- false;
+  s.aside <- aside;
   let state = s.state and expressions = s.expressions in
   s.expressions <- [];
   s.changed <- [];
@@ -1841,7 +1843,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
   | Error { against = Some (name, u); _ }
     when file <> None && List.mem_assoc name s.defined && not (List.mem u s.disputed) ->
       s.disputed <- u :: s.disputed;
-      let result = eval_source ~keep ~fresh ?file s source in
+      let result = eval_source ~keep ~fresh ~aside ?file s source in
       s.disputed <- List.filter (( <> ) u) s.disputed;
       result
   | Error d -> Error d
@@ -1907,6 +1909,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       results = [];
       loading = [];
       aside = false;
+      splits = false;
       width = None;
       worked = Hashtbl.create 64;
       copies = [];
@@ -1923,6 +1926,25 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       failwith
         ("the prelude does not load:\n"
         ^ Diagnostic.render d Prelude_source.source "prelude")
+
+(* The program in [path], checked before it is built for [platform]. One with a
+   platform in it is then checked as the other runs it, since some refusals, as of a
+   buffer's copy, wait until one clause is chosen. *)
+let check_program ~platform ~run_tasks path source =
+  let session platform =
+    let s = create ~base_dir:(Filename.dirname path) ~trace:true () in
+    s.platform <- platform;
+    s.check_only <- true;
+    s.run_tasks <- run_tasks;
+    s
+  in
+  let s = session platform in
+  match eval_source ~file:path s source with
+  | Ok _ when s.splits ->
+      let other = if platform = "js" then "native" else "js" in
+      let aside = not (List.mem other s.state.env.scope.runs_on) in
+      Result.map (fun _ -> s) (eval_source ~aside ~file:path (session other) source)
+  | result -> Result.map (fun _ -> s) result
 
 (* -- For the REPL ---------------------------------------------------------- *)
 
