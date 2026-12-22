@@ -5400,6 +5400,19 @@ settings.vas
 (let broken::Settings @(result/or-stop (json/decode json/JNull) (fn [why] (str "settings: " why))))
 @(console/print "never")
 
+;;; repl: a-name-holds-an-answer-told-one-type
+; What json/decode gives, kept in a name, is one type for all its uses. Told
+; none, it stays the Json it is, and no use can take it for something else.
+(ns app (:require [vastra.json :as json]))
+(fn size [data] (let got (json/decode data)) (let n::Int (result/or got 1)) n)
+(map size [json/JNull (json/JNumber 3.0)])
+(fn both [data]
+  (let got (json/decode data))
+  (let n::Int (result/or got 1))
+  (let other::Bool (result/or got None))
+  n)
+(fn longer [data] (let got (json/decode data)) (inc (result/or got 1)))
+
 ;;; file: with-runs-steps-in-order-and-shares-its-clauses
 (fn parse-age [text]
   (match (string/to-int text) [(Some n) (Ok n)] [None (Err (str "not a number: " text))]))

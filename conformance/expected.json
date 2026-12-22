@@ -851,6 +851,12 @@
     "stderr": "type error: `jump` holds a function that acts: name it `jump!`\n --> a-name-holding-an-action-ends-in-!.vas:4:6\n  |\n4 | (let jump (:jump moves))\n  |      ^^^^\n  = a call that changes the file's names shows a !\n  try: (let jump! (:jump moves))\n",
     "stdout": ""
   },
+  "a-name-holds-an-answer-told-one-type": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `result/or` takes an Int, and this is an (Option _)\n4 |   (let other::Bool (result/or got None))\n  |                               --- ^^^^ an (Option _)\n  |                               an Int\n  = in argument 2 of `result/or`\ntype error: expected json/Json, found number\n  | (fn longer [data] (let got (json/decode data)) (inc (result/or got 1)))\n  |                             ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\n",
+    "stdout": "vastra> vastra> vastra> module app\nvastra> size : (-> json/Json Int)\nvastra> [1 3] : [Int]\nvastra>   ...>   ...>   ...>   ...> vastra> vastra> vastra> \n"
+  },
   "a-name-no-use-fixes": {
     "exit": 0,
     "mode": "file",

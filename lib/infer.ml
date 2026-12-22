@@ -2640,6 +2640,8 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
       c.making <- made @ making;
       c.level <- c.level - 1;
       (match value.kind with Fn _ -> generic c value ty | _ -> monomorphic c ty);
+      (* What a native waits to be told is one type too. *)
+      List.iter (fun (d, _, _) -> ignore (occurs c (-1) c.level d)) c.telling;
       c.bound <- (b, ty) :: c.bound;
       let scheme = generalize c ty in
       c.made <- (scheme, made) :: c.made;
