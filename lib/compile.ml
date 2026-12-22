@@ -1762,9 +1762,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* Each global as typed code reaches it, once defined: its OCaml name and
      rep. A typed function's Value.t, named for printing, is in [values]. *)
   let reps = Hashtbl.create 64 and values = Hashtbl.create 64 in
+  (* A built-in that no definition uses isn't defined, though generic code
+     may still call it as a value, through Rt.apply: it is found where it is
+     called. *)
   let global n =
     if is_cell n then (p "!g_%s" (mangle n), cell_rep n)
-    else Option.value (Hashtbl.find_opt reps n) ~default:(p "g_%s" (mangle n), RValue)
+    else
+      match Hashtbl.find_opt reps n with
+      | Some found -> found
+      | None when List.mem_assoc n Builtins.all ->
+          (p "(List.assoc %S (Builtins.all @ !Builtins.extra))" n, RValue)
+      | None -> (p "g_%s" (mangle n), RValue)
   in
   let asks_types = ref false in
   let num env = function
