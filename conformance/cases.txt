@@ -5724,6 +5724,24 @@ app.vas
 in a page
 bye, page
 
+;;; run: a-platforms-lines-wait-in-turn
+app.vas
+;;;; file: app.vas
+(ns app (:require [vastra.console :as console]))
+(fn leave! [n]
+  @(console/print "leaving")
+  (platform
+    [:js     @(console/print "the page stays") (set n (+ n @(task/succeed 1)))]
+    [:native (do @(console/print "one") @(console/print "two")) (set n 0)])
+  (let x (do (let m @(task/succeed 2)) @(console/print "in a do") (* m n)))
+  @(console/print (str "left " x)))
+@(leave! 5)
+;;;; file: in-javascript
+leaving
+the page stays
+in a do
+left 12
+
 ;;; file: a-macro-gives-a-platform
 (macro natively [form]
   `(platform [:native ~form] [:js 0]))

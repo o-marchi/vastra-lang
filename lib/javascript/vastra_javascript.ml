@@ -1861,6 +1861,13 @@ let program ~show ?(typed = []) ?entry path source =
     | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body = { kind = Call { func = { kind = Var "task/succeed"; _ }; args = [ { kind = Var y; _ } ] }; _ }; _ }; _ } ] }
       when task && x.name = y ->
         more env t ret
+    (* A first task that waits more than once, as a do's lines, is printed here. *)
+    | Call
+        { func = { kind = Var "task/and-then"; _ };
+          args = [ { kind = Call { func = { kind = Var "task/and-then"; _ }; _ }; _ } as t; { kind = Fn { params = [ x ]; body; _ }; _ } ] }
+      when task ->
+        let after, js = bind env x.name in
+        (p "let %s;" js :: stmts ~task env t (fun v -> [ p "%s = %s;" js v ])) @ more after body ret
     | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body; _ }; _ } ] } when task ->
         let code = run env t in
         let env, js = bind env x.name in

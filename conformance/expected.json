@@ -1175,6 +1175,12 @@
     "stderr": "syntax error: a clause of platform goes in brackets: [platform line ...]\n --> a-platforms-clauses-go-in-brackets.vas:1:11\n  |\n1 | (platform :native 1 :js 2)\n  |           ^^^^^^^^^\n  try: (platform [:native 1] [:js 2])\n",
     "stdout": ""
   },
+  "a-platforms-lines-wait-in-turn": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "leaving\none\ntwo\nin a do\nleft 0\n"
+  },
   "a-program-calls-ocaml-values-it-names": {
     "exit": 0,
     "mode": "file",
