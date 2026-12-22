@@ -1304,20 +1304,182 @@ seen
 (unused)
 (map (fn [v] (match v [s::String s] [n::Int "n"])) [])
 (match None [(Some x) (match x [s::String s] [n::Int "n"])] [None "none"])
+;; Nor what a clause that takes nothing here would tell another function.
+(fn same [v]
+  (let is (fn [u] (match u [p::{:a w :b w} "same"] [_ "not"])))
+  (str (is v) " " (is "")))
+(fn pair [v] (match v [w::{:a String | _} "words"] [p::{:a _ :b _} (same p)] [_ "no pair"]))
+(pair "a")
+(fn inside [v] (match v [m::{:a [_] | _} "a vector"] [m::{:a Int} "an Int"]))
+(map (fn [v] (match v [m::{:a {:a _ | _} | _} (inside (:a m))])) [])
+
+;;; file: match-on-types-tells-maps-apart
+(type Person {:name String :age Int})
+(type Company {:name String :industry String})
+(fn describe [v]
+  (match v
+    [p::Person  (str (:name p) " is " (:age p))]
+    [c::Company (str (:name c) " makes " (:industry c))]))
+(describe {:name "Ana" :age 42})
+(describe {:industry "Steel" :name "Acme"})
+(map describe [{:name "Bo" :age 7}])
+;; By what one key holds.
+(type Job {:title String})
+(fn work [v]
+  (match v
+    [p::{:name String :job Job}    (:title (:job p))]
+    [p::{:name String :job String} (:job p)]))
+(work {:name "Ana" :job {:title "Weaver"}})
+(work {:name "Bo" :job "Dyer"})
+;; A map that has a key, whatever else it has; and one whose keys agree.
+(fn who [v]
+  (match v
+    [p::Person             (str (:name p) " is a person")]
+    [n::{:name String | _} (str "something called " (:name n))]
+    [_                     "no name"]))
+(who {:name "Ana" :age 42})
+(who {:name "Acme" :industry "Steel"})
+(who {:name "Ana"})
+(who {:name 7})
+(who "hello")
+(fn pair [v] (match v [p::{:a w :b w} (str "same " p)] [p::{:a _ :b _} (str "two " p)]))
+(pair {:a 1 :b 2})
+(pair {:a 1 :b true})
+
+;;; file: match-on-types-tells-what-is-inside
+(fn holds [v]
+  (match v
+    [xs::[Int]          (str "adds to " (reduce + 0 xs))]
+    [xs::[String]       (str "starts with " (nth xs 0))]
+    [xs::[{:n Int | _}] (str "counts " (reduce + 0 (map :n xs)))]
+    [xs::[_]            (str (count xs) " of something")]
+    [o::(Option Int)    (str "maybe " (+ 1 (option/or o 0)))]
+    [o::(Option _)      (str "some " (option/some? o))]
+    [f::(-> Int _)      (str "gives " (f 3))]
+    [_                  "the rest"]))
+(holds [1 2])
+(holds ["a" "b"])
+(holds [{:n 1 :m "x"} {:n 2 :m "y"}])
+(holds [true])
+(holds (Some 2))
+(holds (Some "x"))
+(holds inc)
+(holds (fn [n] {:n n}))
+(holds 1.5)
+;; What nothing says more of is what the first clause that can take it asks for.
+(holds [])
+(holds None)
+(map holds [[] [1]])
+
+;;; file: match-on-types-of-a-part
+(type Person {:name String :age Int})
+(fn who [v]
+  (match v
+    [p::Person             "a person"]
+    [n::{:name String | _} "a name"]
+    [_                     "no name"]))
+;; What a function is told says it for the ones it calls.
+(fn aged [name age] (who {:name name :age age}))
+(aged "Ana" 42)
+(aged "Ana" "old")
+(aged 1 42)
+(fn named [v] (str (:name v) ": " (who v)))
+(named {:name "Ana" :age 42})
+(named {:name "Acme" :industry "Steel"})
+(named {:name 7 :age 42})
+(map named [{:name "Bo" :age true}])
+(fn same [v] (match v [p::{:a w :b w} "same"] [_ "not"]))
+(fn both [v] (str (:a v) (same v)))
+(both {:a 1 :b 2})
+(both {:a 1 :b true})
+(map both [{:a 1 :b "x"}])
+(fn near [x] (fn [y] (same {:a x :b y})))
+((near 1) 2)
+((near 1) "x")
+(map (near "y") ["x"])
+
+;;; file: match-on-types-supplies-optional-keys
+(type Person {:name String :age? Int})
+(type Pet {:name String :owner Person})
+(fn label [v]
+  (match v
+    [p::Person                          (str (:name p) " " (:age p))]
+    [p::Pet                             (str (:name p) " of " (:owner p))]
+    [m::{:size? Int :colour String | _} (str (:colour m) " " (:size m))]))
+(label {:name "Ana"})
+(label {:name "Ana" :age 42})
+(label {:name "Rex" :owner {:name "Ana"}})
+(label {:colour "red"})
+(label {:colour "red" :size 3 :soft true})
+
+;;; file: match-on-types-of-a-map-that-holds-itself
+(type (Tree a) {:value a :children [(Tree a)]})
+(fn kind [v]
+  (match v
+    [t::(Tree Int)          (str "numbers " (count (:children t)))]
+    [t::(Tree _)            (str "a tree " (count (:children t)))]
+    [m::{:children [_] | _} "no tree"]
+    [_                      "the rest"]))
+(kind {:value 1 :children []})
+(kind {:value 1 :children [{:value 2 :children []}]})
+(kind {:value "a" :children [{:value "b" :children []}]})
+(kind {:value 1 :children [1]})
+(let t::(Tree Int) {:value 1 :children []})
+(kind t)
+(kind [t])
+
+;;; file: match-on-types-of-a-number-written
+(type Point {:x Float :y Float})
+(fn place [v] (match v [p::Point (str (:x p) "," (:y p))] [n::U8 (str "byte " n)] [s::String s]))
+(place {:x 1 :y 2})
+(place 3)
+(fn whole [v] (match v [x::Float "float"] [n::Int "int"] [_ "rest"]))
+(whole 3)
+(whole 3.5)
+
+;;; file: match-on-types-of-maps-from-another-module
+(ns app (:require [lib.people :as people]))
+(people/who {:name "Ana" :age 1})
+(people/who {:name "Ana"})
+(fn aged [v] (people/who {:name "Ana" :age v}))
+(aged 1)
+(aged "one")
+(fn mine [v] (match v [p::people/Person (:name p)] [_ "not one"]))
+(mine {:name "Bo" :age 2})
+(mine {:name "Bo"})
+;;;; file: lib/people.vas
+(ns lib.people)
+(type Person {:name String :age Int})
+(fn who [v] (match v [p::Person "a person"] [_ "no person"]))
 
 ;;; repl: match-on-types-refusals
-(fn two [v] (match v [a::[Int] 1] [b::[String] 2]))
+(type Person {:name String :age Int})
+(type Company {:name String :industry String})
+(fn describe [v] (match v [p::Person "a person"] [c::Company "a company"]))
+(describe {:name "Ana"})
+(describe {:name "Ana" :age 42 :industry "Steel"})
+(describe {:name "Ana" :aeg 42})
+(fn late [v] (match v [n::{:name String | _} (:name n)] [p::Person "a person"]))
 :why
-(fn some-of [v] (match v [xs::[Int] 1] [_ 2]))
-(fn named [v] (match v [p::{:name String | _} (:name p)] [_ ""]))
-(fn called [v] (match v [f::(-> _ _) 1] [_ 2]))
+(fn again [v] (match v [p::Person 1] [q::{:age Int :name String} 2]))
+(fn total [v] (match v [xs::[_] (reduce + 0 xs)] [_ 0]))
+(fn aged [v] (match v [p::{:name _ | _} (inc (:age p))] [_ 0]))
 (fn known [v] (match (inc v) [s::String 1] [n::Int 2]))
 (match 3 [n::Int n] [_ 0])
-(match 3 [x::Float x] [_ 0.0])
+(match {:name "Ana" :age 42} [c::Company 1] [_ 2])
 (match true [n::Int n] [s::String 0])
 (fn misspelt [v] (match v [s::Strin s] [n::Int "n"]))
 (fn any [v] (match v [x::a "any"] [n::Int "n"]))
 (fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))
+
+;;; repl: match-on-types-and-a-map-that-can-be-two
+(type Dog {:name String :barks? Int})
+(type Cat {:name String :purrs? Int})
+(fn pet [v] (match v [d::Dog "dog"] [c::Cat "cat"]))
+(pet {:name "Rex" :barks 3})
+(pet {:name "Rex"})
+(let rex::Cat {:name "Rex"})
+(pet rex)
 
 ;;; repl: match-on-types-and-a-name-holding-one
 (fn describe [v] (match v [s::String "text"] [n::Int "number"]))
@@ -1325,8 +1487,8 @@ seen
 (let f::(-> Int String) describe)
 (f 3)
 describe
-(*1 3)
-(*2 "z")
+(*1 "z")
+(*2 3)
 
 ;;; repl: match-on-types-redefined
 (fn describe [v] (match v [s::String "text"] [n::Int "number"]))
@@ -1338,6 +1500,18 @@ send
 (send 3)
 (fn describe [v] (match v [s::String "text"] [_ "rest"]))
 (send 1.5)
+
+;;; repl: match-on-types-of-maps-redefined
+(fn who [v] (match v [n::{:name String | _} (:name n)] [_ "no name"]))
+(fn aged [name age] (who {:name name :age age}))
+(aged "Ana" 42)
+(type Person {:name String :age Int})
+(fn who [v] (match v [p::Person "a person"] [n::{:name String | _} (:name n)] [_ "no name"]))
+(aged "Ana" 42)
+(aged "Ana" "old")
+(fn who [v] (match v [p::Person "a person"] [s::String s]))
+(aged "Ana" "old")
+(aged "Ana" 42)
 
 ;;; file: type-unknown-type
 (type Box (Box Strng))

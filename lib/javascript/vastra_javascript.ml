@@ -785,7 +785,7 @@ let program ~show ?(typed = []) ?entry path source =
   (* What the checker found an expression to be; a generic function's copy
      knows its number types. *)
   let type_of (e : expr) =
-    let concrete = Infer.map_type (function Types.Var v as t -> Option.value (List.assoc_opt v !copying) ~default:t | t -> t) in
+    let concrete = Types.map_type (function Types.Var v as t -> Option.value (List.assoc_opt v !copying) ~default:t | t -> t) in
     match e.typed with
     | Type t -> Some (concrete t)
     | Literal t | Use [ t ] -> (match resolve t with Known n -> Some (Types.con (Num.name n)) | _ -> None)

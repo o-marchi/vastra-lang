@@ -9,13 +9,12 @@ type binding = { name : string; name_span : span; written : Reader.node option }
 let name_at name name_span = { name; name_span; written = None }
 
 (* A let's name is a pattern when the let has failure clauses. [takes]: in a
-   match on types, the type of the values a clause takes, and their kinds, by
-   which running code knows them ([Value.kind]). *)
+   match on types, the type of the value matched, and of those a clause takes. *)
 type pattern = {
   pat : pat;
   pat_span : span;
   written : Reader.node option;
-  mutable takes : (Types.t * string list) option;
+  mutable takes : (Types.t * Types.t) option;
 }
 
 and pat =
@@ -66,8 +65,7 @@ and typed =
   | Type of Types.t (* any other expression's type, for a printer that needs it *)
 
 (* [Hidden v]: the type an enclosing generic function is told for its variable
-   v. [Other t]: a type that is no number's, which only a printer needs, as
-   running code asks the value itself. *)
+   v. [Other t]: a type that is no number's, which may have such variables. *)
 and num = Known of Num.t | Hidden of int | Other of Types.t
 
 and kind =
@@ -443,3 +441,26 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
     (List.rev bindings, go bound body)
   in
   go bound e
+
+(* The type a function is told, or its variable; and [t] or [n] with the types
+   [told] gives variables. *)
+let type_told = function
+  | Known t -> Types.con (Num.name t)
+  | Hidden v -> Types.Var v
+  | Other t -> t
+
+let with_types told t =
+  if told = [] || not (Types.has_var t) then t
+  else
+    Types.map_type
+      (function
+        | Types.Var v as t -> Option.value (List.assoc_opt v told) ~default:t | t -> t)
+      t
+
+let told_with told = function
+  | Known _ as n -> n
+  | n -> (
+      match with_types told (type_told n) with
+      | Con (c, []) when Num.is_name c -> Known (Num.of_name c)
+      | Var v -> Hidden v
+      | t -> Other t)

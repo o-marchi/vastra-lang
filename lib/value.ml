@@ -21,13 +21,14 @@ type t =
     (* work to do, run only when asked; it calls back with its value, maybe later *)
   | Closure of closure
   | Builtin of builtin
-  | Generic of (Num.t list -> t)
-    (* a function generic over number, waiting for the types it is used at *)
-  | Told of Num.t (* a local holding a type a generic function was told *)
-  | Global of t ref * Num.t list
-    (* a global function used as a value: its cell, and the number types it is
-       used at. Calls run the cell's current definition, whose type never
-       changes. *)
+  | Generic of (Ast.num list -> t)
+    (* a function generic over what it is told, waiting for the types it is used at *)
+  | Told of Ast.num
+    (* a local holding a type a generic function was told, or the map that a
+       named one that holds itself is *)
+  | Global of t ref * Ast.num list
+    (* a global function used as a value: its cell, and the types it is used
+       at. Calls run the cell's current definition, whose type never changes. *)
   | Running of running (* a task later started, which stop! stops *)
 
 (* [name] is set by def/defn: the function can call itself by it. Closures do
@@ -58,38 +59,23 @@ let in_module name = function
   | Builtin b -> Builtin { b with run = (fun args -> b.run (Str name :: args)) }
   | _ -> raise (Internal "expected a native function")
 
-(* A function generic over number, at the types it is used at; any other value
-   is itself. *)
+(* A function generic over what it is told, at the types it is used at; any
+   other value is itself. *)
 let at v types = match v with Generic f -> f types | v -> v
 
 (* A whole number written in the code, as a value of its type. *)
-let literal (t : Num.t) n =
-  match t with Int -> Int n | Float -> Float (Z.to_float n) | Fixed f -> Fixed (f, Num.of_z f n)
+let literal (t : Ast.num) n =
+  match t with
+  | Known Int -> Int n
+  | Known Float -> Float (Z.to_float n)
+  | Known (Fixed f) -> Fixed (f, Num.of_z f n)
+  | _ -> raise (Internal "a literal of a type that is no number's")
 
 (* Is [v], a whole number of any type, [n]? For literal patterns. *)
 let is_whole n = function
   | Int x -> Z.equal x n
   | Fixed (f, x) -> Z.equal (Num.to_z f x) n
   | _ -> false
-
-(* What a value is, for a match on types: its constructor, or the word for its
-   type, which no constructor can be, as it starts in lowercase. *)
-let kind = function
-  | Int _ -> "int"
-  | Float _ -> "float"
-  | Fixed (f, _) -> String.lowercase_ascii (Num.name (Fixed f))
-  | Bool _ -> "bool"
-  | Str _ -> "string"
-  | Unit -> "unit"
-  | Vector _ -> "vector"
-  | Dict _ -> "dict"
-  | Record _ -> "map"
-  | Ctor (c, _) -> c
-  | Form _ -> "form"
-  | Task _ -> "task"
-  | Running _ -> "running"
-  | Keyword _ | Closure _ | Builtin _ | Generic _ | Global _ -> "function"
-  | Opaque _ | Told _ -> ""
 
 (* While a macro runs: its name and where it is used. Code the macro builds
    gets this location, so errors in an expansion point at the use. *)

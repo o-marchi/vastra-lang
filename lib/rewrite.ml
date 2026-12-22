@@ -9,19 +9,7 @@ let p = Printf.sprintf
 (* The program's types, which say what a named one is; each printer sets it. *)
 let types = ref Infer.Env.empty
 
-(* The type a function is told, or its variable. *)
-let type_told = function
-  | Known t -> Types.con (Num.name t)
-  | Hidden v -> Types.Var v
-  | Other t -> t
-
-let rec has_var = function
-  | Types.Var _ -> true
-  | Con (_, ts) -> List.exists has_var ts
-  | Fun (ps, r, _) -> List.exists has_var (r :: ps)
-  | Record r -> has_var r
-  | Row_extend (_, t, rest) -> has_var t || has_var rest
-  | _ -> false
+let has_var = Types.has_var
 
 (* What the variables of [pattern] are in [given]; a row's tail is the keys left.
    A type with variables of its own counts only where [vars] allows it. *)
@@ -206,47 +194,35 @@ let copies_in entries =
   in
   List.map (fun (t, outcome, shown) -> (top t, outcome, shown)) entries
 
-(* [t] with a type's parameters, [Gen i], replaced by [args]. *)
-let rec given args (t : Types.t) : Types.t =
-  match t with
-  | Gen i -> List.nth args i
-  | Con (c, ts) -> Con (c, List.map (given args) ts)
-  | Fun (ps, r, a) -> Fun (List.map (given args) ps, given args r, given args a)
-  | Record r -> Record (given args r)
-  | Row_extend (k, t, r) -> Row_extend (k, given args t, given args r)
-  | t -> t
+let given = Types.given
+
+(* [t] as [ty] makes it, where it is what a node is typed. *)
+let retype ty t = match (ty (Type t : typed) : typed) with Type t -> t | _ -> t
 
 (* [typed] with the types [subst] gives variables. *)
 let retyped subst (typed : typed) =
-  let var = function
-    | Types.Var v as t -> Option.value (List.assoc_opt v subst) ~default:t
-    | t -> t
-  in
-  let num = function
-    | Known _ as n -> n
-    | n -> (
-        match Infer.map_type var (type_told n) with
-        | Con (c, []) when Num.is_name c -> Known (Num.of_name c)
-        | Var v -> Hidden v
-        | t -> Other t)
-  in
   match typed with
-  | Type t -> (Type (Infer.map_type var t) : typed)
-  | Literal n -> Literal (num n)
-  | Use ns -> Use (List.map num ns)
+  | Type t -> (Type (with_types subst t) : typed)
+  | Literal n -> Literal (told_with subst n)
+  | Use ns -> Use (List.map (told_with subst) ns)
   | t -> t
 
-(* The clause a match on types takes for a value of type [t], and the types in
-   the clause's own, once [t] is known. *)
-let clause_for t clauses =
-  let outline = Infer.outline !types in
-  let taken ((q : pattern), _) =
-    match q.takes with Some (t', _) -> outline t' = outline t | None -> true
-  in
-  match List.find_opt taken clauses with
-  | Some (({ takes = Some (t', _); _ }, _) as c) -> Some (c, bind_types ~vars:true [] t' t)
-  | Some c -> Some (c, [])
-  | None -> None
+(* The clause a match on types takes, and the types in the clause's own, once
+   what it goes by of its value's type, as [ty] gives it, is known. *)
+let rec clause_for ty = function
+  | [] -> None
+  | (({ takes = None; _ } : pattern), _) as c :: _ -> Some (c, [])
+  | ({ takes = Some (value, takes); _ }, _) as c :: rest -> (
+      let value = retype ty value and takes = retype ty takes in
+      let shape n args =
+        match Infer.Env.find_opt n !types with
+        | Some { Infer.shape = Some t; holds_itself = true; _ } -> Some (given args t)
+        | _ -> None
+      in
+      match Types.fit ~shape value takes with
+      | Some ([], own) -> Some (c, own)
+      | Some _ -> None
+      | None -> clause_for ty rest)
 
 let on_types clauses = List.exists (fun ((q : pattern), _) -> q.takes <> None) clauses
 
@@ -270,8 +246,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
         let n' = made_name n in
         let takes =
           Option.map
-            (fun (t, kinds) ->
-              ((match ty (Type t) with Type t -> t | _ -> t), kinds))
+            (fun (value, takes) -> (retype ty value, retype ty takes))
             q.takes
         in
         ( (n, fun (v : expr) -> { v with kind = Var n'; typed = ty v.typed }) :: env,
@@ -300,12 +275,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   in
   let taken =
     match e.kind with
-    | Match { scrutinee; clauses } when on_types clauses -> (
-        match ty scrutinee.typed with
-        | Type (Var _) | Untyped -> None
-        | Type t -> clause_for t clauses
-        | Literal n | Use [ n ] -> clause_for (type_told n) clauses
-        | _ -> None)
+    | Match { clauses; _ } when on_types clauses -> clause_for ty clauses
     | _ -> None
   in
   match e.kind with

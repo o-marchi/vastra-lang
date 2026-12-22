@@ -18,9 +18,9 @@ let global ev span key =
   | Some cell -> cell
   | None -> internal span ("unknown name " ^ key)
 
-(* A local holds each number type the running generic function was told,
-   under a name no program can write. The names are made once: [num] runs
-   for every literal in generic code. *)
+(* A local holds each type the running generic function was told, under a name
+   no program can write. The names are made once: [num] runs for every literal
+   in generic code. *)
 let told =
   let names = Dynarray.create () in
   fun v ->
@@ -29,19 +29,30 @@ let told =
     done;
     Dynarray.get names v
 
-let num span locals : Ast.num -> Num.t = function
-  | Known t -> t
-  | Other _ -> Int (* no literal has this type, so nothing reads it *)
+(* [t], with the types told to the functions around it. *)
+let type_ locals t =
+  let var = function
+    | Types.Var v as t -> (
+        match List.assoc_opt (told v) locals with
+        | Some (Told n) -> Ast.type_told n
+        | _ -> t)
+    | t -> t
+  in
+  if Types.has_var t then Types.map_type var t else t
+
+let num span locals : Ast.num -> Ast.num = function
+  | Known _ as n -> n
+  | Other t -> Ast.told_with [] (Other (type_ locals t))
   | Hidden v -> (
       match List.assoc_opt (told v) locals with
-      | Some (Told t) -> t
-      | _ -> internal span "a number type no one told")
+      | Some (Told n) -> n
+      | _ -> internal span "a type no one told")
 
-(* The number types a generic name is used at. *)
+(* The types a generic name is used at. *)
 let types (e : Ast.expr) locals =
   match e.typed with Use ns -> List.map (num e.span locals) ns | _ -> []
 
-(* A function generic over number waits for the types it is used at. *)
+(* A function generic over what it is told waits for the types it is used at. *)
 let generic (fn : Ast.expr) locals closure =
   match fn.typed with
   | Generic vars ->
@@ -49,14 +60,20 @@ let generic (fn : Ast.expr) locals closure =
         (fun types -> closure (List.map2 (fun v t -> (told v, Told t)) vars types @ locals))
   | _ -> closure locals
 
+(* Whether the clause of a match on types takes its value. *)
+let taken ev locals (value, takes) =
+  let shape n args =
+    match Env.find_opt ("'" ^ n) !(ev.globals) with
+    | Some { contents = Told n } -> Some (Types.given args (Ast.type_told n))
+    | _ -> None
+  in
+  Types.fit ~shape (type_ locals value) (type_ locals takes) <> None
+
 (* The bindings [p] makes when it matches [v], innermost first. *)
 let rec matches (p : Ast.pattern) v binds =
   match (p.pat, v) with
   | PWild, _ -> Some binds
-  | PVar name, _ ->
-      let taken (_, kinds) = List.mem (kind v) kinds in
-      if Option.fold p.takes ~none:true ~some:taken then Some ((name, v) :: binds)
-      else None
+  | PVar name, _ -> Some ((name, v) :: binds)
   | PInt a, v -> if is_whole a v then Some binds else None
   | PStr a, Str b -> if a = b then Some binds else None
   | PBool a, Bool b -> if a = b then Some binds else None
@@ -261,7 +278,9 @@ and run ev (e : Ast.expr) locals =
       let v = here scrutinee in
       match
         List.find_map
-          (fun (p, body) -> Option.map (fun b -> (b, body)) (matches p v []))
+          (fun ((p : Ast.pattern), body) ->
+            if not (Option.fold p.takes ~none:true ~some:(taken ev locals)) then None
+            else Option.map (fun b -> (b, body)) (matches p v []))
           clauses
       with
       | Some (binds, body) -> run ev body (binds @ locals)

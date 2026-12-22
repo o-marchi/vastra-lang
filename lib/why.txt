@@ -275,13 +275,28 @@ that type in it, and a call with another type is refused.
       [n::Int    (str "number " (inc n))]))
   (describe true)                   ; refused: a String or an Int
 
-A match sees what a value is, not what it holds: an empty vector doesn't say
-what it is a vector of. So two clauses can't take vectors, and before a clause
-for the rest a type leaves open what is inside, with _.
+The first clause whose type is the value's takes it. A map's type is its keys
+and what each holds, and | _ after them lets it have others.
 
-  (match v [xs::[Int] 1] [xs::[String] 2])  ; refused: both are vectors
-  (match v [xs::[Int] 1] [_ 2])             ; refused: only some vectors
-  (match v [xs::[_] 1] [_ 2])
+  (type Person {:name String :age Int})
+  (fn who [v]
+    (match v
+      [p::Person             (str (:name p) " is a person")]
+      [n::{:name String | _} (str "something called " (:name n))]
+      [_                     "no name"]))
+  (who {:name "Ana" :age 42})             ; "Ana is a person"
+  (who {:name "Acme" :industry "Steel"})  ; "something called Acme"
+  (who {:name 7})                         ; "no name"
+
+So a clause that takes fewer values comes before one that takes them too. And
+before a clause for the rest, a _ in a type is any type.
+
+  (match v [n::{:name String | _} 1] [p::Person 2])  ; refused: 1 is a Person's
+  (match v [xs::[_] (reduce + 0 xs)] [_ 0])          ; refused: only some vectors
+  (match v [xs::[Int] (reduce + 0 xs)] [_ 0])
+
+An empty vector or a None that nothing says more of is what the first clause
+that can take it asks for.
 
 A name holds one type, so one given such a function says which.
 

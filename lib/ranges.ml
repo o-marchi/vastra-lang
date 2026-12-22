@@ -160,7 +160,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   each walk entries;
   let known = function
     | Hidden v -> Hashtbl.find_opt told v
-    | n -> Some (Rewrite.type_told n)
+    | n -> Some (type_told n)
   in
   let rec fix () =
     let grew = ref false in
@@ -188,7 +188,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     in
     match e.typed with
     | Literal (Hidden v) | Use [ Hidden v ] -> Hashtbl.find_opt told v
-    | _ -> Option.map (Infer.map_type at) (type_of e)
+    | _ -> Option.map (Types.map_type at) (type_of e)
   in
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)
   let records = Hashtbl.create 16 in

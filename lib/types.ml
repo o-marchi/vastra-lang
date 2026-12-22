@@ -3,16 +3,19 @@
 (* Constraints on type variables, from most to least specific: a whole number
    is a number, a number is comparable, a comparable type is equatable.
    A child of html is an element of that html, a String, or a vector of
-   children. A match on types asks its value for one of them, or, when it ends
-   with a clause for the rest, for any type, met by what else is asked of it. *)
+   children. [Asked (k, asks)]: what matches on types go by, met besides by [k]. *)
 type constr =
   | Integer
   | Number
   | Comparable
   | Equatable
   | Child of t
-  | One_of of t list
-  | Any of constr option
+  | Asked of constr option * asked list
+
+(* What a match on types asks: which of the types its clauses take is the type
+   of its [value], which holds the constrained variable. It is one of them,
+   unless the match ends with a clause for the rest. *)
+and asked = { value : t; takes : t list; rest : bool }
 
 and t =
   | Var of int
@@ -54,14 +57,122 @@ let plain = con "plain"
 
 let vector a = Con ("Vector", [ a ])
 
+(* The rest of a row, whatever it is. *)
+let others = Gen (-1)
+
+let rec map_type f = function
+  | Con (n, args) -> Con (n, Util.map_in_order (map_type f) args)
+  | Fun (ps, r, e) ->
+      let ps = Util.map_in_order (map_type f) ps in
+      let r = map_type f r in
+      Fun (ps, r, map_type f e)
+  | Record row -> Record (map_type f row)
+  | Row_extend (k, fld, rest) ->
+      let fld = map_type f fld in
+      Row_extend (k, fld, map_type f rest)
+  | ty -> f ty
+
+(* The variables of a type, each as often as it is there. *)
+let rec variables_in = function
+  | Var v -> [ v ]
+  | Con (_, ts) -> List.concat_map variables_in ts
+  | Fun (ps, r, e) -> List.concat_map variables_in (ps @ [ r; e ])
+  | Record r -> variables_in r
+  | Row_extend (_, t, rest) -> variables_in t @ variables_in rest
+  | _ -> []
+
+let rec has_var = function
+  | Var _ -> true
+  | Con (_, ts) -> List.exists has_var ts
+  | Fun (ps, r, _) -> List.exists has_var (r :: ps)
+  | Record r -> has_var r
+  | Row_extend (_, t, rest) -> has_var t || has_var rest
+  | _ -> false
+
+(* A row's keys and their types, and what follows them. *)
+let rec fields = function Row_extend (k, t, rest) -> (k, t) :: fields rest | _ -> []
+let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t
+
+(* Whether a clause that takes [clause] can take a value of type [value]: what
+   each part of [value] not known yet must be for it, and what each variable of
+   the clause is, one type wherever it is. [shape]: the map a named map that
+   holds itself is. *)
+let fit ~shape value clause =
+  let unknown = ref [] and own = ref [] in
+  let must part t =
+    unknown := (part, t) :: !unknown;
+    true
+  in
+  (* [met]: the named maps opened. [parts]: what is compared are two parts of
+     the value, where a variable of the clause is. *)
+  let rec go ?(parts = false) met value clause =
+    let go = go ~parts in
+    let all xs ys = List.length xs = List.length ys && List.for_all2 (go met) xs ys in
+    match (value, clause) with
+    | _ when parts && value = clause -> true
+    | _, (Var _ | Gen _) when parts -> must clause value
+    | _, (Var v | Gen v) -> (
+        match List.assoc_opt v !own with
+        | Some t -> same met value t
+        | None ->
+            own := (v, value) :: !own;
+            true)
+    | (Var _ | Gen _), _ -> must value clause
+    | Con (("Vector" | "Buffer"), [ a ]), Con (("Vector" | "Buffer"), [ b ]) -> go met a b
+    | Con (a, xs), Con (b, ys) when a = b -> all xs ys
+    | (Con _, _ | _, Con _) when List.mem (value, clause) met -> true
+    | Con (n, xs), _ when shape n xs <> None ->
+        go ((value, clause) :: met) (Option.get (shape n xs)) clause
+    | _, Con (n, ys) when shape n ys <> None ->
+        go ((value, clause) :: met) value (Option.get (shape n ys))
+    | Fun (ps, r, e), Fun (qs, s, f) -> all (e :: r :: ps) (f :: s :: qs)
+    | Record a, Record b -> go met a b
+    | (Row_empty | Row_extend _), (Row_empty | Row_extend _) -> (
+        let has = fields value and asks = fields clause in
+        let without other = List.filter (fun (k, _) -> not (List.mem_assoc k other)) in
+        let row = List.fold_right (fun (k, t) rest -> Row_extend (k, t, rest)) in
+        let shared (k, t) =
+          match List.assoc_opt k has with Some v -> go met v t | None -> true
+        in
+        let more = without asks has and missing = without has asks in
+        let last = tail value and closed = tail clause = Row_empty in
+        List.for_all shared asks
+        &&
+        match (missing, last) with
+        | [], _ when not closed -> go met (row more last) (tail clause)
+        | [], Row_empty -> more = []
+        | _, Row_empty -> false
+        | _ ->
+            (more = [] || not closed)
+            && must last (row missing (if closed then Row_empty else others)))
+    | _ -> false
+  and same met a b = go ~parts:true met a b in
+  let its = function
+    | (Var v | Gen v) as t -> Option.value (List.assoc_opt v !own) ~default:t
+    | t -> t
+  in
+  let holds_itself = function
+    | Var v, t -> List.mem v (variables_in t)
+    | _ -> false
+  in
+  if not (go [] value clause) then None
+  else
+    let unknown = List.rev_map (fun (part, t) -> (part, map_type its t)) !unknown in
+    if List.exists holds_itself unknown then None else Some (unknown, !own)
+
+(* [t] with a type's parameters, [Gen i], replaced by [args]. *)
+let given args = map_type (function Gen i -> List.nth args i | t -> t)
+
 (* Of two constraints on one variable, the more specific. *)
 let stronger a b = if a < b then a else b
 
-let number = function Some (Integer | Number) -> true | _ -> false
+let number = function
+  | Some (Integer | Number | Asked (Some (Integer | Number), _)) -> true
+  | _ -> false
 
 (* A generic function is told the types of its number variables, as a literal
-   of that type needs it at run time, and those a match in it asks for. *)
-let told k = number k || match k with Some (One_of _ | Any _) -> true | _ -> false
+   of that type needs it at run time, and those a match in it goes by. *)
+let told = function Some (Integer | Number | Asked _) -> true | _ -> false
 
 (* Names variables in order of appearance: a, b, ... for types, r, s, ... for
    rows, number, comparable, ... for constrained ones. One namer per message
@@ -80,11 +191,36 @@ let namer ?(plain = false) ?(constr_of = fun _ -> None) ?(shown = Fun.id) () =
     plain;
     names = Hashtbl.create 8;
     counts = Hashtbl.create 4;
-    (* That a match asks for any type is not shown: it takes them all. *)
-    constr_of = (fun t -> match constr_of t with Some (Any k) -> k | k -> k);
+    constr_of;
     shown;
     given = [];
   }
+
+(* The types a match lets [ty], or a variable in it, be: what is shown for it. *)
+let one_of n ty =
+  let vars = ref [] in
+  let see = function
+    | (Var _ | Gen _) as v ->
+        vars := v :: !vars;
+        v
+    | t -> t
+  in
+  ignore (map_type see ty);
+  let asked { value; takes; rest } =
+    let each = List.filter_map (fit ~shape:(fun _ _ -> None) value) takes in
+    let each = List.map fst each in
+    if rest || List.mem [] each then None
+    else if value = ty then Some takes
+    else
+      let at = List.filter_map (fun (v, t) -> if v = ty then Some t else None) in
+      match List.concat_map at each with
+      | [] -> None
+      | ts ->
+          let add ts t = if List.mem t ts then ts else ts @ [ t ] in
+          Some (List.fold_left add [] ts)
+  in
+  let asks v = match n.constr_of v with Some (Asked (_, asks)) -> asks | _ -> [] in
+  List.find_map asked (List.concat_map asks !vars)
 
 (* Notes the acting variables of the functions [ty] takes, in what [n] shows. *)
 let rec takes n ?(given = false) = function
@@ -111,35 +247,40 @@ let arrow n = function
    integer, the literals that make it; what else a constraint allows is said
    in words. *)
 let rec plain_name n v =
-  match n.constr_of v with
-  | Some ((Number | Integer | One_of _) as k) -> constr_name n k
+  match (one_of n v, n.constr_of v) with
+  | Some ts, _ -> union n ts
+  | _, (Some (Number | Integer | Asked (Some (Number | Integer), _)) as k) ->
+      constr_name k
   | _ -> "_"
 
-and constr_name n = function
-  | Integer -> "integer"
-  | Number -> "number"
-  | Comparable -> "comparable"
-  | Equatable -> "equatable"
-  | Child _ -> "child"
-  | One_of ts ->
-      String.concat "|" (Util.map_in_order (fun t -> Pretty.flat (doc_with n t)) ts)
-  | Any k -> Option.fold k ~none:"_" ~some:(constr_name n)
+and constr_name = function
+  | Some Integer -> "integer"
+  | Some Number -> "number"
+  | Some Comparable -> "comparable"
+  | Some Equatable -> "equatable"
+  | Some (Child _) -> "child"
+  | Some (Asked (k, _)) -> constr_name k
+  | None -> "_"
+
+and union n ts =
+  String.concat "|" (Util.map_in_order (fun t -> Pretty.flat (doc_with n t)) ts)
 
 and var_name n v row =
   match Hashtbl.find_opt n.names v with
   | Some name -> name
   | None when n.plain -> plain_name n v
   | None ->
-      let constrained = n.constr_of v in
+      let one_of = if row then None else one_of n v in
       (* A word (?log, number) is numbered from its second use; letters run on. *)
       let pool, word =
-        match (v, constrained) with
-        | Unknown (_, state), _ ->
+        match (v, one_of, n.constr_of v) with
+        | Unknown (_, state), _, _ ->
             let i = Option.fold (String.rindex_opt state '/') ~none:0 ~some:succ in
             ("?" ^ String.sub state i (String.length state - i), true)
-        | _, None ->
+        | _, Some ts, _ -> (union n ts, true)
+        | _, _, (None | Some (Asked (None, _))) ->
             ((if row then "rstuvwxyz" else "abcdefghijklmnopq"), false)
-        | _, Some k -> (constr_name n k, true)
+        | _, _, k -> (constr_name k, true)
       in
       let i = Option.value (Hashtbl.find_opt n.counts pool) ~default:0 in
       Hashtbl.replace n.counts pool (i + 1);
@@ -147,7 +288,7 @@ and var_name n v row =
         if word then
           if i = 0 then pool
           else
-            (match constrained with Some (One_of _) -> "(" ^ pool ^ ")" | _ -> pool)
+            (if one_of = None then pool else "(" ^ pool ^ ")")
             ^ string_of_int i
         else
           let round = i / String.length pool in
@@ -169,6 +310,7 @@ and doc_with n ty : Pretty.t =
       | Some (Child h) -> doc_with n h
       | _ -> Text (plain_name n ty))
   | Var _ | Gen _ | Unknown _ -> Text (var_name n ty false)
+  | (Con _ | Record _) when one_of n ty <> None -> Text (var_name n ty false)
   | Con (name, []) -> Text (n.shown name)
   | Con (name, args) -> (
       (* A vector's type is written like a vector: [Int]. *)
@@ -200,15 +342,11 @@ let show_with n ty =
   takes n ty;
   Pretty.flat (doc_with n ty)
 
-(* A row's keys and their types. *)
-let rec fields = function Row_extend (k, t, rest) -> (k, t) :: fields rest | _ -> []
-
 (* Two types with the fields that match written …, to show where they differ:
    each run of matching fields is one …. *)
 let rec differ n a b =
   takes n a;
   takes n b;
-  let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t in
   let rec join = function
     | [] -> ""
     | [ x ] -> x

@@ -1072,6 +1072,15 @@ and run_types s st members =
         Env.add c.ctor_name (ref value) vs)
       st.values ctors
   in
+  (* A match on types opens a named map that holds itself, under a name no
+     program can write. *)
+  let shape key (d : Infer.typedef) values =
+    match d.shape with
+    | Some t when d.holds_itself ->
+        Env.add ("'" ^ key) (ref (Value.Told (Other (Infer.current env t)))) values
+    | _ -> values
+  in
+  let values = Env.fold shape env.types values in
   s.globals := values;
   let one st ((text, (node : Reader.node), top), (name, params, _, shape)) =
     let name : Ast.binding = name in

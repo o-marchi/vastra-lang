@@ -2741,11 +2741,17 @@
     "stderr": "",
     "stdout": "describe : (-> String|Int String)\n\"text Ana\" : String\n\"number 43\" : String\n[\"number 2\" \"number 3\"] : [String]\ndescribe-it : (-> String|Int String)\n\"text Ana\" : String\n\"number 43\" : String\n"
   },
+  "match-on-types-and-a-map-that-can-be-two": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: this map can be {:name String, :barks (Option Int)} or {:name String, :purrs (Option Int)}\n  | (pet {:name \"Rex\"})\n  |      ^^^^^^^^^^^^^\n  = it lacks only optional keys of each: write one of them, or give a name its type first, as (let x::Type ...)\n",
+    "stdout": "vastra> type Dog\nvastra> type Cat\nvastra> pet : (-> {:name String, :barks (Option Int)}|{:name String, :purrs (Option Int)} String)\nvastra> \"dog\" : String\nvastra> vastra> rex : {:name String, :purrs (Option Int)}\nvastra> \"cat\" : String\nvastra> vastra> \n"
+  },
   "match-on-types-and-a-name-holding-one": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: the type of `f` is not fully known\n  | (let f describe)\n  |      ^\n  = a match takes several types there, and a name holds one: write the type on it, as f::T\ntype error: `*2` takes an Int, and this is a String\n  | (*2 \"z\")\n  |     ^^^\n  = in argument 1 of `*2`\n",
-    "stdout": "vastra> describe : (-> String|Int String)\nvastra> vastra> f : (-> Int String)\nvastra> \"number\" : String\nvastra> #<fn describe> : (-> String|Int String)\nvastra> \"number\" : String\nvastra> vastra> vastra> \n"
+    "stderr": "type error: the type of `f` is not fully known\n  | (let f describe)\n  |      ^\n  = a match takes several types there, and a name holds one: write the type on it, as f::T\ntype error: `*2` takes a String, and this is a number\n  | (*2 3)\n  |     ^\n  = in argument 1 of `*2`\n",
+    "stdout": "vastra> describe : (-> String|Int String)\nvastra> vastra> f : (-> Int String)\nvastra> \"number\" : String\nvastra> #<fn describe> : (-> String|Int String)\nvastra> \"text\" : String\nvastra> vastra> vastra> \n"
   },
   "match-on-types-checks-a-function-nothing-calls": {
     "exit": 1,
@@ -2770,6 +2776,36 @@
     "mode": "file",
     "stderr": "",
     "stdout": "module app\n\"x\" : String\n\"?\" : String\n\"glad\" : String\n"
+  },
+  "match-on-types-of-a-map-that-holds-itself": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type (Tree a)\nkind : (-> a String)\n\"numbers 0\" : String\n\"numbers 1\" : String\n\"a tree 1\" : String\n\"no tree\" : String\nt : (Tree Int)\n\"numbers 0\" : String\n\"the rest\" : String\n"
+  },
+  "match-on-types-of-a-number-written": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Point\nplace : (-> {:x Float, :y Float}|U8|String String)\n\"1.0,2.0\" : String\n\"byte 3\" : String\nwhole : (-> a String)\n\"int\" : String\n\"float\" : String\n"
+  },
+  "match-on-types-of-a-part": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Person\nwho : (-> a String)\naged : (-> a b String)\n\"a person\" : String\n\"a name\" : String\n\"no name\" : String\nnamed : (-> {:name a | r} String)\n\"Ana: a person\" : String\n\"Acme: a name\" : String\n\"7: no name\" : String\n[\"Bo: a name\"] : [String]\nsame : (-> a String)\nboth : (-> {:a a | r} String)\n\"1same\" : String\n\"1not\" : String\n[\"1not\"] : [String]\nnear : (-> a (-> b String))\n\"same\" : String\n\"not\" : String\n[\"same\"] : [String]\n"
+  },
+  "match-on-types-of-maps-from-another-module": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\n\"a person\" : String\n\"no person\" : String\naged : (-> a String)\n\"a person\" : String\n\"no person\" : String\nmine : (-> a String)\n\"Bo\" : String\n\"not one\" : String\n"
+  },
+  "match-on-types-of-maps-redefined": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `aged` takes an Int, and this is a String\n  | (aged \"Ana\" \"old\")\n  |             ^^^^^\n  = in argument 2 of `aged`\n",
+    "stdout": "vastra> who : (-> a String)\nvastra> aged : (-> a b String)\nvastra> \"Ana\" : String\nvastra> type Person\nvastra> who : (-> a String)\nvastra> \"a person\" : String\nvastra> \"Ana\" : String\nvastra> who : (-> {:name String, :age Int}|String String)\nvastra> vastra> \"a person\" : String\nvastra> vastra> \n"
   },
   "match-on-types-of-numbers": {
     "exit": 0,
@@ -2804,8 +2840,8 @@
   "match-on-types-refusals": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: this clause can never match\n  | (fn two [v] (match v [a::[Int] 1] [b::[String] 2]))\n  |                                    ^^^^^^^^^^^\n  = a clause before it takes the same values: a match sees that a value is a vector, not what it holds\ntype error: this clause must take every vector, and it takes only some\n  | (fn some-of [v] (match v [xs::[Int] 1] [_ 2]))\n  |                           ^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause must take every map, and it takes only some\n  | (fn named [v] (match v [p::{:name String | _} (:name p)] [_ \"\"]))\n  |                         ^^^^^^^^^^^^^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause must take every function, and it takes only some\n  | (fn called [v] (match v [f::(-> _ _) 1] [_ 2]))\n  |                          ^^^^^^^^^^^\n  = the last clause makes the match take any type: to say more about one, write a clause for each type it takes instead\ntype error: this clause can never match\n  | (fn known [v] (match (inc v) [s::String 1] [n::Int 2]))\n  |                               ^^^^^^^^^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match 3 [n::Int n] [_ 0])\n  |                      ^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match 3 [x::Float x] [_ 0.0])\n  |           ^^^^^^^^\n  = the value matched is an Int\ntype error: this pattern matches an Int or a String, and the value matched is a Bool\n  | (match true [n::Int n] [s::String 0])\n  |              ^^^^^^\nname error: unknown type `Strin`\n  | (fn misspelt [v] (match v [s::Strin s] [n::Int \"n\"]))\n  |                               ^^^^^\n  try: (fn misspelt [v] (match v [s::String s] [n::Int \"n\"]))\ntype error: `a` stands for any type, so this clause takes every value\n  | (fn any [v] (match v [x::a \"any\"] [n::Int \"n\"]))\n  |                       ^^^^\n  = write the name alone, in the last clause\ntype error: this would need a type that contains itself\n  | (fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))\n  |     ^^^\n  = `sum` is used recursively with a different type\n",
-    "stdout": "vastra> vastra> A match tells types apart when each clause is a name with its type, and a\nlast clause may be a name alone or _, for the rest. The function takes just\nthose types: each clause is checked where it is written, with its name being\nthat type in it, and a call with another type is refused.\n\n  (fn describe [v]\n    (match v\n      [s::String (str \"text \" s)]\n      [n::Int    (str \"number \" (inc n))]))\n  (describe true)                   ; refused: a String or an Int\n\nA match sees what a value is, not what it holds: an empty vector doesn't say\nwhat it is a vector of. So two clauses can't take vectors, and before a clause\nfor the rest a type leaves open what is inside, with _.\n\n  (match v [xs::[Int] 1] [xs::[String] 2])  ; refused: both are vectors\n  (match v [xs::[Int] 1] [_ 2])             ; refused: only some vectors\n  (match v [xs::[_] 1] [_ 2])\n\nA name holds one type, so one given such a function says which.\n\n  (let f describe)                  ; refused\n  (let f::(-> Int String) describe)\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+    "stderr": "type error: `describe` takes a map {:name String, :age Int} or a map {:name String, :industry String}, and this is a map {:name String}\n  | (describe {:name \"Ana\"})\n  |           ^^^^^^^^^^^^^\n  = in argument 1 of `describe`\ntype error: `describe` takes a map {:name String, :age Int} or a map {:name String, :industry String}, and this is a map {:name String, :age number, :industry String}\n  | (describe {:name \"Ana\" :age 42 :industry \"Steel\"})\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `describe`\ntype error: `describe` takes a map {:name String, :age Int} or a map {:name String, :industry String}, and this is a map {:name String, :aeg number}\n  | (describe {:name \"Ana\" :aeg 42})\n  |           ^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `describe`\ntype error: this clause can never match\n  | (fn late [v] (match v [n::{:name String | _} (:name n)] [p::Person \"a person\"]))\n  |                                                          ^^^^^^^^^\n  = the one for {:name String | _} comes first, and takes these values too: put this one before it\ntype error: this clause can never match\n  | (fn again [v] (match v [p::Person 1] [q::{:age Int :name String} 2]))\n  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the one for Person comes first, and takes these values too\ntype error: this clause must take every [_], and it takes only [number]\n  | (fn total [v] (match v [xs::[_] (reduce + 0 xs)] [_ 0]))\n  |                         ^^^^^^^\n  = each _ is any type, as the last clause takes the values this one doesn't: write here the type it needs\ntype error: this clause must take every {:name _ | _}, and it takes only {:name _, :age number ...}\n  | (fn aged [v] (match v [p::{:name _ | _} (inc (:age p))] [_ 0]))\n  |                        ^^^^^^^^^^^^^^^^\n  = each _ is any type, as the last clause takes the values this one doesn't: write here the type it needs\ntype error: this clause can never match\n  | (fn known [v] (match (inc v) [s::String 1] [n::Int 2]))\n  |                               ^^^^^^^^^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match 3 [n::Int n] [_ 0])\n  |                      ^\n  = the value matched is an Int\ntype error: this clause can never match\n  | (match {:name \"Ana\" :age 42} [c::Company 1] [_ 2])\n  |                               ^^^^^^^^^^\n  = the value matched is a map {:name String, :age number}\ntype error: this pattern matches an Int or a String, and the value matched is a Bool\n  | (match true [n::Int n] [s::String 0])\n  |              ^^^^^^\nname error: unknown type `Strin`\n  | (fn misspelt [v] (match v [s::Strin s] [n::Int \"n\"]))\n  |                               ^^^^^\n  try: (fn misspelt [v] (match v [s::String s] [n::Int \"n\"]))\ntype error: `a` stands for any type, so this clause takes every value\n  | (fn any [v] (match v [x::a \"any\"] [n::Int \"n\"]))\n  |                       ^^^^\n  = write the name alone, in the last clause\ntype error: this would need a type that contains itself\n  | (fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))\n  |     ^^^\n  = `sum` is used recursively with a different type\n",
+    "stdout": "vastra> type Person\nvastra> type Company\nvastra> describe : (-> {:name String, :age Int}|{:name String, :industry String} String)\nvastra> vastra> vastra> vastra> vastra> A match tells types apart when each clause is a name with its type, and a\nlast clause may be a name alone or _, for the rest. The function takes just\nthose types: each clause is checked where it is written, with its name being\nthat type in it, and a call with another type is refused.\n\n  (fn describe [v]\n    (match v\n      [s::String (str \"text \" s)]\n      [n::Int    (str \"number \" (inc n))]))\n  (describe true)                   ; refused: a String or an Int\n\nThe first clause whose type is the value's takes it. A map's type is its keys\nand what each holds, and | _ after them lets it have others.\n\n  (type Person {:name String :age Int})\n  (fn who [v]\n    (match v\n      [p::Person             (str (:name p) \" is a person\")]\n      [n::{:name String | _} (str \"something called \" (:name n))]\n      [_                     \"no name\"]))\n  (who {:name \"Ana\" :age 42})             ; \"Ana is a person\"\n  (who {:name \"Acme\" :industry \"Steel\"})  ; \"something called Acme\"\n  (who {:name 7})                         ; \"no name\"\n\nSo a clause that takes fewer values comes before one that takes them too. And\nbefore a clause for the rest, a _ in a type is any type.\n\n  (match v [n::{:name String | _} 1] [p::Person 2])  ; refused: 1 is a Person's\n  (match v [xs::[_] (reduce + 0 xs)] [_ 0])          ; refused: only some vectors\n  (match v [xs::[Int] (reduce + 0 xs)] [_ 0])\n\nAn empty vector or a None that nothing says more of is what the first clause\nthat can take it asks for.\n\nA name holds one type, so one given such a function says which.\n\n  (let f describe)                  ; refused\n  (let f::(-> Int String) describe)\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "match-on-types-refuses-another-type": {
     "exit": 1,
@@ -2819,11 +2855,29 @@
     "stderr": "",
     "stdout": "module say\nsay : (-> String|Int (Task String))\n#<task> : (Task String)\n#<task> : (Task String)\n"
   },
+  "match-on-types-supplies-optional-keys": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Person\ntype Pet\nlabel : (-> {:name String, :age (Option Int)}|{:name String, :owner {:name String, :age (Option Int)}}|{:size (Option Int), :colour String | r} String)\n\"Ana None\" : String\n\"Ana (Some 42)\" : String\n\"Rex of {:name \\\"Ana\\\", :age None}\" : String\n\"red None\" : String\n\"red (Some 3)\" : String\n"
+  },
+  "match-on-types-tells-maps-apart": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Person\ntype Company\ndescribe : (-> {:name String, :age Int}|{:name String, :industry String} String)\n\"Ana is 42\" : String\n\"Acme makes Steel\" : String\n[\"Bo is 7\"] : [String]\ntype Job\nwork : (-> {:name String, :job {:title String}}|{:name String, :job String} String)\n\"Weaver\" : String\n\"Dyer\" : String\nwho : (-> a String)\n\"Ana is a person\" : String\n\"something called Acme\" : String\n\"something called Ana\" : String\n\"no name\" : String\n\"no name\" : String\npair : (-> {:a a, :b a}|{:a b, :b c} String)\n\"same {:a 1, :b 2}\" : String\n\"two {:a 1, :b true}\" : String\n"
+  },
+  "match-on-types-tells-what-is-inside": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "holds : (-> a String)\n\"adds to 3\" : String\n\"starts with (Some \\\"a\\\")\" : String\n\"counts 3\" : String\n\"1 of something\" : String\n\"maybe 3\" : String\n\"some true\" : String\n\"gives 4\" : String\n\"gives {:n 3}\" : String\n\"the rest\" : String\n\"adds to 0\" : String\n\"maybe 1\" : String\n[\"adds to 0\" \"adds to 1\"] : [String]\n"
+  },
   "match-on-types-that-nothing-decides": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "unused : (-> number)\n3 : Int\n[] : [String]\n\"none\" : String\n"
+    "stdout": "unused : (-> number)\n3 : Int\n[] : [String]\n\"none\" : String\nsame : (-> a String)\npair : (-> a String)\n\"no pair\" : String\ninside : (-> {:a [a] | r}|{:a Int} String)\n[] : [String]\n"
   },
   "match-on-types-with-a-clause-for-the-rest": {
     "exit": 0,

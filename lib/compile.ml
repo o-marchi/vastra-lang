@@ -47,6 +47,35 @@ let generic (fn : expr) code =
         code
   | _ -> code
 
+(* Where the code in a function finds the type it is told for [v]. *)
+let hidden v = "'" ^ string_of_int v
+(* A type, as the program carries it; [env] says which it is told. *)
+let rec type_code env (t : Types.t) =
+  let each ts = "[ " ^ String.concat "; " (List.map (type_code env) ts) ^ " ]" in
+  match t with
+  | Var v when List.mem_assoc (hidden v) env -> p "(Ast.type_told %s)" (told v)
+  | Var v -> p "(Types.Var %d)" v
+  | Gen i -> p "(Types.Gen (%d))" i
+  | Con (c, ts) -> p "(Types.Con (%S, %s))" c (each ts)
+  | Fun (ps, r, e) ->
+      p "(Types.Fun (%s, %s, %s))" (each ps) (type_code env r) (type_code env e)
+  | Record r -> p "(Types.Record %s)" (type_code env r)
+  | Row_empty -> "Types.Row_empty"
+  | Row_extend (k, t, r) ->
+      p "(Types.Row_extend (%S, %s, %s))" k (type_code env t) (type_code env r)
+  | Unknown (u, name) -> p "(Types.Unknown (%d, %S))" u name
+
+(* The map a named one that holds itself is, for a match on types. *)
+let shapes types =
+  let shape (n, (d : Infer.typedef)) =
+    match d.shape with
+    | Some t when d.holds_itself ->
+        [ p "%S -> Some (Types.given args %s)" n (type_code [] t) ]
+    | _ -> []
+  in
+  let each = List.concat_map shape (Infer.Env.bindings types) @ [ "_ -> None" ] in
+  p "let shape n args = match n with %s\n" (String.concat " | " each)
+
 (* Small enough for an int on every target (js_of_ocaml's ints have 32 bits). *)
 let z n =
   if Z.numbits n < 31 then p "(Z.of_int (%d))" (Z.to_int n)
@@ -963,7 +992,7 @@ let unique_vars entries =
         (match e.kind with
         | Match m when Rewrite.on_types m.clauses ->
             let clause ((q : pattern), b) =
-              let takes = Option.map (fun (t, kinds) -> (shift t, kinds)) q.takes in
+              let takes = Option.map (fun (t, u) -> (shift t, shift u)) q.takes in
               ({ q with takes }, b)
             in
             e.kind <- Match { m with clauses = List.map clause m.clauses }
@@ -981,6 +1010,12 @@ let unique_vars entries =
       List.iter (walk renumber) exprs;
       offset := k + !high + 1)
     entries
+
+(* What the code in [fn] finds: the types it is told too. *)
+let telling (fn : expr) env =
+  match fn.typed with
+  | Generic vars -> List.map (fun v -> (hidden v, (told v, RValue))) vars @ env
+  | _ -> env
 
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     ?(types = Infer.Env.empty) ?(worked = fun _ -> None) entries =
@@ -1114,7 +1149,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           type_of l.body )
   in
   (* The type variables a function a let names is generic in: each use gives
-     them types of its own, so they appear nowhere outside the function. Any
+     them types of its own, so they appear nowhere outside the function. A
+     clause of a match on types is generic in those it is written with. Any
      other variable left at the end of a map's type stands for no keys, since
      nothing adds one to the keys a map was written with. *)
   let count table (e : expr) =
@@ -1132,6 +1168,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     go e
   in
   let everywhere = Hashtbl.create 256 and functions = ref [] in
+  let generalized = Hashtbl.create 64 in
+  let is_generalized v = Hashtbl.replace generalized v () in
   let rec walk (e : expr) =
     (match e.kind with
     | Let { bindings; _ } ->
@@ -1139,6 +1177,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           (function
             | _, ({ kind = Fn _; _ } as fn) -> functions := fn :: !functions | _ -> ())
           bindings
+    | Match { clauses; _ } ->
+        List.iter
+          (fun ((q : pattern), _) ->
+            let written (_, t) = List.iter is_generalized (vars_of t) in
+            Option.iter written q.takes)
+          clauses
     | _ -> ());
     List.iter walk (Ast.children e)
   in
@@ -1158,7 +1202,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           each draw
       | _ -> ())
     original;
-  let generalized = Hashtbl.create 64 in
   List.iter
     (fun (fn : expr) ->
       let l = match fn.kind with Fn l -> l | _ -> assert false in
@@ -1168,7 +1211,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       List.iter
         (fun v ->
           if Hashtbl.find_opt inside v = Hashtbl.find_opt everywhere v then
-            Hashtbl.replace generalized v ())
+            is_generalized v)
         (List.concat_map vars_of (List.filter_map Fun.id (r :: ps))))
     !functions;
   let rec close (t : Types.t) : Types.t =
@@ -1723,19 +1766,22 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     if is_cell n then (p "!g_%s" (mangle n), cell_rep n)
     else Option.value (Hashtbl.find_opt reps n) ~default:(p "g_%s" (mangle n), RValue)
   in
-  let num = function
-    | Known (Fixed _ as t) -> p "(Num.Fixed Num.%s)" (Num.name t)
-    | Known t -> "Num." ^ Num.name t
+  let asks_types = ref false in
+  let num env = function
+    | Known (Fixed _ as t) -> p "(Ast.Known (Num.Fixed Num.%s))" (Num.name t)
+    | Known t -> p "(Ast.Known Num.%s)" (Num.name t)
     | Hidden v -> told v
-    | Other _ -> "Num.Int" (* no literal has this type, so nothing reads it *)
+    | Other t -> p "(Ast.told_with [] (Ast.Other %s))" (type_code env t)
   in
-  (* The number types a generic name is used at, for a generic function's
-     original, which is told them as it runs. *)
-  let types (e : expr) = match e.typed with Use ns -> List.map num ns | _ -> [] in
-  let at (e : expr) code =
+  (* The types a generic name is used at, for a generic function's original,
+     which is told them as it runs. *)
+  let types env (e : expr) =
+    match e.typed with Use ns -> List.map (num env) ns | _ -> []
+  in
+  let at env (e : expr) code =
     match e.typed with
     | In_module m -> p "(Value.in_module %S %s)" m code
-    | Use ns -> p "(Value.at %s [ %s ])" code (String.concat "; " (List.map num ns))
+    | Use _ -> p "(Value.at %s [ %s ])" code (String.concat "; " (types env e))
     | _ -> code
   in
   let signature ?name fn (l : lambda) =
@@ -1819,7 +1865,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           match (use.typed, fn.typed) with
           | Use ns, Generic vars when List.length ns = List.length vars ->
               List.combine vars
-                (List.map Rewrite.type_told ns)
+                (List.map type_told ns)
           | _ -> []
         in
         let subst =
@@ -3041,7 +3087,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Var n -> (
         match (e.typed, List.assoc_opt n env) with
         | Told_type s, _ -> (p "(Json.told %s %s)" (shape s) (fst (global n)), RValue)
-        | Use _, Some (code, RValue) -> (at e code, RValue)
+        | Use _, Some (code, RValue) -> (at env e code, RValue)
         | _, Some local -> local
         | _ when Analyze.is_upper n && not (Hashtbl.mem natives n) -> (
             match rep_e e with
@@ -3054,13 +3100,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         | _ when Hashtbl.mem natives n -> (
             match native_value n e with
             | Some v -> v
-            | None -> (at e (fst (global n)), RValue))
+            | None -> (at env e (fst (global n)), RValue))
         | _ -> (
             match copy_of e n None with
             | Some (f, _, r) -> (f, r)
             | None -> (
                 match e.typed with
-                | Use _ -> (at e (fst (global n)), RValue)
+                | Use _ -> (at env e (fst (global n)), RValue)
                 | _ -> global n)))
     | Vector items -> (
         match rep_e e with
@@ -3266,7 +3312,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             (p "(fun %s -> %s)" (params args) (want env' r l.body), RFn (reps, r))
         | None ->
             ( generic e
-                (p "(Value.Builtin { builtin_name = \"\"; run = %s })" (lambda env l)),
+                (p "(Value.Builtin { builtin_name = \"\"; run = %s })"
+                   (lambda (telling e env) l)),
               RValue ))
     (* A local function that calls itself: a generic one is told its
        types first, and then calls itself at those types. *)
@@ -3294,7 +3341,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         ( p "(let %s = %s in %s)" self
             (generic fn
                (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)"
-                  self b.name (lambda env l) self))
+                  self b.name
+                  (lambda (telling fn env) l)
+                  self))
             bc,
           br )
     (* A let whose map an if makes, or a let or a call printed here, read only
@@ -3445,6 +3494,9 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           let clause (pat, body) =
             let guards = ref [] in
             let pattern = pattern guards pat in
+            Option.iter
+              (fun t -> guards := taken env t :: !guards)
+              pat.takes;
             let guard =
               if !guards = [] then "" else " when " ^ String.concat " && " !guards
             in
@@ -3548,7 +3600,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               ~wants:(List.map (fun _ -> RValue) args)
               args
               (fun xs ->
-                (p "(Rt.apply %s [ %s ])" (at func (fst (global n))) (boxed xs), RValue)))
+                let f = at env func (fst (global n)) in
+                (p "(Rt.apply %s [ %s ])" f (boxed xs), RValue)))
     | Call { func = { kind = Var "option/or"; _ }; args = [ o; d ] }
       when (not (List.mem_assoc "option/or" env)) && or_default env o d <> None ->
         Option.get (or_default env o d)
@@ -3569,7 +3622,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             | _ ->
                 ordered args (fun xs ->
                     let xs = List.map (fun (c, h) -> box h c) xs in
-                    (p "(%s %s)" (direct n) (params (types func @ xs)), RValue))))
+                    (p "(%s %s)" (direct n) (params (types env func @ xs)), RValue))))
     | Call { func; args } ->
         ordered (func :: args) (function
           | (f, RFn (ps, r)) :: xs when List.length ps = List.length xs ->
@@ -3685,7 +3738,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       when (not (List.mem_assoc n env))
            && Hashtbl.mem natives n
            && match e.typed with Told_type _ -> false | _ -> true ->
-        at e (fst (global n))
+        at env e (fst (global n))
     | RValue, Var n when (not (List.mem_assoc n env)) && Hashtbl.mem generics n -> (
         match copy_of e n None with
         | Some (_, g, _) -> g
@@ -4222,6 +4275,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     p "(function [ %s ] -> %s | _ -> Rt.internal \"wrong number of arguments\")"
       (String.concat "; " (List.map local names))
       (want env RValue l.body)
+  (* Whether a clause of a match on types takes the value. *)
+  and taken env (value, takes) =
+    asks_types := true;
+    p "Types.fit ~shape %s %s <> None" (type_code env value) (type_code env takes)
   (* A pattern on a typed scrutinee: its OCaml pattern, guards and names, or
      None for one only a Value.t can take. *)
   and typed_pattern h (pat : pattern) =
@@ -4263,13 +4320,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     let each ps = String.concat "; " (List.map (pattern guards) ps) in
     match pat.pat with
     | PWild -> "_"
-    | PVar n ->
-        Option.iter
-          (fun (_, kinds) ->
-            let kinds = String.concat "; " (List.map (p "%S") kinds) in
-            guards := p "List.mem (Value.kind %s) [ %s ]" (local n) kinds :: !guards)
-          pat.takes;
-        local n
+    | PVar n -> local n
     | PInt n ->
         let v = name "n" in
         guards := p "Value.is_whole %s %s" (z n) v :: !guards;
@@ -4781,6 +4832,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let told_function name (l : lambda) told value =
     let names = List.map (fun (b : binding) -> b.name) l.params in
     let env = List.map (fun n -> (n, (local n, RValue))) names in
+    let env = telling value env in
     let ps =
       String.concat " " (told @ if names = [] then [ "()" ] else List.map local names)
     in
@@ -4835,7 +4887,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               let env = [ (name.name, (local name.name, RValue)) ] in
               ( generic value
                   (p "(let rec %s = Value.Builtin { builtin_name = %S; run = %s } in %s)"
-                     (local name.name) (unversioned name.name) (lambda env l)
+                     (local name.name) (unversioned name.name)
+                     (lambda (telling value env) l)
                      (local name.name)),
                 RValue )
           | _ -> gen [] value
@@ -5079,6 +5132,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       orders []
   in
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
+  ^ (if !asks_types then shapes !Rewrite.types else "")
   ^ (if parts then "" else one_cell)
   ^ (if Ranges.Nodes.length bounds > 0 then int_bounds else "")
   ^ p "let () = Rt.places %d\nlet () = Rt.draws %d\n" !places !draws
