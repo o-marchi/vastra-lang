@@ -489,13 +489,16 @@ let program ~show ?(typed = []) ?entry path source =
   let used n = Hashtbl.mem needed n in
   let shown n = Infer.shown s.state.env n in
   let tag n = let n = unversioned n in match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
-  (* What gives a task: natives by their written type, functions by their checked one. *)
+  (* What gives a task: natives by their written type, functions by their checked one.
+     A function filled where it is defined is printed as a value, which gives a task
+     value, so its callers start what it gives, as they do a parameter's. *)
   let tasks = Hashtbl.create 16 in
   List.iter
     (fun (top, outcome, _) ->
       match (top, outcome) with
       | Native { name; ty; _ }, _ when gives_task ty -> Hashtbl.replace tasks name.name ()
-      | Def { name; _ }, Session.Defined { ty; _ } -> (
+      | Def { name; _ }, Session.Defined { ty; _ }
+        when Hashtbl.find_opt how name.name <> Some Compile.Cell -> (
           match read_type ty with
           | Some t when gives_task t -> Hashtbl.replace tasks name.name ()
           | _ -> ())

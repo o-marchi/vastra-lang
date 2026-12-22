@@ -6695,6 +6695,26 @@ screens.vas
 (let bad::(Result String [Int]) (result/and-then (json/parse "[1, true]") json/decode))
 point
 bad
+;;; run: a-task-function-used-above-its-definition-gives-its-task
+cells.vas
+;;;; file: cells.vas
+; A ! function used above its definition, by a function it uses too, gives
+; its task where it is called, waited for or held, as one defined first does.
+(ns app (:require [vastra.console :as console]))
+(let depth 0)
+(fn up-all! [ids::[Int]]
+  (match (first ids)
+    [None unit]
+    [(Some id) (do @(up! id) @(up-all! (drop 1 ids)))]))
+(fn up! [id]
+  (cond [(= id 0) unit]
+        [(= id 1) @(up-all! [0 2])]
+        [_ (set! depth (+ depth id))]))
+(fn layout! [id] @(up! id) @(console/print (str "depth " depth)))
+@(layout! 1)
+@(layout! 3)
+@(task/map (up! 4) (fn [_] unit))
+@(console/print (str "depth " depth))
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet
 ;;;; file: vastra.toml

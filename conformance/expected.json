@@ -1145,6 +1145,12 @@
     "stderr": "",
     "stdout": "score : Int\nhit! : (->! Int Unit)\nlater-hit : (Task Unit)\n0 : Int\n"
   },
+  "a-task-function-used-above-its-definition-gives-its-task": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "depth 2\ndepth 5\ndepth 9\n"
+  },
   "a-task-on-a-line-without-at-does-nothing": {
     "exit": 1,
     "mode": "file",
