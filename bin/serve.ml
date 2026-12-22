@@ -52,7 +52,8 @@ let inside folder file =
   else file
 
 (* As `vastra build --js` checks a program: the file on its own, with the files
-   it requires, and nothing typed at the prompt. *)
+   it requires, and nothing typed at the prompt. A file another requires may run
+   only natively. *)
 let check file p =
   let s = Session.create ~base_dir:p.base () in
   s.check_only <- true;
@@ -68,7 +69,9 @@ let check file p =
   let source =
     try In_channel.with_open_bin file In_channel.input_all with Sys_error _ -> ""
   in
-  let result = Session.eval_source ~file:(inside p.base file) s source in
+  let required = Hashtbl.fold (fun _ q r -> r || List.mem file q.reads) programs false in
+  let aside = required && not (List.mem "js" (Session.runs_on source)) in
+  let result = Session.eval_source ~aside ~file:(inside p.base file) s source in
   p.reads <- !reads;
   (source, result)
 

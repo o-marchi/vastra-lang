@@ -817,6 +817,15 @@ let traced s entry =
 (* Whether code is only checked: all of it, or the other platform's. *)
 let only_checked s = s.check_only || s.aside
 
+(* The platforms the module in [source] runs on. *)
+let runs_on source =
+  match Reader.read_all source with
+  | Ok (first :: _) -> (
+      match Analyze.analyze_top ~trusted:true first with
+      | Ns { targets = _ :: _ as targets; _ } -> targets
+      | _ | (exception Diagnostic.Error _) -> Infer.platforms)
+  | _ -> Infer.platforms
+
 (* The platforms that have a global. *)
 let found_on st name =
   let module_ =
@@ -1454,14 +1463,7 @@ and load s st (r : Ast.require) =
   let in_file (d : Diagnostic.t) =
     if d.file = None then { d with file = Some (origin, source) } else d
   in
-  let runs_on =
-    match Reader.read_all source with
-    | Ok (first :: _) -> (
-        match Analyze.analyze_top ~trusted:true first with
-        | Ns { targets = _ :: _ as targets; _ } -> targets
-        | _ | (exception Diagnostic.Error _) -> Infer.platforms)
-    | _ -> Infer.platforms
-  in
+  let runs_on = runs_on source in
   meets st r runs_on;
   let st =
     {

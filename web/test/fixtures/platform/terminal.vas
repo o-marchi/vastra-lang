@@ -1,0 +1,3 @@
+(ns terminal (:target :native))
+(let factor 3)
+(fn wider [n] (* n factor))

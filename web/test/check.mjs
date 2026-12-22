@@ -807,6 +807,31 @@ check("its imports are found: a package in node_modules, and a module beside the
   await until(async () => (await text("#greeting")) === "hello, printed" && (await text("#area")) === "area 12"),
   true);
 
+// A program written for both platforms: the page runs its own clauses, and the
+// module that runs only natively is checked, and is not in the page.
+console.log("vastra serve, a program for both platforms:");
+since = terminal.length;
+await open("/fixtures/platform/index.html");
+await heard("page connected", since);
+const saysPage = (shown) => until(async () => (await text("#app")) === shown);
+check("the page runs its own clauses", await saysPage("page 0"), true);
+ask("@(save! 7)");
+check("from the prompt too", await saysPage("page 7"), true);
+check("which reads what it saved", await heard('"7" : String', ask("@(saved)")), true);
+check("which has no native name",
+  await heard("`terminal/wider` is only native", ask("(terminal/wider 2)")), true);
+since = rewrite(path.join(site, "fixtures/platform/shared.vas"), '"page "', '"a page "');
+check("a save of the program reaches the running page",
+  await heard("shared.vas: reloaded, state kept", since), true);
+check("which shows its new clause", await saysPage("a page 7"), true);
+const nativeVas = path.join(site, "fixtures/platform/terminal.vas");
+since = rewrite(nativeVas, "(* n factor)", '(* n "3")');
+check("a save that breaks the native module isn't taken",
+  await heard("terminal.vas: not taken, an error at 3:20", since), true);
+since = rewrite(nativeVas, '(* n "3")', "(* 2 n factor)");
+check("one that checks is",
+  await heard("shared.vas: started again, because terminal.vas changed", since), true);
+
 // Two pages: the REPL talks to the one whose tab came to the front last,
 // also after the other reloads, and to the other once that one closes.
 console.log("vastra serve, two pages:");
