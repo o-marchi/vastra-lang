@@ -104,6 +104,12 @@ let meets k n =
   | "comparable" -> Num.is_name n || n = "String"
   | _ -> false
 
+(* Whether every type that meets [j] meets [k]. *)
+let implies j k =
+  match (List.assoc_opt j constraints, List.assoc_opt k constraints) with
+  | Some j, Some k -> j <= k
+  | _ -> false
+
 (* The variables of a type, each as often as it is there. *)
 let rec variables_in = function
   | Var v -> [ v ]
@@ -163,6 +169,8 @@ let fit ~shape value clause =
     | Con (("Vector" | "Buffer"), [ a ]), Con (("Vector" | "Buffer"), [ b ]) -> go met a b
     | Con (a, xs), Con (b, ys) when a = b -> all xs ys
     | Con (n, []), Con (k, [ a ]) when meets k n -> go met value a
+    | Con (j, [ b ]), Con (k, [ a ]) when implies j k -> go met b a
+    | Con (j, [ b ]), Con (k, _) when implies k j -> go met b clause
     | (Con _, _ | _, Con _) when List.mem (value, clause) met -> true
     | Con (n, xs), _ when shape n xs <> None ->
         go ((value, clause) :: met) (Option.get (shape n xs)) clause
@@ -359,6 +367,7 @@ and doc_with n ty : Pretty.t =
       (* A vector's type is written like a vector: [Int]. *)
       match (name, args) with
       | "Vector", [ a ] -> group "[" [ doc_with n a ] "]"
+      | k, [ a ] when List.mem_assoc k constraints -> doc_with n a
       | name, args ->
           group ("(" ^ n.shown name ^ " ") (Util.map_in_order (doc_with n) args) ")")
   | Fun (params, ret, e) ->

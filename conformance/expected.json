@@ -2417,6 +2417,12 @@
     "stderr": "type error: `[{:name String | r}]` is not fully known, so JSON can't be decoded to it\n --> json-decodes-only-to-a-type-fully-known.vas:3:22\n  |\n3 |   (with [(Ok people::[{:name String | r}]) (json/decode data)]\n  |                      ^^^^^^^^^^^^^^^^^^^^\n  = a lowercase name, or | r in a map, could be anything: there is nothing to check the data against\n",
     "stdout": ""
   },
+  "json-decodes-to-one-number-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `number` is not fully known, so JSON can't be decoded to it\n --> json-decodes-to-one-number-type.vas:2:24\n  |\n2 | (fn age [data] (let n::number (result/or (json/decode data) 1)) n)\n  |                        ^^^^^^\n  = a lowercase name, or | r in a map, could be anything: there is nothing to check the data against\n",
+    "stdout": ""
+  },
   "json-doesnt-decode-to-a-dict": {
     "exit": 1,
     "mode": "file",
@@ -4768,6 +4774,24 @@
     "mode": "file",
     "stderr": "",
     "stdout": "log : [String]\ngrid : [[Int]]\ntype Bag\n(Bag [1 2]) : Bag\ntotal : (-> [Int] Int)\n6 : Int\n"
+  },
+  "written-word-in-a-clause-takes-each-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this clause must take every number, and it takes only Int\n --> written-word-in-a-clause-takes-each-type.vas:2:24\n  |\n2 | (fn pick [v] (match v [n::number (get names n)] [_ None]))\n  |                        ^^^^^^^^^\n  = each _ or name in it is any type, as the clauses after take the values this one doesn't: write here the type it needs\n",
+    "stdout": ""
+  },
+  "written-word-refuses-the-other-types": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `same` takes a number, and this is a String\n  | (same \"text\")\n  |       ^^^^^^\n  = in argument 1 of `same`\ntype error: `whole` takes an integer, and this is a Float\n  | (whole 2.5)\n  |        ^^^\n  = in argument 1 of `whole`\ntype error: `ordered` compares numbers and Strings, and a Bool is neither\n  | (ordered true)\n  |          ^^^^\n  = in argument 1 of `ordered`\ntype error: `equal` can't compare functions\n  | (equal inc)\n  |        ^^^\n  = in argument 1 of `equal`\ntype error: expected number, found String\n  | (let age::number \"three\")\n  |                  ^^^^^^^\n  = as written: `age::number`\ntype error: `string/length` takes a String, and this is a number\n  | (fn size [x::number] (string/length x))\n  |                                     ^\n  = in argument 1 of `string/length`\ntype error: this clause must take every number, and it takes only integer\n  | (fn half [v] (match v [n::number (option/or (quot n 2) 0)] [_ 0]))\n  |                        ^^^^^^^^^\n  = each _ or name in it is any type, as the clauses after take the values this one doesn't: write here the type it needs\ntype error: this clause can never match\n  | (fn never [v] (match v [n::number \"number\"] [n::Int \"Int\"] [_ \"other\"]))\n  |                                              ^^^^^^\n  = the one for number comes first, and takes these values too: put this one before it\ntype error: this clause can never match\n  | (fn never [v] (match v [x::comparable \"comparable\"] [n::integer \"integer\"] [_ \"other\"]))\n  |                                                      ^^^^^^^^^^\n  = the one for comparable comes first, and takes these values too: put this one before it\ntype error: `show` takes a number or a String, and this is a Bool\n  | (show true)\n  |       ^^^^\n  = in argument 1 of `show`\ntype error: `may` takes an (Option number) or a String, and this is an (Option Bool)\n  | (may (Some true))\n  |      ^^^^^^^^^^^\n  = in argument 1 of `may`\ntype error: `equatable` doesn't say which types this clause takes\n  | (fn any [v] (match v [x::equatable \"equatable\"] [_ \"other\"]))\n  |                       ^^^^^^^^^^^^\n  = write the types it takes, each in a clause of its own\n",
+    "stdout": "vastra> same : (-> number number)\nvastra> vastra> whole : (-> integer integer)\nvastra> vastra> ordered : (-> comparable comparable)\nvastra> vastra> equal : (-> equatable equatable)\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> show : (-> number|String String)\nvastra> vastra> may : (-> (Option number)|String String)\nvastra> vastra> vastra> vastra> \n"
+  },
+  "written-word-takes-each-type-that-can-do-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "same : (-> number number)\n[3 44] : [Int]\n2.5 : Float\nhalve : (-> integer integer)\n4 : U8\nafter? : (-> comparable comparable Bool)\n[true false] : [Bool]\nknown? : (-> equatable [equatable] Bool)\ntrue : Bool\nleft : (-> {:x number | r} number)\n[0.5 1.0] : [Float]\nsizes : [Float]\nkind : (-> a String)\n[\"zero\" \"whole 7\" \"number 1.5\" \"text a\" \"other\"] : [String]\nshow : (-> number|String String)\n[\"zero\" \"2.0\" \"0\" \"a\"] : [String]\nagain : (-> number|String String)\n\"2.0!\" : String\ntotal : (-> [number]|number1 String)\n[\"[2.0]\" \"[2 3]\" \"3\"] : [String]\n"
   },
   "wrong-argument-type": {
     "exit": 1,

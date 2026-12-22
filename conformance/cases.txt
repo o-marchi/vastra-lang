@@ -3969,6 +3969,64 @@ unless
 ;;; file: written-type-of-a-parameter-checks-the-body
 (fn add [x::String] (+ x 1))
 
+;;; file: written-word-takes-each-type-that-can-do-it
+;; number, integer, comparable and equatable keep a name to the types that can.
+(fn same [x::number] x)
+[(same 3) (same (to-int (to-u8 300)))]
+(same 2.5)
+(fn halve [x::integer] (option/or (quot x 2) 0))
+(halve (to-u8 9))
+(fn after? [x::comparable y] (> x y))
+[(after? 2 1) (after? "a" "b")]
+(fn known? [x::equatable xs] (not (empty? (filter #(= % x) xs))))
+(known? {:a 1} [{:a 2} {:a 1}])
+(fn left [p::{:x number | _}] (- (:x p) 1))
+[(left {:x 1.5 :y "top"}) (left {:x 2})]
+(let sizes::[number] [1 2.5])
+(fn kind [v]
+  (match v
+    [0             "zero"]
+    [n::integer    (str "whole " n)]
+    [n::number     (str "number " n)]
+    [x::comparable (str "text " x)]
+    [_             "other"]))
+[(kind 0) (kind (to-u8 7)) (kind 1.5) (kind "a") (kind true)]
+;; Such a clause needs no last one when the others take the rest.
+(fn show [v] (match v [0 "zero"] [n::number (str (+ n 1))] [s::String s]))
+[(show 0) (show 1.0) (show (to-u8 255)) (show "a")]
+(fn again [v] (str (show v) "!"))
+(again 1.0)
+(fn total [v] (match v [xs::[number] (str (map inc xs))] [n::number (str n)]))
+[(total [1.0]) (total [1 2]) (total 3)]
+
+;;; repl: written-word-refuses-the-other-types
+(fn same [x::number] x)
+(same "text")
+(fn whole [x::integer] x)
+(whole 2.5)
+(fn ordered [x::comparable] x)
+(ordered true)
+(fn equal [x::equatable] x)
+(equal inc)
+(let age::number "three")
+(fn size [x::number] (string/length x))
+(fn half [v] (match v [n::number (option/or (quot n 2) 0)] [_ 0]))
+(fn never [v] (match v [n::number "number"] [n::Int "Int"] [_ "other"]))
+(fn never [v] (match v [x::comparable "comparable"] [n::integer "integer"] [_ "other"]))
+(fn show [v] (match v [n::number (str n)] [s::String s]))
+(show true)
+(fn may [v] (match v [(Some n::number) (str n)] [None "none"] [s::String s]))
+(may (Some true))
+(fn any [v] (match v [x::equatable "equatable"] [_ "other"]))
+
+;;; file: written-word-in-a-clause-takes-each-type
+(let names ["a" "b" "c"])
+(fn pick [v] (match v [n::number (get names n)] [_ None]))
+
+;;; file: json-decodes-to-one-number-type
+(ns d (:require [vastra.json :as json]))
+(fn age [data] (let n::number (result/or (json/decode data) 1)) n)
+
 ;;; file: written-type-leaves-each-blank-open
 (let ages::(Dict _ _) (dict/insert "Ana" 42 dict/empty))
 (let read::(Result _ _) (Err "missing"))
