@@ -1271,6 +1271,12 @@
     "stderr": "type error: `Step` takes a function (-> Int Int), and this is a function (->! Int Int)\n --> a-types-plain-function-takes-no-action.vas:4:7\n  |\n4 | (Step (fn [x] (set! n x) x))\n  |       ^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `Step`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
+  "a-value-inside-many-others-prints": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "(Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some 1)))))))))))))))))))))))))) : (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option (Option Int))))))))))))))))))))))))))\n"
+  },
   "a-value-keeps-its-type": {
     "exit": 0,
     "mode": "repl",

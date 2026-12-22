@@ -540,7 +540,9 @@ let program ~show ?(typed = []) ?entry path source =
       | Type { ctors; _ } -> List.iter (fun (c : Ast.ctor) -> Hashtbl.replace inside (camel (tag c.ctor_name)) ()) ctors
       | _ -> ())
     entries;
-  let fresh = namer (Hashtbl.mem inside) and next_key = namer (fun _ -> false) in
+  (* Nor a parameter's of a function that prints a value, which calls others. *)
+  let fresh = namer (fun n -> Hashtbl.mem inside n || List.mem n [ "d"; "e"; "r"; "v"; "xs" ]) in
+  let next_key = namer (fun _ -> false) in
   let vastra = if !compact then fresh () else "vastra" in
   let shorts = Hashtbl.create 16 and keys = Hashtbl.create 16 in
   let short table make n = match Hashtbl.find_opt table n with Some s -> s | None -> let s = make () in Hashtbl.add table n s; s in

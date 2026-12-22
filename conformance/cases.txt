@@ -164,6 +164,10 @@ greet
 string-append
 (fn [x] x)
 
+;;; file: a-value-inside-many-others-prints
+;; In JavaScript each of its types has its own function, however many there are.
+(Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some 1))))))))))))))))))))))))))
+
 ;;; file: maps
 {:name "Ana" :age 30}
 {}
