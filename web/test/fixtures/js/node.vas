@@ -23,6 +23,12 @@
 (fn double [n] (* 2 n))
 (fn itself [x] x)
 
+; The type on a name reaches the call through a fallback of any type.
+(fn fallbacks! []
+  (let title::String (result/or @(js/get shapes "title") "untitled"))
+  (let half::Float (result/or @(js/method shapes "area" [0.5 1.0]) 1.0))
+  @(say! (str title ", half " half)))
+
 (fn main! []
   (with [(Ok hello::String) @(js/call greet ["node"])
          (Ok area::Int)     @(js/method shapes "area" [3 4])
@@ -88,4 +94,5 @@
     @(say! "not reached")
     [(Err why) @(problem! why)]))
 
+@(fallbacks!)
 @(main!)

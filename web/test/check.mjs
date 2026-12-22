@@ -229,6 +229,7 @@ const jsNode = path.join(site, "fixtures/js/node.js");
 await run(vastra, ["build", "--js", path.join(site, "fixtures/js/node.vas"), "-o", jsNode]);
 check("it imports ES modules; calls are decoded by their let's type, and fail their ways",
   (await run("node", [jsNode])).stdout.split("\n"), [
+  "untitled, half 0.5",
   "hello, node, area 12",
   "max 9",
   '{"name":"Ada","age":36,"title":"Dr","mood":"busy","pet":null}',

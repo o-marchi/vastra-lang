@@ -573,8 +573,21 @@ and rewrite_row c row key seen =
   | Row_empty -> raise (Unify (Missing_key { key; available = List.rev seen }))
   | other -> raise (Unify (Mismatch (Row_empty, other)))
 
+(* Two types found to be one share a variable from then on, known or not, so that a
+   type written on a name reaches what a fallback fixed. A buffer's promise stays
+   its own, and so does a name's unknown. *)
 and unify c a b =
-  let a = resolve c a and b = resolve c b in
+  unify_types c (resolve c a) (resolve c b);
+  let rec last = function
+    | Var v when not (Hashtbl.mem c.named v) -> (
+        match Dynarray.get c.table v with Link (Var _ as t) -> last t | _ -> Some v)
+    | _ -> None
+  in
+  match (last a, last b) with
+  | Some x, Some y when x <> y && resolve c a = resolve c b -> put c x (Link (Var y))
+  | _ -> ()
+
+and unify_types c a b =
   match (a, b) with
   | Var x, Var y when x = y -> ()
   (* The deeper variable goes, so that a name's unknown stays itself. *)
@@ -1621,6 +1634,20 @@ let outside c ty =
   else if ty = Con (type_key c.env "vastra.js/Value", []) then Some "a JavaScript value"
   else None
 
+(* The variables of [ty], those whose type is known too. *)
+let shared c ty =
+  let found = ref [] in
+  let rec see = function
+    | Var v as t ->
+        found := v :: !found;
+        (match Dynarray.get c.table v with
+        | Link t -> map_type see t
+        | Unbound _ -> t)
+    | t -> t
+  in
+  ignore (map_type see ty);
+  !found
+
 (* Whether [ty] has no variable left. *)
 let rec known c ty =
   match resolve c ty with
@@ -1719,8 +1746,13 @@ let written c name (w : Reader.node option) ty span =
                   "the call's Result says the type: \
                    (let label::(Result _ String) @(js/method day \"format\" []))");
       (* The natives whose answer the written type may fix: those it does are
-         told. A part left as _, as a Result's error, is the native's. *)
-      let waiting = List.filter (fun (d, _, _) -> not (known c d)) c.telling in
+         told. A part left as _, as a Result's error, is the native's. One whose
+         answer a fallback fixed is told the type where the two share it. *)
+      let its = shared c ty in
+      let may_fix (d, _, _) =
+        (not (known c d)) || List.exists (fun v -> List.mem v its) (shared c d)
+      in
+      let waiting = List.filter may_fix c.telling in
       let site = Written (name ^ Reader.to_source w) in
       unify_at c t ty span site;
       List.iter
@@ -1759,6 +1791,9 @@ let rec written_in c (p : Ast.pattern) =
   | PCtor (_, ps) | PVector ps -> List.iter (written_in c) ps
   | PMap { parts; _ } -> List.iter (fun (_, p) -> written_in c p) parts
   | _ -> ()
+
+(* Of two types found to be one, one that a written type can still reach. *)
+let either a b = match a with Var _ -> a | _ -> b
 
 let keyed c key =
   let field = fresh c in
@@ -2429,7 +2464,7 @@ and infer_kind c expected (e : Ast.expr) =
       let t = infer ?expected c then_branch in
       let e' = infer ?expected c else_branch in
       unify_at c t e' else_branch.span (Branches e.origin);
-      t
+      either t e'
   | Pass -> fresh c
   | Match { scrutinee; clauses } ->
       let all = List.map (fun (p, body) -> (meaning c p, body)) clauses in
@@ -2456,7 +2491,9 @@ and infer_kind c expected (e : Ast.expr) =
           let t = with_locals c (List.rev !binds) (fun () -> infer ?expected c body) in
           match !result with
           | None -> result := Some t
-          | Some r -> unify_at c r t body.span site)
+          | Some r ->
+              unify_at c r t body.span site;
+              result := Some (either r t))
         clauses;
       (* A handler's match ends with _, so that an event it doesn't take is None;
          a clause's has the one case its test leaves. *)
@@ -2557,7 +2594,9 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     if tested then ignore (typed_as c body t);
     (match !result with
     | None -> result := Some t
-    | Some r -> unify_at c r t body.span (Clauses e.origin));
+    | Some r ->
+        unify_at c r t body.span (Clauses e.origin);
+        result := Some (either r t));
     (q, body)
   in
   let made = List.map clause clauses in

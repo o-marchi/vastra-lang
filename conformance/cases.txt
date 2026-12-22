@@ -5400,6 +5400,39 @@ settings.vas
 (let broken::Settings @(result/or-stop (json/decode json/JNull) (fn [why] (str "settings: " why))))
 @(console/print "never")
 
+;;; file: a-fallback-of-any-type-lets-the-name-tell-the-decoding
+; The type on the name reaches json/decode through a fallback of any type, on a
+; branch too, and through a name on the way.
+(ns app (:require [vastra.json :as json]))
+(type Fact {:fact String})
+(let half (json/JNumber 0.5))
+(let title::String (result/or (json/decode (json/JString "Vastra")) "untitled"))
+title
+(let shown::Bool (result/or (json/decode (json/JBool true)) false))
+shown
+(let zoom::Float (result/or (json/decode half) 1.0))
+zoom
+(let missing::String (result/or (json/decode half) "untitled"))
+missing
+(let fact::Fact (result/or (json/decode json/JNull) {:fact "none"}))
+fact
+(fn name-of [data]
+  (let decoded (json/decode data))
+  (let name::String (if (= data json/JNull) "nobody" (result/or decoded "unnamed")))
+  name)
+(map name-of [json/JNull half (json/JString "Ada")])
+
+;;; repl: a-fallback-alone-tells-a-decoding-nothing
+; The shape is the one written on the name the answer goes to, never the one a
+; use needs.
+(ns app (:require [vastra.json :as json]))
+(let data json/JNull)
+(let title (result/or (json/decode data) "untitled"))
+(let title::String (str (result/or (json/decode data) "untitled")))
+(let tags::Int (count (result/or (json/decode data) ["none"])))
+(let zoom::Int (result/or (json/decode data) 1.0))
+(fn size [data] (let size (json/decode data)) (+ 1 (result/or size 0)))
+
 ;;; repl: a-name-holds-an-answer-told-one-type
 ; What json/decode gives, kept in a name, is one type for all its uses. Told
 ; none, it stays the Json it is, and no use can take it for something else.

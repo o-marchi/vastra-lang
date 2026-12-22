@@ -245,6 +245,18 @@
     "stderr": "",
     "stdout": "(Err \"failed first\")\n"
   },
+  "a-fallback-alone-tells-a-decoding-nothing": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: expected json/Json, found String\n  | (let title (result/or (json/decode data) \"untitled\"))\n  |                        ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\ntype error: expected json/Json, found String\n  | (let title::String (str (result/or (json/decode data) \"untitled\")))\n  |                                     ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\ntype error: expected json/Json, found [String]\n  | (let tags::Int (count (result/or (json/decode data) [\"none\"])))\n  |                                   ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\ntype error: expected Int, found Float\n  | (let zoom::Int (result/or (json/decode data) 1.0))\n  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = as written: `zoom::Int`\n  = an Int and a Float don't mix: convert with to-float\ntype error: expected json/Json, found number\n  | (fn size [data] (let size (json/decode data)) (+ 1 (result/or size 0)))\n  |                            ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\n",
+    "stdout": "vastra> vastra> vastra> module app\nvastra> data : json/Json\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "a-fallback-of-any-type-lets-the-name-tell-the-decoding": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\ntype Fact\nhalf : json/Json\ntitle : String\n\"Vastra\" : String\nshown : Bool\ntrue : Bool\nzoom : Float\n0.5 : Float\nmissing : String\n\"untitled\" : String\nfact : {:fact String}\n{:fact \"none\"} : {:fact String}\nname-of : (-> json/Json String)\n[\"nobody\" \"unnamed\" \"Ada\"] : [String]\n"
+  },
   "a-file-has-one-message-type": {
     "exit": 1,
     "mode": "file",
