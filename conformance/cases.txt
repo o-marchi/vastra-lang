@@ -1452,6 +1452,18 @@ seen
 (type Person {:name String :age Int})
 (fn who [v] (match v [p::Person "a person"] [_ "no person"]))
 
+;;; file: match-on-types-leaves-another-clauses-map
+;; A map written where a clause doesn't take it stays as it is written.
+(fn show [v] (match v [o::{:a (Option U8) | _} "an option"] [_ (str v)]))
+(show {:a "a"})
+(show {:a 3})
+(show {:a (Some 3)})
+(show {})
+(fn extra [v] (match v [x::{:a? Int :b Int} (str "both " x)] [_ (str "rest " v)]))
+(extra {:b 1})
+(extra {:b "one"})
+(extra {:a "one" :b 1})
+
 ;;; repl: match-on-types-refusals
 (type Person {:name String :age Int})
 (type Company {:name String :industry String})

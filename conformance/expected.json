@@ -2777,6 +2777,12 @@
     "stderr": "",
     "stdout": "module app\n\"x\" : String\n\"?\" : String\n\"glad\" : String\n"
   },
+  "match-on-types-leaves-another-clauses-map": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "show : (-> a String)\n\"{:a \\\"a\\\"}\" : String\n\"an option\" : String\n\"an option\" : String\n\"an option\" : String\nextra : (-> a String)\n\"both {:b 1, :a None}\" : String\n\"rest {:b \\\"one\\\"}\" : String\n\"rest {:a \\\"one\\\", :b 1}\" : String\n"
+  },
   "match-on-types-of-a-map-that-holds-itself": {
     "exit": 0,
     "mode": "file",

@@ -2047,15 +2047,17 @@ and infer_kind c expected (e : Ast.expr) =
         items;
       vector elem
   | Record fields ->
-      (* Of the types a match takes here, the only one with these keys. *)
+      (* Of the types a match takes here, the only one with these keys: it may not
+         be this map's, so [infer] fills in what it lacks, once its type is known. *)
       let has take =
         let asks = map_fields c take in
         let extra (k, _) = not (List.mem_assoc k asks) in
         List.for_all (fun (k, t) -> List.mem_assoc k fields || option c t <> None) asks
         && not (just c take && List.exists extra fields)
       in
+      let asked = Option.bind expected (asked_at c) in
       let expected =
-        match Option.bind expected (asked_at c) with
+        match asked with
         | None -> expected
         | Some a -> ( match List.filter has a.takes with [ t ] -> Some t | _ -> None)
       in
@@ -2066,7 +2068,9 @@ and infer_kind c expected (e : Ast.expr) =
         in
         (key, (v, infer ?expected c v))
       in
-      let fields, ty = complete c e.span expected (Util.map_in_order field fields) in
+      let fields = Util.map_in_order field fields in
+      let lacks = if asked = None then expected else [] in
+      let fields, ty = complete c e.span lacks fields in
       e.kind <- Record fields;
       ty
   | Get { key; record } ->
