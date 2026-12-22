@@ -1924,10 +1924,19 @@ let matching (span : Reader.span) message note =
   Diagnostic.fail
     (Diagnostic.make ~why:"matching-types" Type span message |> Diagnostic.note note)
 
+(* A type named in a pattern: any value of it. *)
+let is_named (p : Ast.pattern) = p.pat = PWild && p.written <> None
+
+(* Whether a pattern reads as a type: one named, or a map of them. *)
+let rec is_type (p : Ast.pattern) =
+  match p.pat with
+  | PMap { parts; _ } -> List.for_all (fun (_, p) -> is_type p) parts
+  | _ -> is_named p
+
 (* A clause's pattern once the types are known: a name in it that no constructor
-   has is a type's, any value of it. *)
+   has is a type's, any value of it, and so is a vector of just a type, as [String]
+   is anywhere. *)
 let rec meaning c (p : Ast.pattern) =
-  let is_type (p : Ast.pattern) = p.pat = PWild && p.written <> None in
   let types = c.env.types and ctors = c.env.ctors in
   match p.pat with
   | PCtor (k, _) when not (Env.mem k ctors) ->
@@ -1939,15 +1948,22 @@ let rec meaning c (p : Ast.pattern) =
   | PMap m ->
       let parts = List.map (fun (k, p) -> (k, meaning c p)) m.parts in
       { p with pat = PMap { m with parts } }
-  | PVector ps ->
-      let ps = List.map (meaning c) ps in
-      Option.iter
-        (fun (t : Ast.pattern) ->
-          matching t.pat_span "a vector in a clause holds its items, and this is a type"
-            (Printf.sprintf "for a vector of them, give it a name: v::[%s]"
-               (Reader.to_source (Option.get t.written))))
-        (List.find_opt is_type ps);
-      { p with pat = PVector ps }
+  | PVector ps -> (
+      match List.map (meaning c) ps with
+      | [ t ] when is_type t -> { p with pat = PWild }
+      | ps ->
+          Option.iter
+            (fun (t : Ast.pattern) ->
+              let t' = Reader.to_source (Option.get t.written) in
+              matching t.pat_span
+                (Printf.sprintf "this vector has %d items, and %s is a type"
+                   (List.length ps) t')
+                (Printf.sprintf
+                   "give each item a name, as in item::%s: [%s] alone is a vector of any \
+                    number of them"
+                   t' t'))
+            (List.find_opt is_named ps);
+          { p with pat = PVector ps })
   | _ -> p
 
 (* Whether a match is on types: a clause has a map or a condition, or is a type,

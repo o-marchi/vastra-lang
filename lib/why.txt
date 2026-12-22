@@ -309,11 +309,21 @@ clause too. A condition only asks: it can't wait or change anything.
       [Int     "a small number"]))
   (match v [(> v 3) "big"] [String v])              ; refused: any other number
 
+A vector in a clause has exactly the items written, but one of just a type is
+that type, as [String] is anywhere: any number of Strings.
+
+  (fn how-many [v]
+    (match v
+      [[String] (count v)]          ; any number of Strings
+      [[_ _]    2]                  ; two of another type
+      [_        0]))
+  (match v [[s::String] 1] [_ 0])                   ; one String
+  (match v [[String String] 2] [_ 0])               ; refused: a::String b::String
+
 A name with a type, v::Type, takes the same values. It is for a value that has
-no name yet, and for a vector's type, as a vector in a clause is its items.
+no name yet, and for any vector, xs::[_], as [_] is a vector of one item.
 
   (match (:job p) [title::String title] [job::Job (:title job)])
-  (match v [[a b] 2] [xs::[_] (count xs)] [_ 0])
 
 Before a clause for the rest, a _ in a type or a name is any type.
 

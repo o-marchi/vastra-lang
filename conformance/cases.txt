@@ -1639,6 +1639,43 @@ seen
 (extra {:b "one"})
 (extra {:a "one" :b 1})
 
+;;; file: match-on-types-of-vectors
+;; A vector of just a type is that type, any number of them. Any other has the
+;; items written.
+(type Person {:name String :age Int})
+(fn size [v]
+  (match v
+    [[]           "empty"]
+    [[s::String]  (str "just " s)]
+    [[String]     (str (count v) " words")]
+    [[a b]        "two of something"]
+    [[Person]     (str (count v) " people")]
+    [_            "?"]))
+(map size [["Ana"] ["a" "b" "c"] []])
+(size [1 2])
+(size [{:name "Ana" :age 42}])
+(size [{:name "Ana"}])
+(size 3)
+(fn total [v] (match v [[Int] (reduce + 0 v)] [Int v]))
+(total [1 2 3])
+(total 4)
+;; So is a map of types, as the name of one is. A _ or a value in it is an item.
+(fn held [v]
+  (match v
+    [[{:name String | _}]      (str (count v) " named")]
+    [[{:size _}]               "one with a size"]
+    [{:rows [[Int]] | _}       (str (count (:rows v)) " rows")]
+    [(Some [(Option String)])  "some"]
+    [_                         "?"]))
+(held [{:name "Ana"} {:name "Bo"}])
+(held [{:name "Ana" :age 42}])
+(held [{:size 1}])
+(held [{:size 1} {:size 2}])
+(held {:rows [[1 2] [3]] :of "numbers"})
+(held {:rows [["1"]]})
+(held (Some [None (Some "a")]))
+(match ["a" "b"] [[] "none"] [[String] "some"])
+
 ;;; file: match-on-types-with-conditions
 ;; A clause can start with a condition: it takes the values that are of the type
 ;; the condition needs, and that it is true of.
@@ -1837,10 +1874,9 @@ send
 (fn late [v] (match v [{:name String | _} "named"] [{:name "Ana" | _} "Ana"] [_ "?"]))
 (fn late [v] (match v [String "text"] ["Ana" "Ana"] [_ "?"]))
 (fn late [v] (match v [{:name _ | _} "named"] [Person "a person"] [_ "?"]))
-(fn words [v] (match v [[String] "words"] [_ "?"]))
-(fn words [v] (match v [{:names [Person] | _} "people"] [_ "?"]))
-(fn words [v] (match v [v::[String] "words"] [_ "?"]))
-(words ["a" "b" "c"])
+(fn words [v] (match v [[String String] "two words"] [_ "?"]))
+(fn words [v] (match v [[String "a"] "two words"] [_ "?"]))
+(fn words [v] (match v [[String] "words"] [[s::String] "a word"] [_ "?"]))
 (fn misspelt [v] (match v [Strng v] [_ "?"]))
 (fn misspelt [v] (match v [{:who Persn | _} "a person"] [_ "?"]))
 (fn twice [v] (match v [{:a Int :a String} 1] [_ 2]))
