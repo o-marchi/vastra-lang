@@ -6686,6 +6686,15 @@ screens.vas
 (set! curr loud)
 @(curr-log! "from a set! name")
 @(last-log! "from a vector")
+;;; file: a-native-told-its-type-may-be-given-as-a-value
+; json/decode given to result/and-then is told the type on the let, as where it
+; is called.
+(ns app (:require [vastra.json :as json]))
+(let point::(Result String {:x Int :y String})
+  (result/and-then (json/parse "{\"x\": 4, \"y\": \"b\"}") json/decode))
+(let bad::(Result String [Int]) (result/and-then (json/parse "[1, true]") json/decode))
+point
+bad
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet
 ;;;; file: vastra.toml

@@ -887,6 +887,12 @@
     "stderr": "",
     "stdout": "[4294967295 2 1]\n[1.5 2.0]\n6 1.5\n[2 3]\n"
   },
+  "a-native-told-its-type-may-be-given-as-a-value": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\npoint : (Result String {:x Int, :y String})\nbad : (Result String [Int])\n(Ok {:x 4, :y \"b\"}) : (Result String {:x Int, :y String})\n(Err \"in [1]: expected a whole number, found a boolean\") : (Result String [Int])\n"
+  },
   "a-par-let-binding-writes-a-copy-of-a-vector-from-outside": {
     "exit": 0,
     "mode": "file",

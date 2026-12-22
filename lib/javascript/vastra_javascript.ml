@@ -1191,6 +1191,12 @@ let program ~show ?(typed = []) ?entry path source =
     | Var "unit" -> ("undefined", atom)
     | Var n when Hashtbl.mem generics n || Hashtbl.mem poly n -> (reach n (copy_for n e None), atom)
     | Var (("+" | "-" | "*") as n) when on_ints e -> (native (int_op n), atom)
+    (* A native told the type it gives, as a value: it is given the type first,
+       as where it is called. *)
+    | Var n when (match e.typed with Told_type _ -> true | _ -> false) ->
+        let shape = match e.typed with Told_type s -> shape_js s | _ -> "null" in
+        let _, a = bind env "a" in
+        (p "(...%s) => %s(%s, ...%s)" a (value_of n) shape a, arrow)
     | Var n -> (
         match operator n with
         | Some op ->
