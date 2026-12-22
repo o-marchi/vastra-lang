@@ -156,29 +156,55 @@ let unique what names =
       Hashtbl.add seen name ())
     names
 
+(* Only a type can abbreviate an Option field. *)
+let optional_key key =
+  if String.ends_with ~suffix:"?" key then Some (String.sub key 0 (String.length key - 1))
+  else None
+
 let rec pattern (node : Reader.node) =
-  let make pat = { pat; pat_span = node.span; written = None; takes = None } in
+  let make ?(written = Some node) pat =
+    { pat; pat_span = node.span; written; takes = None }
+  in
   match node.form with
-  | Symbol "_" -> make PWild
+  | Symbol "_" -> make ~written:None PWild
   | Symbol name when is_upper name -> make (PCtor (name, []))
-  | Symbol _ -> make (PVar (local node).name)
+  | Symbol _ -> make ~written:None (PVar (local node).name)
   (* name::Type: the type the name has, which decodes what comes from outside. *)
   | List [ { form = Symbol "::"; _ }; ({ form = Symbol name; _ } as n); t ]
     when not (is_upper name) ->
-      { pat = PVar (local n).name; pat_span = node.span; written = Some t; takes = None }
+      make ~written:(Some t) (PVar (local n).name)
   | Int n | Hex n -> make (PInt n)
   | Str s -> make (PStr s)
   | Bool b -> make (PBool b)
   | List ({ form = Symbol name; _ } :: args) when is_upper name ->
       make (PCtor (name, Util.map_in_order pattern args))
   | Vector items -> make (PVector (Util.map_in_order pattern items))
+  | Map entries ->
+      let others (k, _) = k.Reader.form = Symbol "|" in
+      let part ((k : Reader.node), (v : Reader.node)) =
+        match k.form with
+        | Keyword key -> (
+            match optional_key key with
+            | None -> ((key, k.span), pattern v)
+            | Some name ->
+                let option = { v with form = Reader.Symbol "Option" } in
+                ((name, k.span), pattern { v with form = List [ option; v ] }))
+        | _ ->
+            fail_usage ~why:"patterns" k.span "a map's pattern has keywords for its keys"
+              "for example: {:name \"Ana\" | _}, where | _ is any other keys"
+      in
+      let rest, keys = List.partition others entries in
+      let parts = Util.map_in_order part keys in
+      unique "key" (List.map (fun ((key, span), _) -> (":" ^ key, span)) parts);
+      let parts = List.map (fun ((key, _), p) -> (key, p)) parts in
+      make (PMap { parts; others = rest <> [] })
   | Float _ ->
       fail_usage ~why:"patterns" node.span "floats cannot be matched exactly"
         "compare them with < or > instead"
   | _ ->
       fail_usage ~why:"patterns" node.span "this is not a pattern"
-        "patterns are _, names, literals, constructors like (Some x), and vectors like \
-         [a b]"
+        "patterns are _, names, literals, types, constructors like (Some x), maps like \
+         {:name n | _}, and vectors like [a b]"
 
 (* The name holding the names a branch line changes, when it changes more than
    one: no program can write it, since it has a space. Taking it apart does
@@ -194,6 +220,7 @@ let rec pattern_vars p =
   match p.pat with
   | PVar name -> [ (name, p.pat_span) ]
   | PCtor (_, args) | PVector args -> List.concat_map pattern_vars args
+  | PMap { parts; _ } -> List.concat_map (fun (_, p) -> pattern_vars p) parts
   | _ -> []
 
 (* A let names a value: what may fail is unwrapped by a form that chooses. *)
@@ -225,11 +252,6 @@ let unread name span body =
     fail_usage ~why:"body-lines" span
       (Printf.sprintf "`%s` is set here but never read after: this line does nothing" name)
       "a change is seen by the lines after it in its body"
-
-(* Only a type can abbreviate an Option field. *)
-let optional_key key =
-  if String.ends_with ~suffix:"?" key then Some (String.sub key 0 (String.length key - 1))
-  else None
 
 let plain_key span key =
   match optional_key key with

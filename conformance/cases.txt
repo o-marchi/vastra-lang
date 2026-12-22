@@ -1452,6 +1452,169 @@ seen
 (type Person {:name String :age Int})
 (fn who [v] (match v [p::Person "a person"] [_ "no person"]))
 
+;;; file: match-on-types-named-alone
+;; A type alone takes any value of it, and the value matched has that type there.
+(type Person {:name String :age Int})
+(type Mood Happy Sad)
+(fn describe [v]
+  (match v
+    [String       (str "text " v)]
+    [Int          (str "number " (inc v))]
+    [Person       (str (:name v) " is " (:age v))]
+    [Mood         (match v [Happy "glad"] [Sad "sorry"])]
+    [(Option Int) (str "maybe " (option/or v 0))]))
+(describe "Ana")
+(describe 42)
+(describe {:name "Ana" :age 42})
+(describe Sad)
+(describe (Some 3))
+(describe None)
+(map describe [1 2])
+;; A value with no name of its own is given one, or read by its parts.
+(fn inside [m] (match (:a m) [String "text"] [n::Int (str "number " (inc n))]))
+(inside {:a "x"})
+(inside {:a 1 :b 2})
+(inside {:a (inside {:a 1})})
+
+;;; file: match-on-types-and-what-a-map-holds
+(type Person {:name String :age Int})
+(fn greet [v]
+  (match v
+    [{:name "Ana" | _}  "Olá, Ana"]
+    [{:name String | _} (str "Hello " (:name v))]
+    [_                  "Who is there?"]))
+(greet {:name "Ana"})
+(greet {:name "Ana" :age 42})
+(greet {:name "Bo"})
+(greet {:name 7})
+(greet "Ana")
+(map greet [{:name "Ana"} {:name "Cy"}])
+;; A name in a map is what the key holds, and may have its type.
+(fn age [v]
+  (match v
+    [{:name "Ana" :age n}     (str "Ana, " n)]
+    [{:name _ :age n::Int}    (str "someone, " (inc n))]
+    [{:age (Some n::Int) | _} (str "maybe " (inc n))]
+    [{:age? Int | _}          (str "never said, " (:age v))]
+    [_                        "no age"]))
+(age {:name "Ana" :age 42})
+(age {:name "Ana" :age "old"})
+(age {:name "Bo" :age 7})
+(age {:name "Bo" :age "old"})
+(age {:age (Some 1)})
+(age {:age None})
+(age 3)
+;; Maps in maps, in constructors and in vectors.
+(type Job {:title String :years Int})
+(fn work [v]
+  (match v
+    [{:job {:title "Weaver" | _} | _} "a weaver"]
+    [{:job Job :name n | _}           (str n " is a " (:title (:job v)))]
+    [(Some {:job Job})                "a job alone"]
+    [[{:job a::Job} {:job b::Job}]    (str (:title a) " and " (:title b))]
+    [_                                "no job"]))
+(work {:name "Ana" :job {:title "Weaver" :years 3}})
+(work {:job {:title "Weaver"}})
+(work {:name "Bo" :job {:title "Dyer" :years 1}})
+(work {:name "Bo" :job {:title "Dyer"}})
+(work (Some {:job {:title "Dyer" :years 1}}))
+(work [{:job {:title "Dyer" :years 1}} {:job {:title "Cook" :years 2}}])
+(work [{:job {:title "Dyer" :years 1}}])
+
+;;; file: match-on-types-with-every-case
+;; With no clause for the rest, the values named must be every one of their type.
+(type Shape (Circle Float) (Square Float))
+(fn say [v]
+  (match v
+    [""                    "nothing"]
+    [String                (str "text " v)]
+    [(Some 0)              "a zero"]
+    [(Some n)              (str "some " (inc n))]
+    [None                  "none"]
+    [{:shape (Circle r)}   (str "round " r)]
+    [{:shape (Square _)}   "square"]
+    [{:on true :name _}    "on"]
+    [{:on false :name String} (str (:name v) " is off")]))
+(say "")
+(say "Ana")
+(say (Some 0))
+(say (Some 4))
+(say None)
+(say {:shape (Circle 1.5)})
+(say {:shape (Square 2.0)})
+(say {:on true :name "lamp"})
+(say {:on false :name "lamp"})
+
+;;; file: match-on-types-and-whole-numbers
+;; A whole number is one of any integer type, as it is anywhere.
+(fn many [v] (match v [0 "none"] [1 "one"] [Int (str "some " v)] [U8 (str "byte " v)] [_ "?"]))
+(let b::U8 1)
+(many 0)
+(many b)
+(many 7)
+(many (+ b 1))
+(many 1.0)
+(many "0")
+(map many [0 1 2])
+(fn at [v] (match v [{:x 0 :y 0} "home"] [{:x x::Int :y _} (str "at " x)] [_ "?"]))
+(at {:x 0 :y 0})
+(at {:x 0 :y b})
+(at {:x b :y b})
+
+;;; file: match-on-types-changes-names
+(let seen [])
+(fn note! [v]
+  (match v
+    [{:name "Ana" | _} (set! seen (conj seen "Ana"))]
+    [String            (set! seen (conj seen v))]
+    [_                 (set! seen (conj seen "?"))])
+  (count seen))
+(note! {:name "Ana" :age 1})
+(note! "text")
+(note! 3)
+seen
+(fn longest [v]
+  (let size 0)
+  (match v
+    [{:sizes [a::Int b::Int] | _} (set size (max a b))]
+    [{:sizes _ :extra e::Int}     (set size (inc e))]
+    [_                            (set size -1)])
+  size)
+(longest {:sizes [2 5]})
+(longest {:sizes [2] :extra 4})
+(longest {:sizes [2]})
+
+;;; file: match-on-types-named-in-another-module
+(ns app (:require [lib.people :as people :refer [Person]]))
+(fn who [v]
+  (match v
+    [{:name "Ana" :age _} "Ana"]
+    [Person               (:name v)]
+    [people/Mood          "a mood"]
+    [_                    "?"]))
+(who {:name "Ana" :age 42})
+(who {:name "Bo" :age 42})
+(who {:name "Bo"})
+(who people/Happy)
+(people/pet {:name "Rex" :kind people/Dog})
+(people/pet {:name "Tom" :kind people/Cat})
+;;;; file: lib/people.vas
+(ns lib.people)
+(type Person {:name String :age Int})
+(type Mood Happy Sad)
+(type Kind Dog Cat)
+(fn pet [v] (match v [{:name n :kind Dog} (str n " barks")] [{:kind Kind | _} "purrs"]))
+
+;;; file: match-on-types-a-constructor-before-a-type
+;; A name that is both is the constructor, and v::Celsius is the type's.
+(type Celsius (Celsius Float))
+(fn warm [v] (match v [(Celsius d) (> d 20.0)] [String false]))
+(warm (Celsius 25.0))
+(warm "hot")
+(fn known [v] (match v [v::Celsius "degrees"] [_ "?"]))
+(known (Celsius 1.0))
+(known 1.0)
+
 ;;; file: match-on-types-leaves-another-clauses-map
 ;; A map written where a clause doesn't take it stays as it is written.
 (fn show [v] (match v [o::{:a (Option U8) | _} "an option"] [_ (str v)]))
@@ -1524,6 +1687,51 @@ send
 (fn who [v] (match v [p::Person "a person"] [s::String s]))
 (aged "Ana" "old")
 (aged "Ana" 42)
+
+;;; repl: match-on-types-named-alone-refusals
+(type Person {:name String :age Int})
+(fn describe [v] (match v [String (str "text " v)] [Int (inc v)]))
+(fn describe [v] (match v [String (str "text " v)] [Int (str "number " (inc v))]))
+(describe true)
+(describe 1.5)
+(fn open [v] (match v [{:name "Ana" | _} "Ana"] [Int "a number"]))
+(fn open [v] (match v [{:name "Ana" | _} "Ana"] [Int "a number"] [_ "?"]))
+(fn small [v] (match v [0 "none"] [String v]))
+(fn lamp [v] (match v [{:on true} "on"] [String v]))
+(fn late [v] (match v [{:name String | _} "named"] [{:name "Ana" | _} "Ana"] [_ "?"]))
+(fn late [v] (match v [String "text"] ["Ana" "Ana"] [_ "?"]))
+(fn late [v] (match v [{:name _ | _} "named"] [Person "a person"] [_ "?"]))
+(fn words [v] (match v [[String] "words"] [_ "?"]))
+(fn words [v] (match v [{:names [Person] | _} "people"] [_ "?"]))
+(fn words [v] (match v [v::[String] "words"] [_ "?"]))
+(words ["a" "b" "c"])
+(fn misspelt [v] (match v [Strng v] [_ "?"]))
+(fn misspelt [v] (match v [{:who Persn | _} "a person"] [_ "?"]))
+(fn twice [v] (match v [{:a Int :a String} 1] [_ 2]))
+(fn keys [v] (match v [{"a" Int} 1] [_ 2]))
+(fn part [v] (match v [{:name n | _} (inc n)] [_ 0]))
+(fn part [v] (match v [{:name n::Int | _} (inc n)] [_ 0]))
+(match {:name "Ana" :age 42} [{:name "Ana" :industry _ | _} 1] [_ 2])
+(match "Ana" [Int 1] [_ 2])
+(type Box (Box Int))
+(fn boxed [v] (match v [Box 1] [_ 0]))
+(type Event (Named {:name String}) Tick)
+(on (Named {:name "Ana" | _}) (Ok unit))
+(with [(Ok {:n n | _}) (Ok {:n 1})] n)
+
+;;; repl: match-on-types-named-alone-redefined
+(type Person {:name String :age Int})
+(fn who [v] (match v [Person (:name v)] [{:name "Ana" | _} "some Ana"] [_ "?"]))
+(fn aged [age] (who {:name "Ana" :age age}))
+(aged 42)
+(aged "old")
+(type Person {:name String :age String})
+(aged 42)
+(aged "old")
+(fn who [v] (match v [{:age 42 | _} "42"] [{:age Int | _} "a number"]))
+aged
+(aged 42)
+(aged 7)
 
 ;;; file: type-unknown-type
 (type Box (Box Strng))

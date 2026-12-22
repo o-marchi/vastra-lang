@@ -2060,7 +2060,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | If { then_branch; else_branch; _ } ->
         calls_last n bound then_branch || calls_last n bound else_branch
     | Match { clauses; _ } ->
-        List.exists (fun (q, b) -> calls_last n (Rewrite.names q @ bound) b) clauses
+        List.exists (fun (q, b) -> calls_last n (Ast.names q @ bound) b) clauses
     | Call { func = { kind = Var f; _ }; _ } ->
         List.mem f bound || ((not (Hashtbl.mem natives f)) && reaches f n)
     | Call _ -> true
@@ -2215,7 +2215,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | If { then_branch; else_branch; _ } ->
         tails scope then_branch @ tails scope else_branch
     | Match { clauses; _ } ->
-        let hide q = List.filter (fun (x, _) -> not (List.mem x (Rewrite.names q))) in
+        let hide q = List.filter (fun (x, _) -> not (List.mem x (Ast.names q))) in
         List.concat_map (fun (q, b) -> tails (hide q scope) b) clauses
     | _ -> [ (e, scope) ]
   in
@@ -3477,14 +3477,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           List.map (fun (pat, body) -> (typed_pattern h pat, (pat, body))) clauses
         in
         let unmatched = "| _ -> Rt.internal \"no clause matched\"" in
+        let guard = function [] -> "" | tests -> " when " ^ String.concat " && " tests in
         if h <> RValue && List.for_all (fun (t, _) -> t <> None) typed then
           let clause (t, (_, body)) =
             let pattern, guards, binds = Option.get t in
             let env = List.map (fun (n, r) -> (n, (local n, r))) binds @ env in
-            let guard =
-              if guards = [] then "" else " when " ^ String.concat " && " guards
-            in
-            p "| %s%s -> %s" pattern guard (want env r body)
+            p "| %s%s -> %s" pattern (guard guards) (want env r body)
           in
           ( p "(match %s with %s %s)" c
               (String.concat " " (List.map clause typed))
@@ -3494,12 +3492,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           let clause (pat, body) =
             let guards = ref [] in
             let pattern = pattern guards pat in
-            Option.iter
-              (fun t -> guards := taken env t :: !guards)
-              pat.takes;
-            let guard =
-              if !guards = [] then "" else " when " ^ String.concat " && " !guards
-            in
             (* What a clause names is taken out of its Value.t once, where it is typed. *)
             let names = Analyze.pattern_vars pat |> List.map fst in
             let typed n =
@@ -3514,7 +3506,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                 names
             in
             let env = List.map (fun n -> (n, (local n, typed n))) names @ env in
-            p "| %s%s -> %s%s" pattern guard (String.concat "" unboxed) (want env r body)
+            let unboxed = String.concat "" unboxed in
+            let test, body =
+              match body.kind with
+              | If { condition; then_branch; else_branch = { kind = Pass; _ } } ->
+                  ([ p "(%s%s)" unboxed (want env RBool condition) ], then_branch)
+              | _ -> ([], body)
+            in
+            let guards = Option.to_list (Option.map (taken env) pat.takes) @ !guards in
+            p "| %s%s -> %s%s" pattern (guard (guards @ test)) unboxed (want env r body)
           in
           ( p "(match %s with %s %s)" (box h c)
               (String.concat " " (List.map clause clauses))
@@ -3634,6 +3634,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             (Marshal.to_string n []),
           RValue )
     | Quasi _ -> raise (Unsupported ("quasiquote in a compiled program", e.span))
+    | Pass -> raise (Unsupported ("a clause that passes, on its own", e.span))
     | Await _ -> raise (Unsupported ("@ inside a macro", e.span))
     | Task_of x -> (want env RValue x, RValue)
     (* Lift puts Run only at a definition's top, which [statement] compiles. *)
@@ -4329,6 +4330,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | PBool b -> p "Value.Bool %b" b
     | PCtor (n, ps) -> p "Value.Ctor (%S, [ %s ])" n (each ps)
     | PVector ps -> p "Value.Vector [| %s |]" (each ps)
+    | PMap _ -> assert false
   in
   let say shown text = if show && shown then p "print_endline %S;\n" text else "" in
   (* What a reference holds before the program sets it. *)

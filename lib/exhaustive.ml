@@ -1,10 +1,12 @@
 (* Missing and unreachable match clauses, after Maranget, "Warnings for pattern
    matching" (2007). A pattern is a wildcard or a constructor with arguments;
-   literals and vector lengths are constructors of types that never run out. *)
+   literals and vector lengths are constructors of types that never run out, and
+   a map is the only one of its type, its arguments what it has at [keys]. *)
 
 type pat = W | C of string * pat list
 
-let rec of_ast (p : Ast.pattern) =
+let rec of_ast keys (p : Ast.pattern) =
+  let of_ast = of_ast keys in
   match p.pat with
   | PWild | PVar _ -> W
   | PInt n -> C (Z.to_string n, [])
@@ -12,9 +14,27 @@ let rec of_ast (p : Ast.pattern) =
   | PBool b -> C (string_of_bool b, [])
   | PCtor (name, args) -> C (name, List.map of_ast args)
   | PVector ps -> C ("[" ^ string_of_int (List.length ps) ^ "]", List.map of_ast ps)
+  | PMap { parts; _ } ->
+      let at k = Option.fold (List.assoc_opt k parts) ~none:W ~some:of_ast in
+      C ("{" ^ String.concat " " keys, List.map at keys)
+
+(* A row for each pattern: they have the same keys. *)
+let rows (patterns : Ast.pattern list) =
+  let rec keys (p : Ast.pattern) =
+    match p.pat with
+    | PCtor (_, ps) | PVector ps -> List.concat_map keys ps
+    | PMap { parts; _ } -> List.concat_map (fun (k, p) -> k :: keys p) parts
+    | _ -> []
+  in
+  let keys = List.sort_uniq compare (List.concat_map keys patterns) in
+  List.map (fun p -> [ of_ast keys p ]) patterns
 
 let rec show = function
   | W -> "_"
+  | C (k, args) when k.[0] = '{' ->
+      let keys = String.split_on_char ' ' (String.sub k 1 (String.length k - 1)) in
+      let part k = function W -> "" | p -> ":" ^ k ^ " " ^ show p ^ " " in
+      "{" ^ String.concat "" (List.map2 part keys args) ^ "| _}"
   | C (k, args) when k.[0] = '[' -> "[" ^ String.concat " " (List.map show args) ^ "]"
   | C (k, []) -> k
   | C (k, args) -> "(" ^ k ^ " " ^ String.concat " " (List.map show args) ^ ")"
@@ -57,7 +77,12 @@ let rec useful signature rows q =
              (function C (k, a) :: _ -> Some (k, List.length a) | _ -> None)
              rows)
       in
-      let all = match heads with (k, _) :: _ -> signature k | [] -> None in
+      let all =
+        match heads with
+        | (k, _) :: _ when k.[0] = '{' -> Some heads
+        | (k, _) :: _ -> signature k
+        | [] -> None
+      in
       match all with
       | Some all when List.for_all (fun c -> List.mem c heads) all ->
           List.find_map
@@ -89,9 +114,8 @@ let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
     Diagnostic.fail (Diagnostic.make ~why Type span message |> Diagnostic.note note)
   in
   let rows =
-    List.fold_left
-      (fun rows (p : Ast.pattern) ->
-        let row = [ of_ast p ] in
+    List.fold_left2
+      (fun rows (p : Ast.pattern) row ->
         if useful signature rows row = None then
           if clauses = `Handlers then
             fail p.pat_span "this on can never run"
@@ -100,7 +124,7 @@ let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
             fail p.pat_span "this clause can never match"
               "the clauses before it already match every value it would";
         rows @ [ row ])
-      [] patterns
+      [] patterns (rows patterns)
   in
   match (useful signature rows [ W ], clauses) with
   | Some (w :: _), `With ->

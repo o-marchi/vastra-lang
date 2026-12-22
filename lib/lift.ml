@@ -31,6 +31,7 @@ let chain binds tail =
 let rec anf (e : expr) =
   let rebuild kind = { e with kind } in
   match e.kind with
+  | Pass -> ([], e)
   | Await x ->
       let binds, x = anf x in
       let name = fresh () in

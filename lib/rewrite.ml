@@ -55,12 +55,6 @@ let rec find_var name (e : expr) =
   | Var n when n = name -> ( match e.typed with Type t -> Some t | _ -> None)
   | _ -> List.find_map (find_var name) (Ast.children e)
 
-let rec names (p : pattern) =
-  match p.pat with
-  | PVar n -> [ n ]
-  | PCtor (_, ps) | PVector ps -> List.concat_map names ps
-  | _ -> []
-
 (* [e] with [f] applied to the expressions directly inside it, in the order they
    run, as a new node. *)
 let map_children f (e : expr) =
@@ -207,12 +201,13 @@ let retyped subst (typed : typed) =
   | Use ns -> Use (List.map (told_with subst) ns)
   | t -> t
 
-(* The clause a match on types takes, and the types in the clause's own, once
-   what it goes by of its value's type, as [ty] gives it, is known. *)
-let rec clause_for ty = function
-  | [] -> None
-  | (({ takes = None; _ } : pattern), _) as c :: _ -> Some (c, [])
-  | ({ takes = Some (value, takes); _ }, _) as c :: rest -> (
+(* The clauses of a match on types that take the value, up to one that always
+   does, each with the types in it, once what the match goes by of its value's
+   type, as [ty] gives it, is known. *)
+let rec taking ty = function
+  | [] -> Some []
+  | (({ takes = None; _ } : pattern), _) as c :: _ -> Some [ (c, []) ]
+  | (({ takes = Some (value, takes); _ }, body) as c) :: rest -> (
       let value = retype ty value and takes = retype ty takes in
       let shape n args =
         match Infer.Env.find_opt n !types with
@@ -220,9 +215,11 @@ let rec clause_for ty = function
         | _ -> None
       in
       match Types.fit ~shape value takes with
-      | Some ([], own) -> Some (c, own)
+      | Some ([], own) when passes body ->
+          Option.map (fun more -> (c, own) :: more) (taking ty rest)
+      | Some ([], own) -> Some [ (c, own) ]
       | Some _ -> None
-      | None -> clause_for ty rest)
+      | None -> taking ty rest)
 
 let on_types clauses = List.exists (fun ((q : pattern), _) -> q.takes <> None) clauses
 
@@ -275,24 +272,36 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   in
   let taken =
     match e.kind with
-    | Match { clauses; _ } when on_types clauses -> clause_for ty clauses
+    | Match { clauses; _ } when on_types clauses -> taking ty clauses
     | _ -> None
   in
   match e.kind with
+  (* The last clause left has no test: its match takes every value. *)
   | Match { scrutinee; _ } when taken <> None ->
-      let (q, body), types = Option.get taken in
       let value = go env scrutinee in
-      let ty typed = retyped types (ty typed) in
-      let name = match q.pat with PVar n -> n | _ -> "_" in
+      let rec chain named = function
+        | [] -> { e with kind = Pass }
+        | (((q : pattern), body), types) :: rest -> (
+            let ty typed = retyped types (ty typed) in
+            let env = List.map (fun n -> (n, named ty)) (names q) @ env in
+            let go = renamed ~origin ty env in
+            match body.kind with
+            | If { condition; then_branch; _ } when passes body && rest <> [] ->
+                let condition = go condition and then_branch = go then_branch in
+                let else_branch = chain named rest in
+                { body with kind = If { condition; then_branch; else_branch } }
+            | If { then_branch; _ } when passes body -> go then_branch
+            | _ -> go body)
+      in
+      let clauses = Option.get taken in
       (match scrutinee.kind with
       | Var x when List.mem_assoc x env ->
-          let value (_ : expr) = { value with kind = value.kind } in
-          renamed ~origin ty ((name, value) :: env) body
+          chain (fun _ _ -> { value with kind = value.kind }) clauses
       | _ ->
-          let n = made_name name in
-          let named (v : expr) = { v with kind = Var n; typed = ty v.typed } in
-          let body = renamed ~origin ty ((name, named) :: env) body in
-          let_ [ (binding_of e n, value) ] body)
+          let name = match clauses with ((q, _), _) :: _ -> names q | [] -> [] in
+          let n = made_name (match name with n :: _ -> n | [] -> "_") in
+          let named ty (v : expr) = { v with kind = Var n; typed = ty v.typed } in
+          let_ [ (binding_of e n, value) ] (chain named clauses))
   | Var n ->
       let copy =
         match List.assoc_opt n env with

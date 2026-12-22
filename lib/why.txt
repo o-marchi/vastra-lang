@@ -252,11 +252,11 @@ written.
   (match o [(Some x) x] [None 0])
 
 ## patterns
-A pattern is _, a name, a whole number, a String or a Bool, a constructor
-like (Some x), or a vector of an exact length. Floats are never
-matched exactly, since 0.1 + 0.2 is not 0.3. A match takes every case, and
-a clause that can never match is refused, since one before it already took
-its values.
+A pattern is _, a name, a whole number, a String or a Bool, a type, a
+constructor like (Some x), a map like {:name n | _}, or a vector of an exact
+length. Floats are never matched exactly, since 0.1 + 0.2 is not 0.3. A match
+takes every case, and a clause that can never match is refused, since one
+before it already took its values.
 
   (match x [0.5 "half"] [_ "other"]) ; refused: a Float
   (if (< x 0.5) "below" "not")
@@ -264,39 +264,54 @@ its values.
   (match flag [true "yes"] [false "no"])
 
 ## matching-types
-A match tells types apart when each clause is a name with its type, and a
-last clause may be a name alone or _, for the rest. The function takes just
-those types: each clause is checked where it is written, with its name being
-that type in it, and a call with another type is refused.
+A clause may be a type, which takes every value of it, and the value matched
+has that type in the clause. The function takes just the types its clauses
+do: each clause is checked where it is written, and a call with another type
+is refused. A last clause may be a name or _, for the rest.
 
   (fn describe [v]
     (match v
-      [s::String (str "text " s)]
-      [n::Int    (str "number " (inc n))]))
+      [String (str "text " v)]
+      [Int    (str "number " (inc v))]))
   (describe true)                   ; refused: a String or an Int
 
-The first clause whose type is the value's takes it. A map's type is its keys
-and what each holds, and | _ after them lets it have others.
+A map in a clause says what each key holds, a type, a value or a name for it,
+and | _ after them lets it have other keys. The first clause that matches the
+value takes it.
 
   (type Person {:name String :age Int})
   (fn who [v]
     (match v
-      [p::Person             (str (:name p) " is a person")]
-      [n::{:name String | _} (str "something called " (:name n))]
-      [_                     "no name"]))
-  (who {:name "Ana" :age 42})             ; "Ana is a person"
-  (who {:name "Acme" :industry "Steel"})  ; "something called Acme"
-  (who {:name 7})                         ; "no name"
+      [Person              (str (:name v) " is a person")]
+      [{:name "Acme" | _}  "the company"]
+      [{:name String | _}  (str "something called " (:name v))]
+      [_                   "no name"]))
+  (who {:name "Ana" :age 42})       ; "Ana is a person"
+  (who {:name "Acme" :size 3})      ; "the company"
+  (who {:name "Bo"})                ; "something called Bo"
+  (who {:name 7})                   ; "no name"
 
-So a clause that takes fewer values comes before one that takes them too. And
-before a clause for the rest, a _ in a type is any type.
+So a clause that takes fewer values comes before one that takes them too, and
+one that takes only some of a type needs a clause for the others.
 
-  (match v [n::{:name String | _} 1] [p::Person 2])  ; refused: 1 is a Person's
-  (match v [xs::[_] (reduce + 0 xs)] [_ 0])          ; refused: only some vectors
+  (match v [{:name String | _} 1] [Person 2] [_ 3]) ; refused: 1 is a Person's
+  (match v ["Ana" 1] [Int 2])                       ; refused: any other String
+  (match v ["Ana" 1] [String 2] [Int 3])
+
+A name with a type, v::Type, takes the same values. It is for a value that has
+no name yet, and for a vector's type, as a vector in a clause is its items.
+
+  (match (:job p) [title::String title] [job::Job (:title job)])
+  (match v [[a b] 2] [xs::[_] (count xs)] [_ 0])
+
+Before a clause for the rest, a _ in a type or a name is any type.
+
+  (match v [xs::[_] (reduce + 0 xs)] [_ 0])         ; refused: only some vectors
   (match v [xs::[Int] (reduce + 0 xs)] [_ 0])
 
-An empty vector or a None that nothing says more of is what the first clause
-that can take it asks for.
+A name that is a constructor and a type is the constructor. An empty vector or
+a None that nothing says more of is what the first clause that can take it
+asks for.
 
 A name holds one type, so one given such a function says which.
 

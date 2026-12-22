@@ -1443,7 +1443,7 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
         ignore (len env scrutinee);
         List.fold_left
           (fun l (q, b) ->
-            join l (len (List.map (fun n -> (n, Varies)) (Rewrite.names q) @ env) b))
+            join l (len (List.map (fun n -> (n, Varies)) (Ast.names q) @ env) b))
           Not_yet clauses
     | _ ->
         walk ();

@@ -274,17 +274,23 @@ and run ev (e : Ast.expr) locals =
       | Bool true -> run ev then_branch locals
       | Bool false -> run ev else_branch locals
       | _ -> internal condition.span "if condition is not a Bool")
-  | Match { scrutinee; clauses } -> (
+  | Match { scrutinee; clauses } ->
       let v = here scrutinee in
-      match
-        List.find_map
-          (fun ((p : Ast.pattern), body) ->
-            if not (Option.fold p.takes ~none:true ~some:(taken ev locals)) then None
-            else Option.map (fun b -> (b, body)) (matches p v []))
-          clauses
-      with
-      | Some (binds, body) -> run ev body (binds @ locals)
-      | None -> internal e.span "no clause matched")
+      let rec first = function
+        | [] -> internal e.span "no clause matched"
+        | ((p : Ast.pattern), (body : Ast.expr)) :: rest -> (
+            let fits = Option.fold p.takes ~none:true ~some:(taken ev locals) in
+            match ((if fits then matches p v [] else None), body.kind) with
+            | None, _ -> first rest
+            | Some binds, If { condition; then_branch; else_branch = { kind = Pass; _ } }
+              ->
+                let locals = binds @ locals in
+                if eval ev condition locals = Bool true then run ev then_branch locals
+                else first rest
+            | Some binds, _ -> run ev body (binds @ locals))
+      in
+      first clauses
+  | Pass -> internal e.span "a clause that passes, on its own"
   | Quote n -> Form (at_site n)
   | Quasi q ->
       let fresh = Hashtbl.create 4 in

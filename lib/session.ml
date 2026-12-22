@@ -853,6 +853,7 @@ and run_top s st text node top =
       (* A function used above it had a stand-in type, not an old one. *)
       let ahead = List.mem name.name st.env.waiting in
       let source = as_new top in
+      let deps = List.filter (( <> ) name.name) (Ast.references value) in
       let scheme, st = checked s st top text node.span in
       let previous =
         match Env.find_opt name.name st.env.vars with
@@ -879,7 +880,6 @@ and run_top s st text node top =
          on a line that didn't keeps what it holds, what set! gave included;
          a name the file's code changes is the program's state, so it keeps
          what fits even when what it reads restarts. *)
-      let deps = List.filter (( <> ) name.name) (Ast.references value) in
       let seen = Hashtbl.create 16 in
       let rec stale n =
         List.mem n s.fresh

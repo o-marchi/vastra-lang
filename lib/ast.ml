@@ -8,8 +8,10 @@ type binding = { name : string; name_span : span; written : Reader.node option }
 
 let name_at name name_span = { name; name_span; written = None }
 
-(* A let's name is a pattern when the let has failure clauses. [takes]: in a
-   match on types, the type of the value matched, and of those a clause takes. *)
+(* A let's name is a pattern when the let has failure clauses. [written]: the type
+   written on a name, or the pattern itself where it may be one, as String is.
+   [takes]: in a match on types, the type of the value matched, and of those a
+   clause takes. *)
 type pattern = {
   pat : pat;
   pat_span : span;
@@ -25,6 +27,9 @@ and pat =
   | PBool of bool
   | PCtor of string * pattern list
   | PVector of pattern list
+  (* {:name "Ana" | _}, [others] being whether it has other keys. The checker makes
+     code of it (Clause), so nothing after sees one. *)
+  | PMap of { parts : (string * pattern) list; others : bool }
 
 (* [origin]: the macro this expression was expanded from, if any. [typed]: what
    the checker tells the code that runs about it. [copies]: where it copies a
@@ -95,6 +100,7 @@ and kind =
     (* the bindings run together: none uses another or waits for a task *)
   | If of { condition : expr; then_branch : expr; else_branch : expr }
   | Match of { scrutinee : expr; clauses : (pattern * expr) list }
+  | Pass (* in a clause of a match on types: the clauses after it take the value *)
   | Call of { func : expr; args : expr list }
   | Quote of Reader.node
   | Quasi of quasi
@@ -173,7 +179,7 @@ and import = { local : string; spec : string; import_at : span }
 let children e =
   let steps = List.filter_map (function At x -> Some x | Key _ -> None) in
   match e.kind with
-  | Int _ | Hex _ | Float _ | Bool _ | Str _ | Var _ | Keyword _ | Quote _ -> []
+  | Int _ | Hex _ | Float _ | Bool _ | Str _ | Var _ | Keyword _ | Quote _ | Pass -> []
   | Vector es -> es
   | Record fs -> List.map snd fs
   | Get { record = x; _ } | Await x | Task_of x | Run x | Send x
@@ -197,6 +203,18 @@ let children e =
         | Leaf _ | Gensym _ -> []
       in
       holes q
+
+(* Whether a clause's body may leave the value to the clauses after it. *)
+let passes body =
+  match body.kind with If { else_branch = { kind = Pass; _ }; _ } -> true | _ -> false
+
+(* The names a pattern gives. *)
+let rec names p =
+  match p.pat with
+  | PVar n -> [ n ]
+  | PCtor (_, ps) | PVector ps -> List.concat_map names ps
+  | PMap { parts; _ } -> List.concat_map (fun (_, p) -> names p) parts
+  | _ -> []
 
 (* What [e] does before it waits: the messages it sends, by their
    constructors, and the ! functions it calls. What a function value does,
@@ -258,13 +276,14 @@ let references e =
         note c;
         List.concat_map pat_names ps
     | PVector ps -> List.concat_map pat_names ps
+    | PMap { parts; _ } -> List.concat_map (fun (_, p) -> pat_names p) parts
     | _ -> []
   in
   let rec go bound e =
     let go' = go bound in
     match e.kind with
     | Var n -> if not (List.mem n bound) then note n
-    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ -> ()
+    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Pass -> ()
     | Vector es -> List.iter go' es
     | Record fs -> List.iter (fun (_, v) -> go' v) fs
     | Get { record; _ }
@@ -349,16 +368,13 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
     match p.pat with
     | PCtor (c, ps) -> { p with pat = PCtor (f c, List.map pat ps) }
     | PVector ps -> { p with pat = PVector (List.map pat ps) }
+    | PMap m ->
+        let parts = List.map (fun (k, p) -> (k, pat p)) m.parts in
+        { p with pat = PMap { m with parts } }
     | _ -> p
   in
   let binding (b : binding) =
     if b.written = None then b else { b with written = written b.written }
-  in
-  let rec pat_names p =
-    match p.pat with
-    | PVar n -> [ n ]
-    | PCtor (_, ps) | PVector ps -> List.concat_map pat_names ps
-    | _ -> []
   in
   let rec go bound e =
     let go' = go bound in
@@ -366,7 +382,7 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
     let kind =
       match e.kind with
       | Var n -> if List.mem n bound then e.kind else Var (f n)
-      | (Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _) as k -> k
+      | (Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ | Pass) as k -> k
       | Vector es -> Vector (List.map go' es)
       | Record fs -> Record (List.map (fun (k, v) -> (k, go' v)) fs)
       | Get g -> Get { g with record = go' g.record }
@@ -401,7 +417,7 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
             {
               scrutinee = go' scrutinee;
               clauses =
-                List.map (fun (p, body) -> (pat p, go (pat_names p @ bound) body)) clauses;
+                List.map (fun (p, body) -> (pat p, go (names p @ bound) body)) clauses;
             }
       | Call { func; args } -> (
           match func.kind with

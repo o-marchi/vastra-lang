@@ -14,8 +14,9 @@ type constr =
 
 (* What a match on types asks: which of the types its clauses take is the type
    of its [value], which holds the constrained variable. It is one of them,
-   unless the match ends with a clause for the rest. *)
-and asked = { value : t; takes : t list; rest : bool }
+   unless the match ends with a clause for the rest. [some]: a clause takes only
+   some values of its type, as {:name "Ana"} does. *)
+and asked = { value : t; takes : t list; rest : bool; some : bool }
 
 and t =
   | Var of int
@@ -60,8 +61,11 @@ let vector a = Con ("Vector", [ a ])
 (* The rest of a row, whatever it is. *)
 let others = Gen (-1)
 
-let rec map_type f = function
-  | Con (n, args) -> Con (n, Util.map_in_order (map_type f) args)
+(* [t] with [f] of each leaf; [con] makes its types with arguments. *)
+let rec map_type ?(con = fun n ts -> Con (n, ts)) f t =
+  let map_type = map_type ~con in
+  match t with
+  | Con (n, args) -> con n (Util.map_in_order (map_type f) args)
   | Fun (ps, r, e) ->
       let ps = Util.map_in_order (map_type f) ps in
       let r = map_type f r in
@@ -71,6 +75,15 @@ let rec map_type f = function
       let fld = map_type f fld in
       Row_extend (k, fld, map_type f rest)
   | ty -> f ty
+
+(* What a whole number in a clause takes: one of any integer type, [a] being the
+   one it is. *)
+let integer a = Con ("integer", [ a ])
+
+(* [t] with [f a] for each [integer a]. *)
+let integers f =
+  let con n ts = match (n, ts) with "integer", [ a ] -> f a | _ -> Con (n, ts) in
+  map_type ~con Fun.id
 
 (* The variables of a type, each as often as it is there. *)
 let rec variables_in = function
@@ -120,6 +133,8 @@ let fit ~shape value clause =
     | (Var _ | Gen _), _ -> must value clause
     | Con (("Vector" | "Buffer"), [ a ]), Con (("Vector" | "Buffer"), [ b ]) -> go met a b
     | Con (a, xs), Con (b, ys) when a = b -> all xs ys
+    | Con (n, []), Con ("integer", [ a ]) when Num.is_name n && n <> "Float" ->
+        go met value a
     | (Con _, _ | _, Con _) when List.mem (value, clause) met -> true
     | Con (n, xs), _ when shape n xs <> None ->
         go ((value, clause) :: met) (Option.get (shape n xs)) clause
@@ -206,7 +221,7 @@ let one_of n ty =
     | t -> t
   in
   ignore (map_type see ty);
-  let asked { value; takes; rest } =
+  let asked { value; takes; rest; _ } =
     let each = List.filter_map (fit ~shape:(fun _ _ -> None) value) takes in
     let each = List.map fst each in
     if rest || List.mem [] each then None

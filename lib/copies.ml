@@ -742,7 +742,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
   and step ~tail scope st (e : expr) =
     (match e.kind with Set _ | Update _ | Call _ -> tell e | _ -> ());
     match e.kind with
-    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ -> (st, plain)
+    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Quote _ | Pass -> (st, plain)
     | Var x -> (st, name scope x e)
     | Vector items ->
         let st, vs = walk_all scope st items in
@@ -807,7 +807,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
         let st, c = walk scope st condition in
         let st = see st e.span c in
         let bs = [ then_branch; else_branch ] in
-        let go b = walk ~tail scope (let_go scope bs b st) b in
+        let go b = walk ~tail scope (if passes e then st else let_go scope bs b st) b in
         match branches go bs with
         | [ (st1, a); (st2, b) ] -> (either st1 st2, union [ a; b ])
         | _ -> assert false)
@@ -815,7 +815,8 @@ let top ~global ~state ~key ~line ~text (t : top) =
         let st, v = walk scope st scrutinee in
         let st = see st scrutinee.span v in
         let go (p, b) =
-          walk ~tail (pattern v p @ scope) (let_go scope (List.map snd clauses) b st) b
+          let st = if passes b then st else let_go scope (List.map snd clauses) b st in
+          walk ~tail (pattern v p @ scope) st b
         in
         let ends = branches go clauses in
         (List.fold_left either Ids.empty (List.map fst ends), union (List.map snd ends))

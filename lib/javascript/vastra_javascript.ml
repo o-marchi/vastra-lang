@@ -163,10 +163,20 @@ let element t =
   match t with Some (Types.Con (("Vector" | "Buffer"), [ a ])) -> Some a | _ -> None
 
 
+(* Whether [e] is the test of a clause (Clause), which reads only parts of names. *)
+let rec test (e : expr) =
+  let rec part (e : expr) = match e.kind with Var _ -> true | Get { record; _ } -> part record | _ -> false in
+  match e.kind with
+  | Bool _ -> true
+  | If { condition; then_branch; else_branch } -> List.for_all test [ condition; then_branch; else_branch ]
+  | Match { scrutinee; clauses } -> part scrutinee && List.for_all (fun (_, b) -> test b) clauses
+  | _ -> false
+
 (* Whether [e] is one JavaScript expression, with no statements inside. *)
 let rec simple (e : expr) =
   match e.kind with
-  | Let _ | Par_let _ | Match _ -> false
+  | Match _ -> test e
+  | Let _ | Par_let _ -> false
   | If { condition; then_branch; else_branch } -> simple condition && simple then_branch && simple else_branch
   | Call { func; args } -> simple func && List.for_all simple args
   | Vector xs -> List.for_all simple xs
@@ -213,6 +223,8 @@ let floated ~writes ~touches =
     | _ -> let bs, v = lift v in bs @ [ (b, v) ]
   and branching (e : expr) =
     match e.kind with
+    (* A clause that may pass keeps its test, for the copies that know its types. *)
+    | If i when Ast.passes e -> ([], { e with kind = If { i with then_branch = stmt i.then_branch } })
     | If { condition; then_branch; else_branch } ->
         let bs, condition = lift condition in
         (bs, { e with kind = If { condition; then_branch = stmt then_branch; else_branch = stmt else_branch } })
@@ -1117,8 +1129,9 @@ let program ~show ?(typed = []) ?entry path source =
     let args xs = List.map go xs in
     let steps path = String.concat ", " (List.map (function Key (k, _) -> js_string k | At i -> go i) path) in
     match e.kind with
-    | Match { scrutinee = { kind = Var n; _ } as scrutinee; clauses }
-      when (List.mem_assoc n env || not (Hashtbl.mem how n)) ->
+    | Match { scrutinee; clauses }
+      when test e
+           || (match scrutinee.kind with Var n -> List.mem_assoc n env || not (Hashtbl.mem how n) | _ -> false) ->
         let it = fst (expr env scrutinee) in
         let arms =
           List.map
@@ -1127,8 +1140,11 @@ let program ~show ?(typed = []) ?entry path source =
               (tests, body, List.map (fun (n, access) -> (n, access)) names @ env))
             clauses
         in
+        let both (tests, (yes : expr), env) = tests @ if yes.kind = Bool true then [] else [ paren and_ (expr env yes) ] in
         if not (List.for_all (fun (_, (b : expr), _) -> simple b) arms) then
           (p "(() => {\n%s\n})()" (block (ending (stmts env e returns))), call)
+        else if (match arms with [ _; (_, { kind = Bool false; _ }, _) ] -> test e | _ -> false) then
+          match both (List.hd arms) with [ one ] -> (one, eq) | tests -> (String.concat " && " tests, and_)
         else
           let last = List.length arms - 1 in
           let rec chain i = function
@@ -1961,6 +1977,7 @@ let program ~show ?(typed = []) ?entry path source =
     | PVector ps ->
         let t, ns = sub 0 ps (fun i -> p "%s[%d]" it i) in
         (p "%s.length === %d" it (List.length ps) :: t, ns)
+    | PMap _ -> assert false
   in
   let show_value = shown in
   (* The program waits at its top, or sends: its code is a task the runtime
