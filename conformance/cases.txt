@@ -1937,6 +1937,15 @@ two
 (abs (to-u32 4000000000))
 (fn [x] (abs x))
 
+;;; file: names-differing-in-signs-stay-apart
+;; Printed for JavaScript, each keeps its own name.
+(fn f+ [a b] (+ a b))
+(fn f* [a b] (* a b))
+(fn f- [a b] (- a b))
+(fn f/ [a b] (/ a b))
+(fn f [a b] (max a b))
+[(f+ 6.0 3.0) (f* 6.0 3.0) (f- 6.0 3.0) (f/ 6.0 3.0) (f 6.0 3.0)]
+
 ;;; file: float-single-rounds-to-a-32-bit-float
 (float/single 0.1)
 (float/single 1.5)

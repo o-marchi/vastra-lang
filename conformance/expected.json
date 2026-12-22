@@ -3089,6 +3089,12 @@
     "stderr": "",
     "stdout": "module app\n(Square 2.0) : shapes/Shape\n(shapes/Circle 1.0) : shapes/Shape\n(Ok vastra.json/JNull) : (Result String vastra.json/Json)\n\"(Circle 1.0)\" : String\n\"[(Square 2.0) (Circle 1.0)]\" : String\n\"JNull\" : String\n"
   },
+  "names-differing-in-signs-stay-apart": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "f+ : (-> number number number)\nf* : (-> number number number)\nf- : (-> number number number)\nf/ : (-> Float Float Float)\nf : (-> comparable comparable comparable)\n[9.0 18.0 3.0 2.0 6.0] : [Float]\n"
+  },
   "names-in-a-program": {
     "exit": 0,
     "mode": "run",

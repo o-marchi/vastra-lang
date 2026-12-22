@@ -39,10 +39,25 @@ let reserved =
     "catch"; "finally"; "throw"; "while"; "break"; "continue"; "enum"; "static" ]
 
 (* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, count-by! → countBy_:
-   a ! is a _, as other signs are, so index! and index stay apart. *)
+   a ! is a _, as other signs are, so index! and index stay apart. Signs that
+   would leave nothing, or one sign for another, are words: f+, f*, f- and f/
+   are fPlus, f_, fMinus and fSlash. *)
 let camel name =
   let question = String.ends_with ~suffix:"?" name in
   let name = if question then String.sub name 0 (String.length name - 1) else name in
+  let name =
+    if String.ends_with ~suffix:"-" name && name <> "-" then name ^ "minus"
+    else if String.ends_with ~suffix:"/" name && name <> "/" then name ^ "slash"
+    else name
+  in
+  let name =
+    String.concat ""
+      (List.map
+         (function
+           | '+' -> "-plus-" | '<' -> "-lt-" | '>' -> "-gt-" | '=' -> "-eq-"
+           | c -> String.make 1 c)
+         (List.of_seq (String.to_seq name)))
+  in
   let words = String.split_on_char '-' (String.map (function '/' | '.' -> '-' | c -> c) name) in
   let words = (if question then [ "is" ] else []) @ List.filter (( <> ) "") words in
   let s = String.concat "" (List.mapi (fun i w -> if i = 0 then w else String.capitalize_ascii w) words) in
