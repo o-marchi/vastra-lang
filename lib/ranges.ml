@@ -294,7 +294,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   let rec told (s : Shape.t) =
     match s with
     | Record fs -> List.iter (fun (k, t) -> Hashtbl.replace outside k (); told t) fs
-    | Vector t | Option t | Named (_, t) -> told t
+    | Vector t | Option t | Named t -> told t
     | Message cs ->
         List.iter (fun (c, ts) -> made_outside c (List.length ts); List.iter told ts) cs
     | _ -> ()

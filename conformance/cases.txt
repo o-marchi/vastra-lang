@@ -4316,6 +4316,24 @@ app.vas
     shapes
     [(Err why) []]))
 
+;;; file: a-type-that-holds-itself-at-another-type-decodes
+;; By the whole type, not its name: a (Labelled String) in a (Labelled Int).
+(ns decoded (:require [vastra.json :as json]))
+(fn json [text] (match (json/parse text) [(Ok data) data] [(Err _) json/JNull]))
+(type (Labelled a) {:value a :children [(Labelled String)]})
+(let good::(Result (Labelled Int)) (json/decode (json "{\"value\": 1, \"children\": [{\"value\": \"a\", \"children\": []}]}")))
+good
+(let bad::(Result (Labelled Int)) (json/decode (json "{\"value\": 1, \"children\": [{\"value\": 2, \"children\": []}]}")))
+bad
+(type (Swap a b) {:one a :two b :next (Option (Swap b a))})
+(let swap::(Result (Swap Int String)) (json/decode (json "{\"one\": 1, \"two\": \"a\", \"next\": {\"one\": \"b\", \"two\": 2, \"next\": {\"one\": 3, \"two\": \"c\"}}}")))
+swap
+(let same::(Result (Swap Int String)) (json/decode (json "{\"one\": 1, \"two\": \"a\", \"next\": {\"one\": 2, \"two\": \"b\"}}")))
+(str same)
+(type (Fork a) {:here a :left (Option (Fork String)) :right (Option (Fork a))})
+(let fork::(Result (Fork Int)) (json/decode (json "{\"here\": 1, \"left\": {\"here\": \"a\", \"right\": {\"here\": \"b\"}}, \"right\": {\"here\": 2, \"right\": {\"here\": \"c\"}}}")))
+fork
+
 ;;; repl: code-that-writes-a-type-follows-it
 ;; Code that writes a type is checked again when the type is redefined, as
 ;; code that uses a changed name is: it takes the new type, or the

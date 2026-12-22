@@ -200,10 +200,9 @@ let decode (shape : Shape.t) j =
     | Ctor ("vastra.json/JArray", _) -> "an array"
     | _ -> "an object"
   in
-  (* The named maps around, which hold themselves. *)
-  let named = ref [] in
-  (* [path]: where [j] is, innermost first, as [1] and .gender. *)
-  let rec go path (shape : Shape.t) j =
+  (* [named]: the maps around that hold themselves, nearest first. [path]: where [j]
+     is, innermost first, as [1] and .gender. *)
+  let rec go named path (shape : Shape.t) j =
     let fail what =
       let where = String.concat "" (List.rev path) in
       let where =
@@ -214,27 +213,24 @@ let decode (shape : Shape.t) j =
       raise (Bad (if where = "" then what else Printf.sprintf "in %s: %s" where what))
     in
     let expected what = fail (Printf.sprintf "expected %s, found %s" what (found j)) in
+    let inside step = go named (step :: path) in
     match (shape, j) with
     | (Json | Outside), _ -> j
-    | Named (n, s), _ ->
-        named := (n, s) :: !named;
-        let v = go path s j in
-        named := List.tl !named;
-        v
-    | Again n, _ -> go path (List.assoc n !named) j
+    | Named s, _ -> go (shape :: named) path s j
+    | Again i, _ -> go (List.drop (i + 1) named) path (List.nth named i) j
     | String, Ctor ("vastra.json/JString", [ s ]) -> s
     | Bool, Ctor ("vastra.json/JBool", [ b ]) -> b
     | Float, Ctor ("vastra.json/JNumber", [ f ]) -> f
     | Int, Ctor ("vastra.json/JNumber", [ Float f ]) when Float.is_integer f ->
         Int (Z.of_float f)
     | Option _, Ctor ("vastra.json/JNull", []) -> Ctor ("None", [])
-    | Option s, _ -> Ctor ("Some", [ go path s j ])
+    | Option s, _ -> Ctor ("Some", [ go named path s j ])
     | Vector s, Ctor ("vastra.json/JArray", [ Vector items ]) ->
-        Vector (Array.mapi (fun i x -> go (Printf.sprintf "[%d]" i :: path) s x) items)
+        Vector (Array.mapi (fun i x -> inside (Printf.sprintf "[%d]" i) s x) items)
     | Record keys, Ctor ("vastra.json/JObject", [ Dict entries ]) ->
         let field (k, s) =
           match (List.assoc_opt (Str k) entries, s) with
-          | Some x, _ -> (k, go (("." ^ k) :: path) s x)
+          | Some x, _ -> (k, inside ("." ^ k) s x)
           | None, Shape.Option _ -> (k, Ctor ("None", []))
           | None, _ -> fail (Printf.sprintf "missing field \"%s\"" k)
         in
@@ -254,6 +250,6 @@ let decode (shape : Shape.t) j =
     | Record _, _ -> expected "an object"
     | Message _, _ -> raise (Internal "a message is decoded by its values")
   in
-  match go [] shape j with
+  match go [] [] shape j with
   | v -> Ctor ("Ok", [ v ])
   | exception Bad why -> Ctor ("Err", [ Str why ])

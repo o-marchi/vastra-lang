@@ -1151,8 +1151,8 @@ let program ~show ?(typed = []) ?entry path source =
         p "{ words: [%s] }" (String.concat ", " (List.map (fun (c, w) -> p "[%s, %s]" (js_string w) (ctor_js c)) words))
     | Json -> "\"Json\""
     | Outside -> "\"Outside\""
-    | Named (n, s) -> p "{ named: %s, shape: %s }" (js_string n) (shape_js s)
-    | Again n -> p "{ again: %s }" (js_string n)
+    | Named s -> p "{ named: %s }" (shape_js s)
+    | Again i -> p "{ again: %d }" i
     | Message ctors ->
         let values ss = String.concat ", " (List.map shape_js ss) in
         let ctor (c, ss) = p "[%s, [%s]]" (js_string (tag c)) (values ss) in

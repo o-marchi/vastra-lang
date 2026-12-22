@@ -1271,6 +1271,12 @@
     "stderr": "type error: `Nest` holds a bigger `Nest` each time, without end\n  | (type (Nest a) {:value a :children [(Nest [a])]})\n  |        ^^^^\n  = inside itself, write (Nest a), or a type without `a`, as (Nest String)\ntype error: `Perfect` holds a bigger `Perfect` each time, without end\n  | (type (Perfect a) (Leaf a) (Deeper (Perfect [a])))\n  |        ^^^^^^^\n  = inside itself, write (Perfect a), or a type without `a`, as (Perfect String)\ntype error: `Folder` holds a bigger `Folder` each time, without end\n  | (type (Drawer item) {:item item :folder (Option (Folder item))}) (type (Folder of) {:drawers [(Drawer {:tag of})]})\n  |                                                                         ^^^^^^\n  = inside it, write (Drawer of), or a type without `of`, as (Drawer String)\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> type (Tree item)\nvastra> type (Labelled a)\nvastra> type (Swap a b)\nvastra> type (Pair a b)\nvastra> vastra> type (Folder of)\nvastra> vastra> \n"
   },
+  "a-type-that-holds-itself-at-another-type-decodes": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module decoded\njson : (-> String json/Json)\ntype (Labelled a)\ngood : (Result (Labelled Int) String)\n(Ok {:value 1, :children [{:value \"a\", :children []}]}) : (Result (Labelled Int) String)\nbad : (Result (Labelled Int) String)\n(Err \"in children[0].value: expected a string, found a number\") : (Result (Labelled Int) String)\ntype (Swap a b)\nswap : (Result (Swap Int String) String)\n(Ok {:one 1, :two \"a\", :next (Some {:one \"b\", :two 2, :next (Some {:one 3, :two \"c\", :next None})})}) : (Result (Swap Int String) String)\nsame : (Result (Swap Int String) String)\n\"(Err \\\"in next.one: expected a string, found a number\\\")\" : String\ntype (Fork a)\nfork : (Result (Fork Int) String)\n(Err \"in right.right.here: expected a whole number, found \\\"c\\\"\") : (Result (Fork Int) String)\n"
+  },
   "a-type-the-prompt-defined-changes-there": {
     "exit": 0,
     "mode": "repl",

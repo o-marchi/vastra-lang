@@ -1752,12 +1752,15 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
   let around = ref [] in
   let rec go ty : Shape.t =
     match resolve c ty with
-    | Con (k, _) when itself c k && List.mem k !around -> Again k
-    | Con (k, args) when itself c k ->
-        around := k :: !around;
-        let s = go (opened c k args) in
-        around := List.tl !around;
-        Named (k, s)
+    | Con (k, args) as t when itself c k -> (
+        let t = zonk c t in
+        match List.find_index (( = ) t) !around with
+        | Some i -> Again i
+        | None ->
+            around := t :: !around;
+            let s = go (opened c k args) in
+            around := List.tl !around;
+            Named s)
     | Con ("Int", []) -> Int
     | Con ("Float", []) -> Float
     | Con ("String", []) -> String

@@ -13,5 +13,5 @@ type t =
   | Record of (string * t) list (* these keys; the data's others are ignored *)
   | Words of (string * string) list (* each constructor, by its outside word *)
   | Message of (string * t list) list (* the constructors JavaScript may send *)
-  | Named of string * t (* a named map that holds itself (D85)... *)
-  | Again of string (* ...and where it does *)
+  | Named of t (* a named map that holds itself... *)
+  | Again of int (* ...and where it does: how many others are between them *)
