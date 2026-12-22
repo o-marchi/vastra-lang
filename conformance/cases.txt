@@ -3966,6 +3966,11 @@ unless
 (type Tree {:value Int :kids [Tree]})
 (let leaf::Tree {:value 1 :kids []})
 
+;;; repl: written-blank-in-a-map-that-holds-itself
+(type (Tree a) {:value a :kids [(Tree a)]})
+(let oak::(Tree _) {:value 1 :kids []})
+(string/length (:value oak))
+
 ;;; file: written-type-disagrees-with-the-value
 (let count::Int "three")
 

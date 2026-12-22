@@ -1738,11 +1738,11 @@ let describe c (w : Reader.node) ty : Shape.t =
   in
   go ty
 
-(* The type written on a name, checked against [ty]. A native whose answer it
-   fixes is told it. *)
+(* The type of a name of type [ty], checked against the one written on it. A native
+   whose answer that fixes is told it, and a named map that holds itself keeps its
+   name. *)
 let written c name (w : Reader.node option) ty span =
-  Option.iter
-    (fun w ->
+  Option.fold w ~none:ty ~some:(fun w ->
       let t = written_type c w in
       if outside c ty <> None && resolve c t <> resolve c ty then
         Diagnostic.fail
@@ -1779,8 +1779,8 @@ let written c name (w : Reader.node option) ty span =
             match resolve c d with
             | Var v when can_be c v otherwise -> ()
             | _ -> ignore (describe c w d))
-        waiting)
-    w
+        waiting;
+      match resolve c t with Con (n, _) as t when itself c n -> t | _ -> ty)
 
 (* A native no written type told, whose answer a let decodes, gives what it
    does otherwise, as it would once the definition is checked. *)
@@ -1799,7 +1799,9 @@ let untold c subject =
    meet what decoding gives, a (Result String T). *)
 (* The types written on the names in a pattern. *)
 let rec written_in c (p : Ast.pattern) =
-  let named name = written c name p.written (List.assq p c.matched) p.pat_span in
+  let named name =
+    ignore (written c name p.written (List.assq p c.matched) p.pat_span)
+  in
   match p.pat with
   | PVar n -> named (shown c.env n ^ "::")
   | PWild -> named ""
@@ -2709,7 +2711,7 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
         | Names -> binding_value c b value
       in
       if b.name = Analyze.ran then dropped c value.span ty "this line";
-      written c (shown c.env b.name ^ "::") b.written ty value.span;
+      ignore (written c (shown c.env b.name ^ "::") b.written ty value.span);
       holds_action c b value ty;
       let made = c.making in
       c.making <- made @ making;
@@ -2891,7 +2893,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   in
   List.iter2
     (fun (p : Ast.binding) (_, t) ->
-      written c (shown c.env p.name ^ "::") p.written t p.name_span;
+      ignore (written c (shown c.env p.name ^ "::") p.written t p.name_span);
       c.bound <- (p, t) :: c.bound)
     l.params params;
   let origin' = c.origin and around = c.around in
@@ -3483,17 +3485,10 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         draw_ty
     | Type _ | Native _ | Macro _ | Ns _ -> unit
   in
-  (match top with
-  | Def { name; value; _ } ->
-      written c (shown c.env name.name ^ "::") name.written ty value.span
-  | _ -> ());
-  (* A name written as a named map that holds itself keeps that name. *)
   let ty =
     match top with
-    | Def { name = { written = Some w; _ }; _ } -> (
-        match resolve c (written_type c w) with
-        | Con (n, _) as t when itself c n -> t
-        | _ -> ty)
+    | Def { name; value; _ } ->
+        written c (shown c.env name.name ^ "::") name.written ty value.span
     | _ -> ty
   in
   (* A native no written type told gives what it does otherwise. *)

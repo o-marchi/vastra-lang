@@ -4697,6 +4697,12 @@
     "stderr": "",
     "stdout": "twice-first : (-> [number] number)\n[10 0] : [Int]\nadd : (-> (Result a number) (Result a number) (Result a number))\n(Ok 3) : (Result a Int)\n(Err \"stop\") : (Result String Int)\n"
   },
+  "written-blank-in-a-map-that-holds-itself": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `string/length` takes a String, and this is an Int\n  | (string/length (:value oak))\n  |                ^^^^^^^^^^^^\n  = in argument 1 of `string/length`\n",
+    "stdout": "vastra> type (Tree a)\nvastra> oak : (Tree Int)\nvastra> vastra> vastra> \n"
+  },
   "written-map-type-means-exactly-its-keys": {
     "exit": 1,
     "mode": "file",
