@@ -1746,8 +1746,8 @@ seen
 (day 3 "dry")
 
 ;;; file: match-on-types-conditions-and-their-lines
-;; The value has the type its condition needs in the clause's lines, and what else
-;; they need of it the whole match does.
+;; The value has the type its condition needs in the clause's lines. One given back
+;; is of one type in the whole match, and a key they read is one it must have.
 (fn more [v] (match v [(> v 3) (str (+ v 1))] [_ "no"]))
 (more 4)
 (more 4.5)
@@ -1773,6 +1773,56 @@ seen
 (last-set 5)
 (last-set "a")
 (last-set 1)
+
+;;; file: match-on-types-takes-what-its-lines-need
+;; A clause takes the values that its condition, or the number in it, and its lines can
+;; take together: any other goes on to the clauses after it.
+(let names ["a" "b" "c" "d" "e"])
+(let byte::U8 4)
+(fn pick [v] (match v [(> v 3) (get names v)] [_ None]))
+(pick 4)
+(pick 1)
+(pick "a")
+(pick 4.5)
+(pick byte)
+(map pick [4 9])
+(fn low [v] (match v [(> v 3) (get names v)] [(> v 1) (Some "low")] [String (Some v)] [_ None]))
+(low 4)
+(low 4.5)
+(low "z")
+(fn all [v] (match v [(> v 3) (get names v)] [Int (Some "small")] [Float (Some "a float")]))
+(all 4)
+(all 1)
+(all 4.5)
+(fn aged [v] (match v [{:age 4 | _} (get names (:age v))] [{:age 4 | _} (Some "four")] [_ None]))
+(aged {:age 4})
+(aged {:age 4 :name "Ana"})
+(aged {:age byte})
+(aged "a")
+(fn odd [v] (match v [(> v 0) (str (mod v 2))] [_ "none"]))
+(odd 3)
+(odd byte)
+(odd 3.5)
+(fn total [v] (match v [(> (count v) 1) (str (reduce + 0 v))] [_ "none"]))
+(total [1 2])
+(total [1.5 2.0])
+(total ["a" "b"])
+(total 3)
+;; What else is done with the value, before or after, changes nothing of that.
+(fn before [v] (let next (inc v)) (str next (match v [(> v 3) (get names v)] [_ None])))
+(fn after [v] (let name (match v [(> v 3) (get names v)] [_ None])) (str (inc v) name))
+(before 4)
+(before 4.5)
+(after 4)
+(after 4.5)
+;; A clause's own lines say it, not what another clause gives.
+(fn half [v] (match v [(> v 3) (+ v 0.5)] [_ 0.5]))
+(half 4.5)
+(half byte)
+(fn adult [p] (match p [(> (:age p) 17) (str (:name p) " is an adult")] [_ "no"]))
+(adult {:age 42 :name "Ana"})
+(fn is? [v] (match v [(> (count v) 1) (= (get v 0) (get v 1))] [_ false]))
+(is? ["a" "a"])
 
 ;;; file: match-on-types-conditions-in-a-function-that-calls-itself
 (fn down [n steps] (match n [(> n 100) (down (- n 3) (inc steps))] [(> n 0) (down (- n 1) (inc steps))] [_ steps]))
@@ -1904,6 +1954,14 @@ send
 (match name [(= name "Ana") 1] [_ 2])
 (fn test [v] (match v [(inc v) 1] [_ 2]))
 (fn two [v] (match v [(> v 3) (inc v)] [String 1] [_ 0]))
+(fn two [v] (match v [(> v 3) (inc v)] [Float 0.5] [_ 1.5]))
+(fn next [v] (match v [(> v 3) (inc v)] [_ 0]))
+(next "a")
+(fn adult [p] (match p [(> (:age p) 17) (:name p)] [_ "no"]))
+(adult {:age 42})
+(fn late [v] (match v [Int "a number"] [(> v 3) (str (get ["a"] v))] [_ "?"]))
+(fn late [v] (match v [2 (str (get ["a"] v))] [2 "two"] [2 "again"] [Int "?"] [_ "?"]))
+(fn part [v] (match v [{:a 1 :b n | _} (inc n)] [_ 0]))
 (fn long? [v] (match v [xs::[_] (> (count xs) 3)] [Int (> v 9)] [_ false]))
 (fn say [v] (match v [(long? v) "long"] [_ "short"]))
 (say 10)

@@ -121,6 +121,14 @@ let rec has_var = function
   | Row_extend (_, t, rest) -> has_var t || has_var rest
   | _ -> false
 
+(* Whether a type says keys that a map must have. *)
+let rec has_keys = function
+  | Row_extend _ | Row_empty -> true
+  | Record t -> has_keys t
+  | Con (_, ts) -> List.exists has_keys ts
+  | Fun (ps, r, _) -> List.exists has_keys (r :: ps)
+  | _ -> false
+
 (* A row's keys and their types, and what follows them. *)
 let rec fields = function Row_extend (k, t, rest) -> (k, t) :: fields rest | _ -> []
 let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t

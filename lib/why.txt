@@ -299,8 +299,9 @@ one that takes only some of a type needs a clause for the others.
   (match v ["Ana" 1] [String 2] [Int 3])
 
 A clause can start with a condition. It takes the values that are of the type
-the condition needs and that it is true of, so the rest of that type needs a
-clause too. A condition only asks: it can't wait or change anything.
+the condition and the clause's lines need, and that it is true of, so the rest
+of that type needs a clause too. A condition only asks: it can't wait or change
+anything.
 
   (fn size [v]
     (match v
@@ -308,6 +309,19 @@ clause too. A condition only asks: it can't wait or change anything.
       [String  (str "text " v)]
       [Int     "a small number"]))
   (match v [(> v 3) "big"] [String v])              ; refused: any other number
+
+  (fn pick [v]
+    (match v
+      [(> v 3) (get names v)]       ; get needs an Int
+      [_       None]))
+  (pick "a")                        ; None, and so is (pick 4.5)
+
+A number written in a clause, as in {:age 3 | _}, works the same way. But where a
+clause gives the value back, passes it to the function it is in, or reads a key
+its condition doesn't, the function itself takes only that type.
+
+  (fn next [v] (match v [(> v 3) (inc v)] [_ 0]))
+  (next "a")                        ; refused: a number
 
 A vector in a clause has exactly the items written, but one of just a type is
 that type, as [String] is anywhere: any number of Strings.

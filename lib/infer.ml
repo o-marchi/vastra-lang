@@ -2018,22 +2018,24 @@ let rows_for c types t =
     (fun a -> if (not a.test) && covers c a t then Some a.row else None)
     types
 
-(* What a clause takes, of the type [t] its pattern or its condition needs. *)
+(* Whether a clause's type can say what is asked of [v]. *)
+let can_say c v =
+  let k, asks = asks (snd (state c v)) in
+  List.for_all (fun a -> a.rest) asks
+  && match k with None | Some (Integer | Number | Comparable) -> true | _ -> false
+
+(* What a clause takes, of the type [t] its pattern, its condition or its lines need. *)
 let taking c (p : Ast.pattern) t =
-  let several () =
-    matching p.pat_span "this condition is for values of several types"
-      "a clause takes the type its condition needs, and this one doesn't say one: test \
-       it in the lines of a clause that does"
-  in
   let any = function
     | Var v as a when level_of c v < c.level -> any "same" a
     | Var v as a -> (
-        let k, asks = asks (snd (state c v)) in
-        if not (List.for_all (fun a -> a.rest) asks) then several ();
-        match k with
-        | Some (Integer | Number | Comparable) -> any (constr_name k) a
-        | Some _ -> several ()
-        | None -> a)
+        if not (can_say c v) then
+          matching p.pat_span "this condition is for values of several types"
+            "a clause takes the type its condition needs, and this one doesn't say one: \
+             test it in the lines of a clause that does";
+        match fst (asks (snd (state c v))) with
+        | None -> a
+        | k -> any (constr_name k) a)
     | t -> t
   in
   let whole = deep c t in
@@ -2066,30 +2068,33 @@ let taken_types c need clauses =
   let types = List.map2 clause clauses (Exhaustive.rows patterns) in
   let types = List.filter (fun t -> not (for_rest t)) types in
   c.level <- c.level - 1;
-  let rec distinct seen = function
-    | [] -> ()
-    | { p; t; row; _ } as clause :: rest ->
-        (match (resolve c t, p.written) with
-        | Var _, Some w ->
-            matching p.pat_span
-              (Printf.sprintf "`%s` stands for any type, so this clause takes every value"
-                 (Reader.to_source w))
-              "write the name alone, in the last clause"
-        | _ -> ());
-        let never rows = Exhaustive.useful (signature c.env) rows row = None in
-        (if never (rows_for c seen t) then
-           let first a = never (rows_for c [ a ] t) && a.p.written <> None in
-           match List.find_opt first seen with
-           | Some a ->
-               let name = Reader.to_source (Option.get a.p.written) in
-               let fix = if covers c clause a.t then "" else ": put this one before it" in
-               matching p.pat_span "this clause can never match"
-                 ("the one for " ^ name ^ " comes first, and takes these values too" ^ fix)
-           | None -> already_matched p);
-        distinct (seen @ [ clause ]) rest
+  let one { p; t; _ } =
+    match (resolve c t, p.written) with
+    | Var _, Some w ->
+        matching p.pat_span
+          (Printf.sprintf "`%s` stands for any type, so this clause takes every value"
+             (Reader.to_source w))
+          "write the name alone, in the last clause"
+    | _ -> ()
   in
-  distinct [] types;
+  List.iter one types;
   types
+
+(* Each clause takes some value that those before it, [seen], leave. *)
+let rec distinct c seen = function
+  | [] -> ()
+  | { p; t; row; _ } as clause :: rest ->
+      let never rows = Exhaustive.useful (signature c.env) rows row = None in
+      (if never (rows_for c seen t) then
+         let first a = never (rows_for c [ a ] t) && a.p.written <> None in
+         match List.find_opt first seen with
+         | Some a ->
+             let name = Reader.to_source (Option.get a.p.written) in
+             let fix = if covers c clause a.t then "" else ": put this one before it" in
+             matching p.pat_span "this clause can never match"
+               ("the one for " ^ name ^ " comes first, and takes these values too" ^ fix)
+         | None -> already_matched p);
+      distinct c (seen @ [ clause ]) rest
 
 (* The types a match with no clause for the rest takes: those its clauses match
    every value of. *)
@@ -2130,16 +2135,38 @@ let ask_type c subject ~rest ?(some = false) types =
   weigh c { value; takes = List.map (fun a -> a.t) types; rest; some };
   unify_at c subject value (List.hd types).p.pat_span Pattern
 
+(* Whether the lines of a clause may say more of a variable of its type, one of the
+   constraint [k]: not of a _ or a name written in it. *)
+let may_narrow (p : Ast.pattern) k = k <> None || p.written = None
+
 (* What a clause leaves open is, in it, what is known of the value. *)
-let known_parts c subject { t; _ } =
+let known_parts c subject { p; t; _ } =
   let own = Option.fold (fits c subject t) ~none:[] ~some:snd in
-  List.iter (fun (v, part) -> unify c (Var v) part) own
+  let known (v, part) =
+    match resolve c part with
+    | Var _ when may_narrow p (snd (state c v)) -> ()
+    | part -> unify c (Var v) part
+  in
+  List.iter known own
+
+(* A number in a clause, and what its condition needs, may be of fewer types in its
+   lines: the clause takes the values of those. But a type from around it, or more
+   keys, the whole match needs. [vars] are the clause's, and then those left. *)
+let narrow c clause vars =
+  let needed, written = List.partition (fun (_, k) -> may_narrow clause.p k) vars in
+  let now = List.map (fun (v, _) -> deep c (Var v)) needed in
+  let left = List.concat_map variables_in now in
+  let own v = level_of c v >= c.level && can_say c v in
+  if List.exists has_keys now || not (List.for_all own left) then vars
+  else (
+    clause.t <- taking c clause.p (settled clause.t);
+    written @ List.map (fun v -> (v, fst (asks (snd (state c v))))) left)
 
 (* A clause takes every value of its type: a _ written in it is any type still,
    once its body is checked, and a number one of any type its constraint lets it
-   be. A condition can't write the type its lines need, so then the value is of that
-   type, in each clause. [result]: what the match gives. A match that goes by a type
-   from around it brings its own to that one's level. *)
+   be. Where its lines don't say which that is, the value is of that type, in each
+   clause. [result]: what the match gives. A match that goes by a type from around it
+   brings its own to that one's level. *)
 let as_open c subject types result ({ p; t; _ }, vars) =
   let around v =
     let has t = List.mem v (variables c t) in
@@ -2155,29 +2182,32 @@ let as_open c subject types result ({ p; t; _ }, vars) =
     | _ -> false
   in
   let count vs = List.length (List.sort_uniq compare vs) in
-  let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
+  let still vars =
+    let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
+    List.for_all any vars && count left = count (List.map fst vars)
+  in
   let one_type () =
     (match unify c subject (settled t) with () -> true | exception Unify _ -> false)
     && List.for_all (fun a -> can_take c subject a.t <> None) types
   in
-  if not (List.for_all any vars && count left = count vars) then
+  let shown () =
     let only = zonk c (settled t) in
-    let shown = show_with (namer_of c) only in
-    match p.written with
-    | Some w ->
-        matching p.pat_span
-          (Printf.sprintf "this clause must take every %s, and it takes only %s"
-             (Reader.to_source w) shown)
-          "each _ or name in it is any type, as the clauses after take the values this \
-           one doesn't: write here the type it needs"
-    | None when one_type () -> ()
-    | None ->
-        matching p.pat_span
-          (Printf.sprintf
-             "this clause's lines take only %s, and another clause takes another type"
-             (match only with Var _ -> "one type of " ^ shown | t -> kind shown t))
-          "a condition can't say which type they need: write the type here, and test the \
-           value in the lines"
+    (only, show_with (namer_of c) only)
+  in
+  if not (still (List.filter (fun (_, k) -> not (may_narrow p k)) vars)) then
+    matching p.pat_span
+      (Printf.sprintf "this clause must take every %s, and it takes only %s"
+         (Reader.to_source (Option.get p.written))
+         (snd (shown ())))
+      "each _ or name in it is any type, as the clauses after take the values this one \
+       doesn't: write here the type it needs"
+  else if not (still vars || one_type ()) then
+    let only, shown = shown () in
+    matching p.pat_span
+      (Printf.sprintf
+         "this clause's lines take only %s, and another clause takes another type"
+         (match only with Var _ -> "one type of " ^ shown | t -> kind shown t))
+      "write the type here, and test the value in the lines"
 
 (* Once the types are known, each clause of a match on types takes something. *)
 let told_apart c subject clauses types () =
@@ -2492,7 +2522,9 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     let left a = missing c (rows_for c (before types) a.t) <> None in
     let taken a = Option.map (fun unknown -> (a, unknown)) (can_take c a.t t.t) in
     match List.filter_map taken (List.filter left closed) with
-    | [] when not rest -> already_matched t.p
+    | [] when not rest ->
+        distinct c [] types;
+        already_matched t.p
     | [ (a, []) ] ->
         t.t <- settled t.t;
         unify_at c a.t t.t t.p.pat_span Pattern;
@@ -2507,7 +2539,7 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     |> List.filter (fun v -> level_of c v > level && not (List.mem v its))
     |> List.map (fun v -> (v, snd (state c v)))
   in
-  let left = List.map (fun t -> (t, own t)) others in
+  let left = List.map (fun t -> (t, ref (own t))) others in
   c.level <- level + 1;
   let result = ref None in
   let clause (p, (body : Ast.expr)) =
@@ -2521,6 +2553,7 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     let tested = Option.fold taken ~none:false ~some:(fun t -> t.test) in
     let lines = if tested then Ast.lines body else body in
     let t = with_locals c binds (fun () -> infer ?expected c lines) in
+    List.iter (fun (t, vars) -> if t.p == p then vars := narrow c t !vars) left;
     if tested then ignore (typed_as c body t);
     (match !result with
     | None -> result := Some t
@@ -2530,7 +2563,9 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
   let made = List.map clause clauses in
   c.level <- level;
   ignore (occurs c (-1) level (Option.get !result));
-  List.iter (as_open c subject types (Option.get !result)) left;
+  let gives = Option.get !result in
+  List.iter (fun (t, vars) -> as_open c subject types gives (t, !vars)) left;
+  distinct c [] types;
   let all, some = List.partition (whole c) others in
   if all <> [] then ask_type c subject ~rest:true all;
   List.iter (fun t -> ask_type c subject ~rest:true ~some:true [ t ]) some;
