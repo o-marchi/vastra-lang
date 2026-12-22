@@ -881,6 +881,12 @@
     "stderr": "",
     "stdout": "module joined\n+ : (-> a b c String)\n\"123\" : String\n"
   },
+  "a-name-at-the-top-waits-in-a-branch": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "2, too small, 3\n"
+  },
   "a-name-changes-only-in-its-own-file": {
     "exit": 1,
     "mode": "file",

@@ -3673,6 +3673,23 @@ timeout.vas
 @(clock/sleep 0.1)
 @(console/print "the late one stopped when the time ran out")
 
+;;; run: a-name-at-the-top-waits-in-a-branch
+branch.vas
+;;;; file: branch.vas
+(ns branch (:require [vastra.clock :as clock] [vastra.console :as console]))
+(fn less [n]
+  @(clock/sleep 0.0)
+  (if (> n 3) (Ok (- n 3)) (Err "too small")))
+(let twice
+  (with [(Ok a) @(less 8)
+         (Ok b) @(less a)]
+    (str b)
+    [(Err why) why]))
+(let small (if (= twice "2") (match @(less 3) [(Ok _) "less"] [(Err why) why]) "?"))
+(let tries (if (= small "?") 0 (match @(less 5) [(Ok n) n] [(Err _) 0])))
+(update! tries inc)
+@(console/print (str twice ", " small ", " tries))
+
 ;;; run: a-stopwatch-ticks-until-paused
 stopwatch.vas
 ;;;; file: stopwatch.vas

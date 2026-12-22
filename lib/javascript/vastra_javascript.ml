@@ -2115,7 +2115,14 @@ let program ~show ?(typed = []) ?entry path source =
           in
           (* A name set! changes is a let. *)
           let kind = if Hashtbl.find_opt how name.name = Some Compile.Cell then "let" else "const" in
-          List.iter line (stmts ~task:true [] task (fun v -> [ declare kind n v ]))
+          let lines = stmts ~task:true [] task (fun v -> [ p "%s = %s;" n v ]) in
+          (* A name given its value inside branches is declared before them. *)
+          List.iter line
+            (match List.rev lines with
+            | _ when String.starts_with ~prefix:"$." n -> lines
+            | last :: before when String.starts_with ~prefix:(n ^ " = ") last ->
+                List.rev ((kind ^ " " ^ last) :: before)
+            | _ -> p "let %s;" n :: lines)
       | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
       | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
           let copies () =
