@@ -1693,9 +1693,13 @@ let program ~show ?(typed = []) ?entry path source =
       | f when String.starts_with ~prefix:"(" f -> p "(%s)(%s)" f code
       | f -> p "%s(%s)" f code
     in
-    let rec show t =
+    let rec show ?(quoted = quoted) t =
       match t with
       | Some (Types.Con (("Int" | "Bool"), [])) -> "String"
+      (* An error of several types is shown as what it is. *)
+      | Some (Types.Con ("macro/Errors", [ t; others ])) ->
+          let part t = apply (show ~quoted (Some t)) "e[0]" in
+          p "(e) => e.tag === \"OneError\" ? %s : %s" (part t) (part others)
       | Some t when fixed_type (Some t) <> None -> "String"
       | Some (Types.Con ("Float", [])) ->
           native (if json then "json-number" else "show-float")
@@ -1726,7 +1730,7 @@ let program ~show ?(typed = []) ?entry path source =
       | None -> fail "printing a value of a type the printer does not know"
     and with_quotes = function
       | Types.Con ("String", []) -> if json then "JSON.stringify" else native "quote"
-      | t -> show (Some t)
+      | t -> show ~quoted:true (Some t)
     and record row v =
       let field (k, t) = p "%s: %s" (key k) (with_quotes t) in
       let fields = String.concat ", " (List.map field (Types.fields row)) in

@@ -102,8 +102,10 @@ let rec useful signature rows q =
           Option.map (fun w -> missing :: w) (useful signature default qs))
 
 (* [clauses]: whose patterns these are: a match's, a with's, which take what
-   its steps don't match, or a file's handlers', which take its messages. *)
-let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
+   its steps don't match, or a file's handlers', which take its messages.
+   [named]: what is missing, as the message shows it. *)
+let check ?(clauses = `Match) ?(named = Fun.id) signature (patterns : Ast.pattern list)
+    span =
   let why =
     match clauses with
     | `With -> "with"
@@ -129,11 +131,11 @@ let check ?(clauses = `Match) signature (patterns : Ast.pattern list) span =
   match (useful signature rows [ W ], clauses) with
   | Some (w :: _), `With ->
       fail span "this with doesn't take every value its steps may give"
-        ("missing: " ^ show w ^ " (add a clause for it)")
+        ("missing: " ^ show (named w) ^ " (add a clause for it)")
   | Some (w :: _), `Handlers ->
       fail span "the file's handlers don't take every message"
-        ("missing: " ^ show w ^ " (add an on for it)")
+        ("missing: " ^ show (named w) ^ " (add an on for it)")
   | Some (w :: _), `Match ->
       fail span "this match does not handle every case"
-        ("missing: " ^ show w ^ " (add a clause for it, or end with a _ clause)")
+        ("missing: " ^ show (named w) ^ " (add a clause for it, or end with a _ clause)")
   | _ -> ()

@@ -3,6 +3,9 @@
 
 (type (Option a) None (Some a))
 (type (Result a e) (Ok a) (Err e))
+; The error of a Result that can have several types, b being the others: a
+; program sees each as itself, with its own type.
+(type (macro/Errors a b) (macro/OneError a) (macro/AnotherError b))
 
 (native unit Unit)
 

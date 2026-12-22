@@ -520,6 +520,9 @@ let rec satisfy c k ty =
       | Some (Child _), _ | _, Some (Child _) -> raise Unsatisfied
       | Some k, Some k' -> set (Some (stronger k k')))
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
+  (* A match on types goes by one, which such an error doesn't have. *)
+  | Con ("macro/Errors", _) when (match k with Asked _ -> true | _ -> false) ->
+      raise Unsatisfied
   | ty when (match k with Asked _ -> true | _ -> false) ->
       Option.iter (fun k -> satisfy c k ty) (fst (asks (Some k)))
   | ty when k = Encodable || k = Equatable ->
@@ -550,7 +553,8 @@ and needs c k met ty =
       List.concat_map go args
   | t, Equatable -> refuse t None
   | Con ("Bool", []), _ -> []
-  | Con (("Vector" | "Buffer" | "Option"), [ a ]), _ -> go a
+  | Con (("Vector" | "Buffer" | "Option" | "macro/Errors"), args), _ ->
+      List.concat_map go args
   | (Con ("Dict", [ key; v ]) as t), _ -> (
       match resolve c key with
       | Var k as key when not (number (snd (state c k))) -> (key, str) :: go v
@@ -1040,10 +1044,18 @@ let explain c error expected found span site =
               (Printf.sprintf "`%s` can't compare %s, since it holds a function" (who "=")
                  (described n other)))
     | Mismatch (a, b) ->
+        let one_for_several =
+          match (a, b) with Var _, Con ("macro/Errors", _) -> true | _ -> false
+        in
         let a = show_with n (zonk c a) in
         let b = show_with n (zonk c b) in
         let d =
-          if a <> expected_s || b <> found_s then
+          if one_for_several then
+            at headline
+            |> note
+                 "tell the error's types apart where its Result is matched, as (Err \
+                  why::String)"
+          else if a <> expected_s || b <> found_s then
             at headline |> note (a ^ " does not match " ^ b)
           else at headline
         in
@@ -1946,29 +1958,6 @@ let rec written_in c (p : Ast.pattern) =
 (* Of two types found to be one, one that a written type can still reach. *)
 let either a b = match a with Var _ -> a | _ -> b
 
-let keyed c key =
-  let field = fresh c in
-  (Record (Row_extend (key, field, fresh c)), field)
-
-(* A with's shared clauses: a clause goes to the steps whose pattern's type it
-   matches, one with a constructor of the same type, or, for _ or a name, any
-   step that can fail. Each clause some step kept, by where it is written. *)
-let with_kept : (int, unit) Hashtbl.t = Hashtbl.create 8
-
-let for_step c ((step : Ast.pattern), _) ((clause : Ast.pattern), _) =
-  let type_of (p : Ast.pattern) =
-    match p.pat with PCtor (k, _) -> Env.find_opt k c.env.ctors | _ -> None
-  in
-  match (type_of step, type_of clause) with
-  | Some s, Some k -> s = k
-  | Some _, None -> true
-  | None, _ -> false
-
-(* [e] is of type [t]: written on it once every type is known, for the printers. *)
-let typed_as c (e : Ast.expr) t =
-  later c (fun () -> if e.typed = Untyped then e.typed <- Type (as_written c (zonk c t)));
-  t
-
 (* A known map type can supply Options. Make ordinary constructor calls
    here so all three runs see the same map, including keys left out. *)
 let option c t =
@@ -1985,6 +1974,186 @@ let rec map_fields c t =
       in
       fields row
   | _ -> []
+
+(* Gives back every type as it is now. *)
+let checkpoint c =
+  let table = Dynarray.copy c.table and holds = Hashtbl.copy c.holds in
+  fun () ->
+    Dynarray.iteri (Dynarray.set c.table) table;
+    Hashtbl.reset c.holds;
+    Hashtbl.iter (Hashtbl.replace c.holds) holds
+
+(* Whether [f] unifies; if not, nothing changed. *)
+let tentatively c f =
+  let undo = checkpoint c in
+  match f () with
+  | () -> true
+  | exception Unify _ ->
+      undo ();
+      false
+
+(* Whether [a] and [b] can be one type, which they then are. *)
+let agree c a b = tentatively c (fun () -> unify c a b)
+
+(* The error of a Result that can have any of these types, in one order wherever they
+   come from. *)
+let one_of_errors c types =
+  let name t = String.lowercase_ascii (show_with (namer_of c) (zonk c t)) in
+  let rec join = function
+    | [ t ] -> t
+    | t :: rest -> Con ("macro/Errors", [ t; join rest ])
+    | [] -> assert false
+  in
+  let by_name a b = compare (name a) (name b) in
+  join (List.sort by_name types)
+
+(* What can be a Result of type [a] or of type [b], or the tasks of them, when their
+   errors differ: [a] or [b] itself, if it has the other's errors too. *)
+let rec join c a b =
+  let known e =
+    let is = function Var v -> snd (state c v) <> None | _ -> true in
+    List.for_all is (each_error (deep c e))
+  in
+  match (resolve c a, resolve c b) with
+  | Con ("Task", [ x ]), Con ("Task", [ y ]) -> (
+      match join c x y with
+      | Some t -> Some (if t == x then a else if t == y then b else Con ("Task", [ t ]))
+      | None -> None)
+  | Con ("Result", [ x; e ]), Con ("Result", [ y; f ])
+    when known e && known f && deep c e <> deep c f && agree c x y -> (
+      let es = each_error (deep c e) and fs = each_error (deep c f) in
+      let without es = List.filter (fun f -> not (List.exists (agree c f) es)) in
+      match (without es fs, without fs es) with
+      | [], _ -> Some a
+      | _, [] -> Some b
+      | others, _ -> Some (Con ("Result", [ x; one_of_errors c (es @ others) ])))
+  | _ -> None
+
+(* The errors of a Result or of the task of one. *)
+let rec errors_of c t =
+  match resolve c t with
+  | Con ("Task", [ t ]) -> errors_of c t
+  | Con ("Result", [ _; e ]) -> each_error (deep c e)
+  | _ -> []
+
+(* The type of what is one value or another. *)
+let meet c a b span site =
+  match join c a b with
+  | Some t -> t
+  | None ->
+      unify_at c a b span site;
+      either a b
+
+(* The [i]th of the [n] types an error can have, written with [call]. *)
+let rec nth_error call n i x =
+  if n = 1 then x
+  else if i = 0 then call "macro/OneError" x
+  else call "macro/AnotherError" (nth_error call (n - 1) (i - 1) x)
+
+(* Whether [p] can match values of type [t], leaving both as they are. *)
+let can_match c t p =
+  let undo = checkpoint c in
+  let its = infer_pattern c (ref []) p in
+  written_in c p;
+  let can = agree c its t in
+  undo ();
+  can
+
+(* A clause's pattern for each type that the errors it takes can have. *)
+let rec each_pattern c t (p : Ast.pattern) =
+  let rec product = function
+    | [] -> [ [] ]
+    | ps :: rest ->
+        let rest = product rest in
+        List.concat_map (fun p -> List.map (List.cons p) rest) ps
+  in
+  let inside types ps pat =
+    product (List.map2 (each_pattern c) types ps)
+    |> List.map (fun ps -> { p with Ast.pat = pat ps })
+  in
+  match (resolve c t, p.pat) with
+  (* It takes them all, or is for one already. *)
+  | Con ("macro/Errors", _), PWild when p.written = None -> [ p ]
+  | _, PCtor (("macro/OneError" | "macro/AnotherError"), _) -> [ p ]
+  | (Con ("macro/Errors", _) as t), _ ->
+      let errors = each_error (deep c t) in
+      let one i error =
+        let call k p = { p with Ast.pat = PCtor (k, [ p ]); written = None } in
+        if can_match c error p then
+          List.map (nth_error call (List.length errors) i) (each_pattern c error p)
+        else []
+      in
+      List.concat (List.mapi one errors)
+  | t, PCtor (k, ps) when Env.mem k c.env.ctors ->
+      let fields, whole = constructor c k p.pat_span in
+      if List.length ps = List.length fields && agree c whole t then
+        inside fields ps (fun ps -> PCtor (k, ps))
+      else [ p ]
+  | Con ("Vector", [ t ]), PVector ps ->
+      inside (List.map (fun _ -> t) ps) ps (fun ps -> PVector ps)
+  | _, PMap m when List.for_all (fun (k, _) -> List.mem_assoc k (map_fields c t)) m.parts
+    ->
+      let keys, ps = List.split m.parts in
+      let field k = List.assoc k (map_fields c t) in
+      let map ps = Ast.PMap { m with parts = List.combine keys ps } in
+      inside (List.map field keys) ps map
+  | _ -> [ p ]
+
+(* What a match is missing, with an error it takes nowhere named by its type. *)
+let rec by_type c t (missing : Exhaustive.pat) : Exhaustive.pat =
+  match (resolve c t, missing) with
+  | Con ("macro/Errors", [ t; others ]), C (k, [ p ]) ->
+      let t = if k = "macro/OneError" then t else others in
+      let first = List.hd (each_error (deep c t)) in
+      if p = W then C ("why::" ^ show_with (namer_of c) first, []) else by_type c t p
+  | t, C (k, ps) when Env.mem k c.env.ctors ->
+      let fields, whole = constructor c k Diagnostic.nowhere in
+      if agree c whole t then C (k, List.map2 (by_type c) fields ps) else missing
+  | _ -> missing
+
+let keyed c key =
+  let field = fresh c in
+  (Record (Row_extend (key, field, fresh c)), field)
+
+(* A with's shared clauses: a clause goes to the steps whose pattern's type it
+   matches, one with a constructor of the same type and of its error, or, for _ or a
+   name, any step that can fail. Each clause some step kept, by where it is written. *)
+let with_kept : (int, unit) Hashtbl.t = Hashtbl.create 8
+
+let for_step c subject ((step : Ast.pattern), _) ((clause : Ast.pattern), _) =
+  let type_of (p : Ast.pattern) =
+    match p.pat with PCtor (k, _) -> Env.find_opt k c.env.ctors | _ -> None
+  in
+  match (type_of step, type_of clause) with
+  | Some s, Some k ->
+      s = k && List.exists (can_match c subject) (each_pattern c subject clause)
+  | Some _, None -> true
+  | None, _ -> false
+
+(* [e] is of type [t]: written on it once every type is known, for the printers. *)
+let typed_as c (e : Ast.expr) t =
+  let note () =
+    let t = zonk c t in
+    (match e.kind with
+    | Var k | Call { func = { kind = Var k; _ }; _ }
+      when k = "macro/OneError" || k = "macro/AnotherError" ->
+        ()
+    | _ when Types.misplaced t ->
+        Diagnostic.fail
+          (Diagnostic.make ~why:"several-errors" Type e.span
+             ("this is " ^ kind (show_with (namer_of c) t) t
+            ^ ", and only the error of a Result can have several types")
+          |> Diagnostic.note
+               "match on the Result, with a clause for each, as (Err why::String)")
+    | _ -> ());
+    if e.typed = Untyped then e.typed <- Type (as_written c t)
+  in
+  later c note;
+  t
+
+(* The same, of what is of type [t] only now. *)
+let now_typed c (e : Ast.expr) t =
+  later c (fun () -> e.typed <- Type (as_written c (zonk c t)))
 
 let record_type fields =
   Record (List.fold_right (fun (k, t) r -> Row_extend (k, t, r)) fields Row_empty)
@@ -2152,6 +2321,10 @@ let rec meaning c (p : Ast.pattern) =
           { p with pat = PVector ps })
   | _ -> p
 
+(* Whether a pattern is a type, or a name with one. *)
+let typed (p : Ast.pattern) =
+  match p.pat with PVar _ | PWild -> p.written <> None | _ -> false
+
 (* Whether a match is on types: a clause has a map or a condition, or is a type,
    or a name with one, beside others. *)
 let on_types (e : Ast.expr) clauses =
@@ -2160,9 +2333,6 @@ let on_types (e : Ast.expr) clauses =
     | PMap _ -> true
     | PCtor (_, ps) | PVector ps -> List.exists map ps
     | _ -> false
-  in
-  let typed (p : Ast.pattern) =
-    match p.pat with PVar _ | PWild -> p.written <> None | _ -> false
   in
   let patterns = List.map fst clauses in
   let test = List.find_opt (fun (_, body) -> Ast.passes body) clauses in
@@ -2247,7 +2417,7 @@ let already_matched (p : Ast.pattern) =
 
 (* The type each clause of a match on types takes, but a last one for the rest.
    [need]: the type a condition needs of the value. *)
-let taken_types c need clauses =
+let taken_types c subject need clauses =
   let patterns = List.map fst clauses in
   let last = List.nth patterns (List.length patterns - 1) in
   let for_rest { p; test; _ } =
@@ -2262,6 +2432,11 @@ let taken_types c need clauses =
     | _ ->
         let t = infer_pattern c (ref []) p in
         written_in c p;
+        (* Which of its errors a pattern is for says nothing of the others. *)
+        (let subject = deep c subject in
+         if Types.mixed subject && not (typed p) then
+           let known = map_type (function Var _ -> fresh c | t -> t) subject in
+           unify_at c known t p.pat_span Pattern);
         { p; t = taking c p t; row; test = false }
   in
   let types = List.map2 clause clauses (Exhaustive.rows patterns) in
@@ -2314,7 +2489,7 @@ let covering c (e : Ast.expr) ?last types =
   let other t =
     match missing c (rows_for c types t.t) with
     | Some ([ Exhaustive.C (k, _) ] as w) when k.[0] <> '{' ->
-        Exhaustive.show (List.hd w)
+        Exhaustive.show (by_type c t.t (List.hd w))
     | _ -> (
         let named k a = if k = "same" then a else con k in
         match each_any named t.t with
@@ -2567,11 +2742,8 @@ and infer_kind c expected (e : Ast.expr) =
         | Some (Con ("Vector", [ t ])) -> Some t
         | _ -> None
       in
-      let elem = fresh c in
-      List.iter
-        (fun (i : Ast.expr) -> unify_at c elem (infer ?expected c i) i.span Element)
-        items;
-      vector elem
+      let item i = (i, fun () -> infer ?expected c i) in
+      vector (joined c ~from:(fresh c) Element (List.map item items))
   | Record fields ->
       (* Of the types a match takes here, the only one with these keys: it may not
          be this map's, so [infer] fills in what it lacks, once its type is known. *)
@@ -2649,7 +2821,7 @@ and infer_kind c expected (e : Ast.expr) =
             typed_as c value (set_at c value target path last ~adds:false)
         | _ -> infer ~expected:old c value
       in
-      unify_at c old ty value.span (Kept_type (shown c.env name, "set! and update!"));
+      goes c old value ty value.span (Kept_type (shown c.env name, "set! and update!"));
       unit
   | Change _ -> Diagnostic.fail (Diagnostic.make ~why:"set-names" Syntax e.span
                                    "set! changes a name")
@@ -2697,40 +2869,36 @@ and infer_kind c expected (e : Ast.expr) =
   | Par_let { bindings; body } -> let_ c ?expected ~how:Names e bindings body
   | If { condition; then_branch; else_branch } ->
       unify_at c bool (infer c condition) condition.span (Condition e.origin);
-      let t = infer ?expected c then_branch in
-      let e' = infer ?expected c else_branch in
-      unify_at c t e' else_branch.span (Branches e.origin);
-      either t e'
+      let branch b = (b, fun () -> infer ?expected c b) in
+      joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
   | Pass -> fresh c
   | Match { scrutinee; clauses } ->
       let all = List.map (fun (p, body) -> (meaning c p, body)) clauses in
-      if on_types e all then by_types c expected e scrutinee all
-      else
+      let of_types = on_types e all in
+      let subject = infer c scrutinee in
+      ask_errors c subject all;
       let clauses =
         match (e.origin, all) with
         | Some ("with" | "with step"), step :: shared ->
-            let kept = List.filter (for_step c step) shared in
+            let kept = List.filter (for_step c subject step) shared in
             let keep ((p : Ast.pattern), _) = Hashtbl.replace with_kept p.pat_span.start () in
             List.iter keep kept;
             step :: kept
         | _ -> all
       in
-      e.kind <- Match { scrutinee; clauses };
-      let site = Clauses e.origin in
-      let subject = infer c scrutinee in
-      let result = ref None in
-      List.iter
-        (fun ((p : Ast.pattern), (body : Ast.expr)) ->
-          let binds = ref [] in
-          unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
-          written_in c p;
-          let t = with_locals c (List.rev !binds) (fun () -> infer ?expected c body) in
-          match !result with
-          | None -> result := Some t
-          | Some r ->
-              unify_at c r t body.span site;
-              result := Some (either r t))
-        clauses;
+      let clauses = each_clause c subject clauses in
+      if of_types then by_types c expected e subject scrutinee clauses
+      else
+      let () = e.kind <- Match { scrutinee; clauses } in
+      let clause ((p : Ast.pattern), body) =
+        ( body,
+          fun () ->
+            let binds = ref [] in
+            unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
+            written_in c p;
+            with_locals c (List.rev !binds) (fun () -> infer ?expected c body) )
+      in
+      let result = joined c (Clauses e.origin) (List.map clause clauses) in
       (* A handler's match ends with _, so that an event it doesn't take is None;
          a clause's has the one case its test leaves. *)
       if not (List.mem e.origin [ Some "on"; Some "clause" ]) then
@@ -2739,6 +2907,7 @@ and infer_kind c expected (e : Ast.expr) =
             (match e.origin with
             | Some ("with" | "with step") -> `With
             | _ -> `Match)
+          ~named:(by_type c subject)
           (signature c.env) (List.map fst clauses) e.span;
       (* Once every step is checked, each of a with's clauses is some step's. *)
       (if e.origin = Some "with" then
@@ -2749,7 +2918,7 @@ and infer_kind c expected (e : Ast.expr) =
                (Diagnostic.make ~why:"with" Type p.pat_span
                   "no step of this with gives a value this clause takes")
          | None -> ());
-      Option.get !result
+      result
   | Call { func; args } -> infer_call c expected func args e.span
   | Quote _ -> con "Form"
   | Quasi q ->
@@ -2769,10 +2938,130 @@ and infer_kind c expected (e : Ast.expr) =
       template q;
       con "Form"
 
+(* The type of what is one of [values], each with what gives its type. *)
+and joined c ?from site values =
+  let join (all, typed) ((e : Ast.expr), infer) =
+    let t = infer () in
+    let meet all = meet c all t e.span site in
+    (Some (Option.fold all ~none:t ~some:meet), (e, t) :: typed)
+  in
+  let all, typed = List.fold_left join (from, []) values in
+  let all = Option.get all in
+  List.iter (fun (e, t) -> widen c e t all) typed;
+  all
+
+(* Makes [e], a Result or the task of one, a value of [all], whose errors have more
+   types: ordinary code, which the runs need know nothing about. *)
+and widen c (e : Ast.expr) ty all =
+  let var n = Ast.fresh e.span (Var n) in
+  let call k x = Ast.fresh e.span (Call { func = var k; args = [ x ] }) in
+  let pattern pat = { Ast.pat; pat_span = e.span; written = None; takes = None } in
+  let taken k p = pattern (PCtor (k, [ p ])) in
+  let result = "#result" in
+  let rec code ty all =
+    match (resolve c ty, resolve c all) with
+    | Con ("Task", [ t ]), Con ("Task", [ all ]) ->
+        let each body =
+          let params = [ Ast.name_at result e.span ] in
+          let f = Ast.fresh e.span (Fn { params; gives = None; body }) in
+          Ast.fresh e.span (Call { func = var "task/map"; args = [ var result; f ] })
+        in
+        Option.map each (code t all)
+    | Con ("Result", [ _; some ]), Con ("Result", [ _; all ])
+      when deep c some <> deep c all ->
+        let some = each_error (deep c some) and all = each_error (deep c all) in
+        let x = "#x" in
+        let error i t =
+          let at = Option.get (List.find_index (agree c t) all) in
+          ( taken "Err" (nth_error taken (List.length some) i (pattern (PVar x))),
+            call "Err" (nth_error call (List.length all) at (var x)) )
+        in
+        let ok = (taken "Ok" (pattern (PVar x)), call "Ok" (var x)) in
+        let clauses = ok :: List.mapi error some in
+        Some (Ast.fresh e.span (Match { scrutinee = var result; clauses }))
+    | _ -> None
+  in
+  let wrap body =
+    let original = node c e.span e.kind ty in
+    let t = with_locals c [ (result, mono ty) ] (fun () -> infer c body) in
+    unify_at c all t e.span Element;
+    let bindings = [ (Ast.name_at result e.span, original) ] in
+    e.kind <- Let { bindings; body; how = Names };
+    now_typed c e all
+  in
+  Option.iter wrap (code ty all)
+
+(* Checks that [e], of type [found], goes where a [wanted] does: one with fewer
+   errors too. *)
+and goes c wanted (e : Ast.expr) found span site =
+  let fewer () =
+    let undo = checkpoint c in
+    let all = join c wanted found in
+    let fewer = match all with Some t -> t == wanted | None -> false in
+    if not fewer then undo ();
+    fewer
+  in
+  if List.length (errors_of c wanted) > 1 && fewer () then widen c e found wanted
+  else unify_at c wanted found span site
+
+(* Of a Result whose error nothing says yet, clauses for errors of several types ask
+   that it can have any of them. *)
+and ask_errors c subject clauses =
+  let says ((p : Ast.pattern), _) =
+    match p.pat with
+    | PCtor ("Err", [ { pat = PVar _ | PWild; written = None; _ } ]) -> false
+    | PCtor ("Err", _) -> true
+    | _ -> false
+  in
+  let unsaid t =
+    let open_ t = match resolve c t with Var v -> snd (state c v) = None | _ -> false in
+    match t with Con ("Result", [ _; e ]) -> open_ e | t -> open_ t
+  in
+  let asked (p, _) =
+    let t = infer_pattern c (ref []) p in
+    written_in c p;
+    t
+  in
+  let either all t =
+    match join c all t with
+    | Some all -> all
+    | None ->
+        ignore (agree c all t);
+        all
+  in
+  match (List.filter says clauses, resolve c subject) with
+  | first :: (_ :: _ as more), subject' when unsaid subject' ->
+      let all = List.fold_left either (asked first) (List.map asked more) in
+      ignore (agree c subject all)
+  | _ -> ()
+
+(* The clauses of a match, each checked once for each type its error can have. *)
+and each_clause c subject clauses =
+  let one seen ((p : Ast.pattern), body) =
+    let undo = checkpoint c in
+    let patterns = each_pattern c subject p in
+    undo ();
+    (if patterns = [] then
+       let kind_of t = kind (show_with (namer_of c) t) t in
+       let errors = List.map kind_of (each_error (zonk c subject)) in
+       matching p.pat_span "this clause can never match"
+         ("the value matched is " ^ String.concat " or " errors));
+    let whole (p, body) = not (typed p || Ast.passes body) in
+    let before = List.map fst (List.filter whole seen) in
+    let is_left p =
+      let rows = Exhaustive.rows (p :: before) in
+      Exhaustive.useful (signature c.env) (List.tl rows) (List.hd rows) <> None
+    in
+    let left = List.filter is_left patterns in
+    let copy i p = (p, if i = 0 then body else Ast.rename Fun.id ~unseen:true body) in
+    seen @ List.mapi copy (if left = [] then patterns else left)
+  in
+  if Types.mixed (deep c subject) then List.fold_left one [] clauses else clauses
+
 (* A match on types. What its clauses give is checked a level deeper, to see
    whether a clause's type is still as open as it is written. *)
-and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
-  let subject = infer c scrutinee and level = c.level in
+and by_types c expected (e : Ast.expr) subject (scrutinee : Ast.expr) clauses =
+  let level = c.level in
   let need condition =
     let value = fresh c in
     let named =
@@ -2784,7 +3073,7 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     unify_at c bool t condition.span (Condition (Some "match"));
     value
   in
-  let types = taken_types c need clauses in
+  let types = taken_types c subject need clauses in
   let rest = List.length types < List.length clauses in
   let closed = if rest then [] else covering c e types in
   if not rest then ask_type c subject ~rest closed;
@@ -2818,7 +3107,6 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     if rest && List.exists (whole c) types then Some (rest_clause c subject clauses)
     else None
   in
-  let result = ref None in
   let clause (p, (body : Ast.expr)) =
     let has_type (t : clause) = t.p == p in
     let taken = List.find_opt has_type (types @ List.map fst (Option.to_list last)) in
@@ -2830,19 +3118,18 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
     (* A condition is checked already, to know what its clause takes. *)
     let tested = Option.fold taken ~none:false ~some:(fun t -> t.test) in
     let lines = if tested then Ast.lines body else body in
-    let t = with_locals c binds (fun () -> infer ?expected c lines) in
-    List.iter (fun (t, vars) -> if t.p == p then vars := narrow c t !vars) left;
-    if tested then ignore (typed_as c body t);
-    (match !result with
-    | None -> result := Some t
-    | Some r ->
-        unify_at c r t body.span (Clauses e.origin);
-        result := Some (either r t));
-    (q, body)
+    let type_of () =
+      let t = with_locals c binds (fun () -> infer ?expected c lines) in
+      List.iter (fun (t, vars) -> if t.p == p then vars := narrow c t !vars) left;
+      t
+    in
+    ((q, body), (Ast.lines body, type_of))
   in
-  let made = List.map clause clauses in
+  let made, lines = List.split (List.map clause clauses) in
+  let gives = joined c (Clauses e.origin) lines in
+  let note (_, body) = if Ast.passes body then now_typed c body gives in
+  List.iter note made;
   c.level <- level;
-  let gives = Option.get !result in
   ignore (occurs c (-1) level gives);
   let types, takes, closed =
     Option.fold last ~none:(types, types, closed) ~some:(with_rest c e subject types)
@@ -2862,7 +3149,7 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
   let noted = List.filteri (fun i _ -> i < List.length types) made in
   later c (fun () -> List.iter2 note types noted);
   e.kind <- Match { scrutinee; clauses = made };
-  Option.get !result
+  gives
 
 (* In a clause, a name matched has the clause's type; any other value gets a name
    where the clause's code reads its parts. *)
@@ -2981,8 +3268,9 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
         typed_as c value (set_at c value target path last ~adds:false)
     | _ -> infer ~expected:old.ty c value
   in
-  unify_at c (instantiate c old) ty value.span (Kept_type (b.name, "set and update"));
-  ty
+  let kept = instantiate c old in
+  goes c kept value ty value.span (Kept_type (b.name, "set and update"));
+  kept
 
 (* Whether a value of type [ty] may hold a function: a task holds what it runs. *)
 and holds_function c ty =
@@ -3161,9 +3449,18 @@ and infer_call c expected (func : Ast.expr) args span =
   let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
   let hint = if name = Some "Some" then Option.bind expected (option c) else None in
-  (* What @ makes gives the task its function is written to. *)
+  (* What @ makes gives the task its function is written to, whose errors may be
+     more than this one has. *)
+  let rec without_error t =
+    match resolve c t with
+    | Con ("Task", [ t ]) -> Con ("Task", [ without_error t ])
+    | Con ("Result", [ t; _ ]) -> Con ("Result", [ t; fresh c ])
+    | Var v when snd (state c v) = None -> fresh c
+    | t -> t
+  in
   (match (func.origin, expected, resolve c func_ty) with
-  | Some "@", Some t, Fun (_, ret, _) -> ( try unify c ret t with Unify _ -> ())
+  | Some "@", Some t, Fun (_, ret, _) -> (
+      try unify c ret (without_error t) with Unify _ -> ())
   | _ -> ());
   let ret = call_type c func func_ty name args span hint in
   (match (name, args) with
@@ -3254,7 +3551,7 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
         let found = type_of index param arg in
         let at = (Ast.value_of arg).span in
         if index = 0 && origin = Some "." then reached c func arg (List.nth args 1) found
-        else unify_at c param found at (Argument { index; func = name; origin }))
+        else goes c param arg found at (Argument { index; func = name; origin }))
       (List.combine params args)
   in
   match resolve c func_ty with
@@ -3608,18 +3905,6 @@ let rec resolved (env : env) ty =
           | Open _ -> t)
       | t -> t)
     ty
-
-(* Whether [f] unifies; if not, nothing changed. *)
-let tentatively c f =
-  let table = Dynarray.copy c.table and holds = Hashtbl.copy c.holds in
-  match f () with
-  | () -> true
-  | exception Unify _ ->
-      Dynarray.truncate c.table (Dynarray.length table);
-      Dynarray.iteri (Dynarray.set c.table) table;
-      Hashtbl.reset c.holds;
-      Hashtbl.iter (Hashtbl.replace c.holds) holds;
-      false
 
 (* A name defined again keeps its old type, with what its uses fixed, as far
    as [ty], its starting value's, fits it: under each key the two share, so

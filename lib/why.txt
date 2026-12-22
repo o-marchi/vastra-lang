@@ -430,6 +430,7 @@ value made before a type changed keeps the old one.
 Every value has one type, which the checker works out before the program
 runs: a function takes the types its body reads, both branches of an
 if give the same type, and so do a vector's elements and a match's results.
+Only the errors of their Results may differ.
 A mistake that would stop the program later is refused where it is written.
 
   (fn double [x] (* 2 x))
@@ -437,6 +438,30 @@ A mistake that would stop the program later is refused where it is written.
   (double 2)
   (if ok 1 "one")                   ; refused: a number or a String?
   (if ok 1 0)
+
+## several-errors
+A function that can fail in two ways has both errors, and nothing is written
+for it: the branches of an if, the clauses of a match or a with and the items
+of a vector may give Results whose errors differ. A match takes each in a
+clause of its type, and one it leaves out is named.
+
+  (fn load [path url]
+    (with [(Ok text) @(file/read-text path)
+           (Ok page) @(http/get-text url)]
+      (Ok (str text page))
+      [(Err why) (Err why)]))
+
+  (match @(load "here.txt" "https://example.com")
+    [(Ok text) text]
+    [(Err why::http/Error) (http/describe-error why)]
+    [(Err why::file/Error) (file/describe-error why)])
+
+A clause that says no type takes the errors left, and its lines must take each
+of them. The error of a Result is the one part of a value that can have
+several types, so such an error is not kept outside its Result.
+
+  [(Err why) (str "it failed: " why)]
+  [(Err why) (Some why)]            ; refused: a file/Error or an http/Error?
 
 ## compare
 = compares values that hold no function, and < > min max compare numbers
@@ -573,8 +598,8 @@ its value.
 (with [pattern value ...] line ... clause ...) runs its steps in order,
 checking each value against its pattern, then its lines; the first value
 that doesn't match goes to the clauses at its end, which the steps share.
-A clause takes the values of the steps of its type, and every step's must
-be taken.
+A clause takes the values of the steps of its type, an error's too, and every
+step's must be taken.
 
   (with [(Some first) (get counts 0)
          (Ok extra)   (parse-count text)]

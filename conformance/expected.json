@@ -461,6 +461,12 @@
     "stderr": "",
     "stdout": "module told\ntold : (-> number encodable String)\n[\"null\" \"{\\\"a\\\":[null]}\" \"[]\" \"\\\"a\\\"\" \"1\"] : [String]\neach : (-> number [String])\n[\"null\" \"1\" \"{\\\"a\\\":1}\" \"\\\"s\\\"\"] : [String]\nall : (-> [encodable] [String])\n[[\"1\" \"2\"] [\"null\"] [] [\"{\\\"a\\\":1}\"]] : [[String]]\nleast : (-> number [String])\n[\"[1]\" \"[\\\"a\\\"]\" \"[2.5]\" \"[-12345678901234567890]\"] : [String]\nlate : (-> encodable (-> String))\n\"{\\\"a\\\":null}\" : String\nwrite : (-> [Int] String)\n\"[1]\" : String\n"
   },
+  "a-function-that-fails-in-two-ways-has-both-errors": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "parse : (-> String (Result Int Int|String))\nsay : (-> String String)\n[\"7\" \"700 is too big\" \"not a number: seven\"] : [String]\nrest-of : (-> String Int)\n[0 600 1] : [Int]\nfailed : (-> String String)\n[\"fine\" \"failed: 700\" \"failed: not a number: seven\"] : [String]\nexactly : (-> String String)\n[\"another\" \"700\" \"another\" \"x\" \"another\"] : [String]\nresults : [(Result Int Int|String)]\n\"(Some (Ok 7))\" : String\n(Err 700) : (Result [Int] Int|String)\ntrue : Bool\n\"700 not a number: seven\" : String\n[(Err \"none\") (Err 700) (Ok 1)] : [(Result Int Int|String)]\n"
+  },
   "a-function-that-keeps-its-storage-runs-par-parts-on-other-domains": {
     "exit": 0,
     "mode": "file",
@@ -1136,7 +1142,7 @@
   "a-results-error-left-out-is-checked": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: this branch gives a (Result number number), and the other a (Result number String)\n --> a-results-error-left-out-is-checked.vas:2:40\n  |\n2 |   (if (= n 0) (Err \"nothing to halve\") (if (= n 1) (Err 1) (Ok (- n 1)))))\n  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = String does not match number\n",
+    "stderr": "type error: `+` takes a number, and this is a String\n --> a-results-error-left-out-is-checked.vas:3:42\n  |\n3 | (match (half 1) [(Ok n) n] [(Err why) (+ why 1)])\n  |                                          ^^^\n  = in argument 1 of `+`\n",
     "stdout": ""
   },
   "a-search-stops-the-answer-it-no-longer-wants": {
@@ -1216,6 +1222,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "clamped : (-> integer integer1 Int)\nbig : Int\n10 : Int\n4 : Int\n"
+  },
+  "a-task-fails-with-a-file-or-an-http-error": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "file not found\nno answer\n"
   },
   "a-task-function-taken-from-a-map-gives-its-task": {
     "exit": 0,
@@ -1480,6 +1492,12 @@
     "mode": "run",
     "stderr": "",
     "stdout": "[4278190335 4278190335 4278190335 0 0 0 0 0 0 0 0 0]\n"
+  },
+  "a-with-has-the-errors-of-all-its-steps": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "text : (-> number (Result String String))\nsmall : (-> number (Result number {:over number}))\nboth : (-> number (Result String String|{:over number}))\n[(Err \"too small\") (Ok \"5 and 5\") (Err {:over 10})] : [(Result String String|{:over Int})]\nsay : (-> number String)\n[\"too small\" \"5 and 5\" \"ten\" \"over by 3\"] : [String]\nshared : (-> Int String)\n[\"too small\" \"5 and 5\" \"10 is over\"] : [String]\n"
   },
   "actions-passed-as-values": {
     "exit": 0,
@@ -2020,6 +2038,18 @@
     "mode": "file",
     "stderr": "type error: `=` can't compare a map, since it holds a function\n --> equality-on-records-with-functions.vas:1:4\n  |\n1 | (= {:f inc} {:f inc})\n  |    ^^^^^^^^\n  = in argument 1 of `=`\n",
     "stdout": ""
+  },
+  "errors-join-with-more-and-with-fewer": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Trouble\ngo : (-> Int (Result Int Trouble))\nwait : (-> Int (Result Int String|Trouble))\narrive : (-> Int (Result Int [Int]|String|Trouble))\n[(Err Lost) (Err (Late 2)) (Ok 5) (Err [8]) (Err \"asleep\")] : [(Result Int [Int]|String|Trouble)]\nsay : (-> Int String)\n[\"lost\" \"just late\" \"in trouble: (Late 2)\" \"there\" \"at 1\" \"asleep\"] : [String]\ndescribe : (-> (Result a String|Trouble) String)\n[\"asleep\" \"trouble\" \"none\" \"1.5\"] : [String]\nlast : (Result Int String|Trouble)\nunit : Unit\n(Err (Late 1)) : (Result Int String|Trouble)\nlatest : (-> Int (Result Int String|Trouble))\n[(Err (Late 1)) (Err Lost)] : [(Result Int String|Trouble)]\n\"(Late 1)\" : String\nwhy-of : (-> (Result a b) String)\n[\"asleep\" \"(Late 1)\" \"[8]\" \"fine\"] : [String]\n"
+  },
+  "errors-of-several-types-refused": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: this match does not handle every case\n  | (fn say [n] (match (parse n) [(Ok n) \"ok\"] [(Err why::String) why]))\n  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: (Err why::number) (add a clause for it, or end with a _ clause)\ntype error: `string/trim` takes a String, and this is a number\n  | (fn say [n] (match (parse n) [(Ok n) \"ok\"] [(Err why) (string/trim why)]))\n  |                                                                    ^^^\n  = in argument 1 of `string/trim`\ntype error: this clause can never match\n  | (fn say [n] (match (parse n) [(Ok n) \"ok\"] [(Err why::Bool) \"no\"] [_ \"other\"]))\n  |                                             ^^^^^^^^^^^^^^^\n  = the value matched is a (Result number number|String)\ntype error: this clause can never match\n  | (fn say [n] (match (parse n) [(Ok n) \"ok\"] [(Err why) \"any\"] [(Err why::String) why]))\n  |                                                               ^^^^^^^^^^^^^^^^^\n  = the clauses before it already match every value it would\ntype error: this match does not handle every case\n  | (match (Some (parse 0)) [(Some (Err why::String)) why] [(Some (Ok _)) \"ok\"] [None \"none\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: (Some (Err why::number)) (add a clause for it, or end with a _ clause)\ntype error: this clause can never match\n  | (match (parse 0) [(Err {:code c | _}) c] [_ 0])\n  |                   ^^^^^^^^^^^^^^^^^^^\n  = the value matched is a (Result number number|String)\ntype error: this is an (Option Int|String), and only the error of a Result can have several types\n  | (why-of (parse 0))\n  | ^^^^^^^^^^^^^^^^^^\n  = match on the Result, with a clause for each, as (Err why::String)\ntype error: this is an Int|String, and only the error of a Result can have several types\n  | (result/map-err (parse 0) (fn [why] why))\n  |                                     ^^^\n  = match on the Result, with a clause for each, as (Err why::String)\ntype error: this is a map {:ok [Int], :err [Int|String]}, and only the error of a Result can have several types\n  | (result/partition [(parse 0) (parse 1)])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = match on the Result, with a clause for each, as (Err why::String)\ntype error: `kind-of` takes a (Result number _), and this is a (Result number number|String)\n  | (kind-of (parse 0))\n  |          ^^^^^^^^^\n  = in argument 1 of `kind-of`\n  = tell the error's types apart where its Result is matched, as (Err why::String)\ntype error: expected (Result Int String), found (Result Int Int|String)\n  | (let r::(Result Int String) (parse 0))\n  |                             ^^^^^^^^^\n  = as written: `r::(Result Int String)`\n  = String does not match Int|String\ntype error: expected (Result Int String), found (Result Int Int|String)\n  | (set! r (parse 10))\n  |         ^^^^^^^^^^\n  = `r` keeps its type: set! and update! cannot change it\n  = String does not match Int|String\ntype error: `=` takes a (Result number String), and this is a (Result number number|String)\n  | (= (Err \"zero\") (parse 0))\n  |    ------------ ^^^^^^^^^ a (Result number number|String)\n  |    a (Result number String)\n  = in argument 2 of `=`\n  = String does not match number|String\ntype error: expected (Result _ number|String), found (Result _ String)\n  | (result/and-then (parse 0) (fn [n] (Err \"after\")))\n  |                                    ^^^^^^^^^^^^^\n  = what this function gives back, as argument 2 of `result/and-then`\n  = number|String does not match String\n",
+    "stdout": "vastra> parse : (-> number (Result number number|String))\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> why-of : (-> (Result a b) (Option b))\nvastra> vastra> A function that can fail in two ways has both errors, and nothing is written\nfor it: the branches of an if, the clauses of a match or a with and the items\nof a vector may give Results whose errors differ. A match takes each in a\nclause of its type, and one it leaves out is named.\n\n  (fn load [path url]\n    (with [(Ok text) @(file/read-text path)\n           (Ok page) @(http/get-text url)]\n      (Ok (str text page))\n      [(Err why) (Err why)]))\n\n  (match @(load \"here.txt\" \"https://example.com\")\n    [(Ok text) text]\n    [(Err why::http/Error) (http/describe-error why)]\n    [(Err why::file/Error) (file/describe-error why)])\n\nA clause that says no type takes the errors left, and its lines must take each\nof them. The error of a Result is the one part of a value that can have\nseveral types, so such an error is not kept outside its Result.\n\n  [(Err why) (str \"it failed: \" why)]\n  [(Err why) (Some why)]            ; refused: a file/Error or an http/Error?\nvastra> vastra> (Err \"failed\") : (Result Int String)\nvastra> vastra> kind-of : (-> (Result a b) String)\nvastra> vastra> vastra> r : (Result Int String)\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "es-modules-need-javascript": {
     "exit": 1,
@@ -4821,7 +4851,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "no error yet\ntype error: `+` takes a number, and this is a String\n  | (+ 1 \"a\")\n  |    - ^^^ a String\n  |    a number\n  = in argument 2 of `+`\ntype error: `clock/now` is a task, not a function\n  | (clock/now)\n  |  ^^^^^^^^^\n  = a task gives its value where @ runs it\n  try: @clock/now\n",
-    "stdout": "vastra> vastra> vastra> Every value has one type, which the checker works out before the program\nruns: a function takes the types its body reads, both branches of an\nif give the same type, and so do a vector's elements and a match's results.\nA mistake that would stop the program later is refused where it is written.\n\n  (fn double [x] (* 2 x))\n  (double \"two\")                    ; refused: * takes numbers\n  (double 2)\n  (if ok 1 \"one\")                   ; refused: a number or a String?\n  (if ok 1 0)\nvastra> module clock\nvastra> vastra> A task is a value that describes work, such as reading a file or the clock.\n@ runs it where it is written and gives its result, and the lines after it\nwait for it. Called, or left alone on a line, it does nothing.\n\n  (clock/now)                        ; refused: a task, not a function\n  @clock/now                         ; the time\n  (console/print \"hi\")               ; on a line: does nothing\n  @(console/print \"hi\")              ; prints\nvastra> vastra> \n"
+    "stdout": "vastra> vastra> vastra> Every value has one type, which the checker works out before the program\nruns: a function takes the types its body reads, both branches of an\nif give the same type, and so do a vector's elements and a match's results.\nOnly the errors of their Results may differ.\nA mistake that would stop the program later is refused where it is written.\n\n  (fn double [x] (* 2 x))\n  (double \"two\")                    ; refused: * takes numbers\n  (double 2)\n  (if ok 1 \"one\")                   ; refused: a number or a String?\n  (if ok 1 0)\nvastra> module clock\nvastra> vastra> A task is a value that describes work, such as reading a file or the clock.\n@ runs it where it is written and gives its result, and the lines after it\nwait for it. Called, or left alone on a line, it does nothing.\n\n  (clock/now)                        ; refused: a task, not a function\n  @clock/now                         ; the time\n  (console/print \"hi\")               ; on a line: does nothing\n  @(console/print \"hi\")              ; prints\nvastra> vastra> \n"
   },
   "window-events-cannot-be-sent": {
     "exit": 1,

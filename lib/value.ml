@@ -241,6 +241,7 @@ let rec to_doc ?name v : Pretty.t =
   | Record fields ->
       let field (k, v) = group (":" ^ k ^ " ") [ doc v ] "" "" in
       group "{" (List.map field (Array.to_list fields)) ", " "}"
+  | Ctor (("macro/OneError" | "macro/AnotherError"), [ v ]) -> doc v
   | Ctor (c, args) -> (
       let c = match name with Some f -> f c | None -> unqualified c in
       match args with
@@ -283,7 +284,10 @@ let rec copied_all v =
   | v -> v
 
 (* As text, for str: strings as they are. *)
-let to_display = function Str s -> s | v -> to_string v
+let rec to_display = function
+  | Str s -> s
+  | Ctor (("macro/OneError" | "macro/AnotherError"), [ v ]) -> to_display v
+  | v -> to_string v
 
 (* What a map holds at [key], if it has it. *)
 let at_key key fields =

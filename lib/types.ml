@@ -332,6 +332,11 @@ and constr_name = function
   | Some (Asked (k, _)) -> constr_name k
   | None -> "_"
 
+(* The types of an error that can have several. *)
+and each_error = function
+  | Con ("macro/Errors", [ a; b ]) -> a :: each_error b
+  | t -> [ t ]
+
 and union n ts =
   String.concat "|" (Util.map_in_order (fun t -> Pretty.flat (doc_with n t)) ts)
 
@@ -387,6 +392,7 @@ and doc_with n ty : Pretty.t =
       match (name, args) with
       | "Vector", [ a ] -> group "[" [ doc_with n a ] "]"
       | k, [ a ] when List.mem_assoc k constraints -> doc_with n a
+      | "macro/Errors", _ -> Text (union n (each_error ty))
       | name, args ->
           group ("(" ^ n.shown name ^ " ") (Util.map_in_order (doc_with n) args) ")")
   | Fun (params, ret, e) ->
@@ -502,6 +508,20 @@ let same a b =
   && ruled_out a = ruled_out b
   && constraints a = constraints b
   && unknowns a.ty = unknowns b.ty
+
+(* Whether some Result in [t] has an error of several types... *)
+let mixed t =
+  let one n ts = if n = "macro/Errors" then unit else Con (n, ts) in
+  map_type ~con:one Fun.id t <> t
+
+(* ...or some other part of a value of type [t] has several. *)
+let rec misplaced = function
+  | Con ("Result", [ t; e ]) -> List.exists misplaced (t :: each_error e)
+  | Con ("macro/Errors", _) -> true
+  | Con (_, ts) -> List.exists misplaced ts
+  | Record r -> misplaced r
+  | Row_extend (_, t, r) -> misplaced t || misplaced r
+  | _ -> false
 
 (* Whether a value of type [t] may hold a failure: a Result, also inside a
    vector, an Option, a map or another type's arguments. A function or a task
