@@ -3032,11 +3032,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* OCaml computes a call's arguments, and a list's items, right to left, and
        Vastra in the order written: when one of them acts, or may write in
        place what another reads, each is named first, in order. *)
-    let ordered ?wants items k =
+    let ordered ?wants ?compiled items k =
       let compiled =
-        match wants with
-        | Some rs -> List.map2 (fun r x -> (want env r x, r)) rs items
-        | None -> List.map (gen env) items
+        match (compiled, wants) with
+        | Some c, _ -> c
+        | None, Some rs -> List.map2 (fun r x -> (want env r x, r)) rs items
+        | None, None -> List.map (gen env) items
       in
       if List.length items > 1 && List.exists (fun x -> acts x || writes x) items then
         let names = List.map (fun _ -> name "a") items in
@@ -3593,11 +3594,20 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           | Some x -> x
           | None -> raise Exit
         in
-        match ordered args typed with
+        (* Printed once: a task's next step is an argument, so printing them
+           again here doubled the work at each step of a chain. Wanted as a
+           Value, an argument that isn't a name is its printing, boxed. *)
+        let compiled = List.map (gen env) args in
+        match ordered ~compiled args typed with
         | code -> code
         | exception Exit ->
+            let boxed_arg (x : expr) (c, h) =
+              match x.kind with
+              | Var _ -> (want env RValue x, RValue)
+              | _ -> (coerce h RValue c, RValue)
+            in
             ordered
-              ~wants:(List.map (fun _ -> RValue) args)
+              ~compiled:(List.map2 boxed_arg args compiled)
               args
               (fun xs ->
                 let f = at env func (fst (global n)) in
