@@ -4340,6 +4340,99 @@ swap
 (let fork::(Result (Fork Int)) (json/decode (json "{\"here\": 1, \"left\": {\"here\": \"a\", \"right\": {\"here\": \"b\"}}, \"right\": {\"here\": 2, \"right\": {\"here\": \"c\"}}}")))
 fork
 
+;;; file: json-encode-writes-a-value
+(ns encoded (:require [vastra.json :as json]))
+(json/encode {:name "Onelio"})
+(json/encode {:name "Onelio" :age None})
+(json/encode {:age (Some 30)})
+(json/encode [true false])
+(json/encode "a \"quote\" \\ line\nnext\ttab é 🎉")
+; An Int keeps all its digits; a Float that is whole is a whole number in JSON too.
+(json/encode 123456789012345678901234567890)
+(json/encode [1.0 2.5 -0.0 100000000000000000000.0 (/ 1.0 0.0)])
+(let bytes::[U8] [1 255])
+(json/encode bytes)
+(json/encode [[] [1]])
+(json/encode {})
+(json/encode (dict/insert "b" [1] (dict/insert "a" [] dict/empty)))
+(type Color Red "red" Green "green")
+; A map's own :tag is a key as any other.
+(json/encode {:tag Red :other [Green Red] :text {:tag "None"}})
+(map json/encode [(Some Red) None])
+(type (Tree a) {:value a :children [(Tree a)]})
+(let oak::(Tree _) {:value (Some 1) :children [{:value None :children []}]})
+(json/encode oak)
+
+;;; file: json-encode-writes-back-what-was-parsed
+(ns again (:require [vastra.json :as json]))
+(fn again [text] (match (json/parse text) [(Ok data) (json/encode data)] [(Err why) why]))
+(again " {\"id\": 5, \"x\": 1.5, \"on\": [true, null, \"s\"], \"big\": 12345678901} ")
+(json/encode {:raw (json/JArray [json/JNull (json/JNumber 5.0)])})
+
+;;; file: a-function-that-encodes-asks-it-of-its-callers
+(ns saved (:require [vastra.json :as json]))
+(fn save [path value] (str path ": " (json/encode value)))
+(save "ana.json" {:name "Ana" :age 42})
+; Only what is written has to be.
+(fn export-tags [post] (json/encode (:tags post)))
+(export-tags {:tags ["lisp"] :on-click inc})
+(fn same [a b] (if (= a b) (json/encode a) "not the same"))
+[(same [1] [1]) (same [1] [2])]
+(fn next [n] (json/encode (+ n 1)))
+[(next 2) (next 2.5)]
+(fn told [x::encodable] (json/encode [x x]))
+[(told "a") (told None)]
+(fn all [entries key] (json/encode (dict/insert key 1 entries)))
+(all dict/empty "a")
+
+;;; file: a-function-that-encodes-is-told-the-type
+(ns told (:require [vastra.json :as json]))
+(fn told [n x] (if (= n 0) (json/encode x) (told (- n 1) x)))
+[(told 1 None) (told 1 {:a [None]}) (told 2 []) (told 1 "a") (told 1 1.0)]
+(fn each [n]
+  (let write (fn [x] (if (= n 9) "no" (json/encode x))))
+  [(write None) (write (Some 1)) (write {:a 1}) (write "s")])
+(each 1)
+(fn all [xs] (map json/encode xs))
+[(all [1 2]) (all [None]) (all []) (all [{:a 1}])]
+; Of a type it only compares, it isn't told: that is a number or a String.
+(fn least [n]
+  (let least (fn [a b] (json/encode (if (< a b) [a] [b]))))
+  [(least 2 1) (least "a" "b") (least 2.5 3) (least (* n 12345678901234567890) 1)])
+(least -1)
+(fn late [x] (fn [] (json/encode x)))
+((late {:a None}))
+(let write::(-> [Int] String) json/encode)
+(write [1])
+
+;;; repl: json-encode-refuses-what-has-no-form
+(ns a (:require [vastra.file :as file] [vastra.json :as json]))
+(json/encode inc)
+:why
+(json/encode {:label "OK" :on-press inc})
+(fn save [path value] (file/write-text path (json/encode value)))
+(save "button.json" {:label "OK" :on-press inc})
+(save "a" [{:deep [inc]}])
+(type Shape (Circle Int) Dot)
+(json/encode (Circle 3))
+(save "a" {:shape (Some Dot)})
+(type Color Red Green)
+(json/encode [Red])
+(type Mixed A "a" B)
+(json/encode A)
+(json/encode (Ok 1))
+(json/encode (dict/insert 1 "a" dict/empty))
+(json/encode {:by-id (dict/insert 1 "a" dict/empty)})
+(json/encode (task/succeed 1))
+(fn export-tags [post] (json/encode (:tags post)))
+(export-tags {:tags inc})
+(type (Tree a) {:value a :children [(Tree a)]})
+(fn tree [t::(Tree _)] (json/encode t))
+(tree {:value inc :children []})
+(tree {:value 1 :children []})
+(fn told [x::encodable] x)
+(told inc)
+
 ;;; repl: code-that-writes-a-type-follows-it
 ;; Code that writes a type is checked again when the type is redefined, as
 ;; code that uses a changed name is: it takes the new type, or the

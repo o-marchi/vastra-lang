@@ -1,13 +1,15 @@
 (* Records are rows: {:name String | r} is open, {:name String} closed. *)
 
 (* Constraints on type variables, from most to least specific: a whole number
-   is a number, a number is comparable, a comparable type is equatable.
+   is a number, a number is comparable, JSON can write a comparable type, and what
+   it can write is equatable.
    A child of html is an element of that html, a String, or a vector of
    children. [Asked (k, asks)]: what matches on types go by, met besides by [k]. *)
 type constr =
   | Integer
   | Number
   | Comparable
+  | Encodable
   | Equatable
   | Child of t
   | Asked of constr option * asked list
@@ -81,6 +83,7 @@ let constraints =
     ("integer", Integer);
     ("number", Number);
     ("comparable", Comparable);
+    ("encodable", Encodable);
     ("equatable", Equatable);
   ]
 
@@ -222,8 +225,9 @@ let number = function
   | _ -> false
 
 (* A generic function is told the types of its number variables, as a literal
-   of that type needs it at run time, and those a match in it goes by. *)
-let told = function Some (Integer | Number | Asked _) -> true | _ -> false
+   of that type needs it at run time, those a match in it goes by, and those it
+   writes as JSON. *)
+let told = function Some (Integer | Number | Encodable | Asked _) -> true | _ -> false
 
 (* Names variables in order of appearance: a, b, ... for types, r, s, ... for
    rows, number, comparable, ... for constrained ones. One namer per message
@@ -308,6 +312,7 @@ and constr_name = function
   | Some Integer -> "integer"
   | Some Number -> "number"
   | Some Comparable -> "comparable"
+  | Some Encodable -> "encodable"
   | Some Equatable -> "equatable"
   | Some (Child _) -> "child"
   | Some (Asked (k, _)) -> constr_name k

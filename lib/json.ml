@@ -253,3 +253,52 @@ let decode (shape : Shape.t) j =
   match go [] [] shape j with
   | v -> Ctor ("Ok", [ v ])
   | exception Bad why -> Ctor ("Err", [ Str why ])
+
+(* [v] as JSON text. *)
+let encode v =
+  let b = Buffer.create 64 in
+  let add = Buffer.add_string b in
+  let text s =
+    let char = function
+      | '"' -> add "\\\""
+      | '\\' -> add "\\\\"
+      | '\n' -> add "\\n"
+      | '\r' -> add "\\r"
+      | '\t' -> add "\\t"
+      | '\b' -> add "\\b"
+      | '\012' -> add "\\f"
+      | c when c < ' ' -> add (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char b c
+    in
+    add "\"";
+    String.iter char s;
+    add "\""
+  in
+  let list opening one items closing =
+    add opening;
+    List.iteri (fun i x -> if i > 0 then add ","; one x) items;
+    add closing
+  in
+  let rec go = function
+    | Str s -> text s
+    (* A whole number is one in JSON too, and what is no number is null. *)
+    | Float f when Float.is_integer f && Float.abs f < 0x1p53 ->
+        add (Printf.sprintf "%.0f" (f +. 0.))
+    | Float f when not (Float.is_finite f) -> add "null"
+    | Vector xs -> list "[" go (Array.to_list xs) "]"
+    | Record fields -> list "{" key (Array.to_list fields) "}"
+    | Dict entries ->
+        let entry = function Str k, v -> key (k, v) | _ -> raise (Internal "a key") in
+        list "{" entry entries "}"
+    | Ctor (("None" | "vastra.json/JNull"), []) -> add "null"
+    | Ctor (c, []) -> text (Hashtbl.find words c)
+    | Ctor (_, x :: _) -> go x
+    | Global (cell, types) -> go (at !cell types)
+    | v -> add (to_string v)
+  and key (k, v) =
+    text k;
+    add ":";
+    go v
+  in
+  go v;
+  Buffer.contents b

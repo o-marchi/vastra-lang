@@ -685,6 +685,9 @@ let all =
       | [ Opaque (Json.Shape shape); j ] -> Json.decode shape j
       | [ j ] -> ok j
       | _ -> wrong "decode");
+    fn "vastra.json/encode" (function
+      | [ v ] -> Str (Json.encode v)
+      | _ -> wrong "encode");
     (* Forms: code as data, for macros. *)
     fn "form/view" (function
       | [ Form n ] -> (

@@ -1,6 +1,6 @@
 (* Hindley–Milner inference with levels (Rémy), rows (Leijen, "Extensible
    records with scoped labels") and constrained variables (number, comparable,
-   equatable, as in Elm, and integer). The order of operations decides which
+   equatable, as in Elm, integer and encodable). The order of operations decides which
    error is reported first and the order of keys in displayed rows: keep it
    stable. *)
 
@@ -475,7 +475,12 @@ let rec occurs c v level ty =
 let monomorphic c ty =
   List.iter (fun v -> ignore (occurs c (-1) c.level (Var v))) (told_vars c ty)
 
+let json c = Con (type_key c.env "vastra.json/Json", [])
+
 exception Unsatisfied
+
+(* The type JSON has no form for, and why, if it takes saying. *)
+exception Unwritable of t * string option
 
 let with_asks k = function [] -> k | asks -> Some (Asked (k, asks))
 
@@ -508,8 +513,8 @@ let rec satisfy c k ty =
       | Some (Child h), Some (Child h') ->
           set k;
           unify c h h'
-      | Some (Child _), Some (Comparable | Equatable)
-      | Some (Comparable | Equatable), Some (Child _) ->
+      | Some (Child _), Some (Comparable | Encodable | Equatable)
+      | Some (Comparable | Encodable | Equatable), Some (Child _) ->
           put c u (Unbound (l, with_asks None asked));
           put c u (Link str)
       | Some (Child _), _ | _, Some (Child _) -> raise Unsatisfied
@@ -517,17 +522,57 @@ let rec satisfy c k ty =
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
   | ty when (match k with Asked _ -> true | _ -> false) ->
       Option.iter (fun k -> satisfy c k ty) (fst (asks (Some k)))
+  | ty when k = Encodable || k = Equatable ->
+      let meet = function
+        | v, Con (_, [ _ ]) -> satisfy c k v
+        | v, t -> unify c v t
+      in
+      List.iter meet (try needs c k [] ty with Unwritable _ -> raise Unsatisfied)
   (* Every number type is comparable; all but Float are integers. *)
   | Con (name, []) when Num.is_name name && not (k = Integer && name = "Float") -> ()
-  | Con ("String", []) when k = Comparable || k = Equatable -> ()
-  | Con (name, args) when k = Equatable && (Env.find name c.env.types).equatable ->
-      List.iter (satisfy c Equatable) args
-  | Record r when k = Equatable -> satisfy c k r
-  | Row_extend (_, f, rest) when k = Equatable ->
-      satisfy c k f;
-      satisfy c k rest
-  | Row_empty when k = Equatable -> ()
+  | Con ("String", []) when k = Comparable -> ()
   | _ -> raise Unsatisfied
+
+(* What each variable in [ty] must be for it to be [Equatable] or [Encodable]. JSON can
+   write what a written type decodes, a Dict keyed by Strings, and a Json. [met]: the
+   maps around that hold themselves. *)
+and needs c k met ty =
+  let go = needs c k met and refuse t why = raise (Unwritable (t, why)) in
+  match (resolve c ty, k) with
+  | (Var _ as v), _ -> [ (v, any (constr_name (Some k)) v) ]
+  | Con (n, []), _ when Num.is_name n || n = "String" -> []
+  | Record r, _ -> go r
+  | Row_extend (_, t, rest), _ ->
+      let here = go t in
+      here @ go rest
+  | Row_empty, _ -> []
+  | Con (n, args), Equatable when (Env.find n c.env.types).equatable ->
+      List.concat_map go args
+  | t, Equatable -> refuse t None
+  | Con ("Bool", []), _ -> []
+  | Con (("Vector" | "Buffer" | "Option"), [ a ]), _ -> go a
+  | (Con ("Dict", [ key; v ]) as t), _ -> (
+      match resolve c key with
+      | Var k as key when not (number (snd (state c k))) -> (key, str) :: go v
+      | key when key = str -> go v
+      | _ -> refuse t (Some "its keys are not Strings"))
+  | t, _ when t = json c -> []
+  | (Con (n, args) as t), _ when itself c n ->
+      let t = zonk c t in
+      if List.mem t met then [] else needs c k (t :: met) (opened c n args)
+  | (Con (n, _) as t), _ ->
+      let d = Env.find n c.env.types in
+      let ctor (name, fields) =
+        let says why =
+          refuse t (Some (Printf.sprintf "`%s` %s" (shown c.env name) why))
+        in
+        if fields <> [] then says "holds values"
+        else if not (List.mem_assoc name d.words) then says "has no outside word"
+      in
+      if d.ctors = [] then refuse t None;
+      List.iter ctor d.ctors;
+      []
+  | t, _ -> refuse t None
 
 (* A child of html: an element of that html, a String, or a vector of
    children. *)
@@ -844,7 +889,7 @@ let by_keys (func : Ast.expr) owner (path : Ast.expr) d =
 
 (* A type as a sentence names it: a map, a function, a vector, a String. *)
 let described n = function
-  | Record _ -> "a map"
+  | Record _ | Row_extend _ -> "a map"
   | Fun _ -> "a function"
   | Con ("Vector", _) -> "a vector"
   | t -> kind (show_with n t) t
@@ -936,7 +981,7 @@ let explain c error expected found span site =
     match resolve c t with
     | Var v -> (
         match fst (asks (snd (state c v))) with
-        | Some (Comparable | Equatable) as k -> k
+        | Some (Comparable | Encodable | Equatable) as k -> k
         | _ -> None)
     | _ -> None
   in
@@ -967,6 +1012,19 @@ let explain c error expected found span site =
             at
               (Printf.sprintf "`%s` compares numbers and Strings, and %s is neither"
                  (who "<") (described n other))
+        | Some Encodable, _ ->
+            let because =
+              match needs c Encodable [] other with
+              | _ -> []
+              | exception Unwritable (t, why) ->
+                  let held = "it holds " ^ described n (zonk c t) in
+                  (if zonk c t = other then [] else [ held ]) @ Option.to_list why
+            in
+            at
+              (Printf.sprintf "`%s` can't write %s as JSON%s" (who "json/encode")
+                 (described n other)
+                 (if because = [] then ""
+                  else ", since " ^ String.concat ", and " because))
         | _, Fun _ -> at (Printf.sprintf "`%s` can't compare functions" (who "="))
         | _ ->
             at
@@ -1165,7 +1223,9 @@ let explain c error expected found span site =
     | _ when versions <> None -> "redefinition"
     | Mismatch (a, b), _ when child a <> child b || child expected <> child found ->
         "html"
-    | Mismatch (a, b), _ when constrained a <> None || constrained b <> None -> "compare"
+    | Mismatch (a, b), _ when constrained a <> None || constrained b <> None ->
+        let ks = [ constrained a; constrained b ] in
+        if List.mem (Some Encodable) ks then "encoding" else "compare"
     | _, (Path_step | Path_key | Kept_element | Changed_key _ | Key_access _) -> "paths"
     | _, Kept_type _ -> "changing-type"
     | _, (Written _ | Gives _) -> "written-types"
@@ -1695,8 +1755,6 @@ let written_type c (w : Reader.node) =
         t
   in
   parse_type ~error:(fun () -> fresh c) c.env var w
-
-let json c = Con (type_key c.env "vastra.json/Json", [])
 
 (* Data from outside, decoded by the type written on a name: Json, or a
    JavaScript value. What it is called in errors, if it is one. *)
@@ -2548,7 +2606,7 @@ and infer_kind c expected (e : Ast.expr) =
       | Con ("Task", _) ->
           unify_at c task ty x.span Awaited;
           task
-      (* A number, comparable or equatable type is not a task. *)
+      (* A type a word constrains is not a task. *)
       | Var v when snd (state c v) = None ->
           unify_at c task ty x.span Awaited;
           task
@@ -3131,7 +3189,7 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
                 ?origin:arg.origin c l
           | _ -> infer ~expected:(Option.value hint ~default:param) c arg);
       ret
-  (* A number, comparable or equatable type is not a function. *)
+  (* A type a word constrains is not a function. *)
   | Var v when snd (state c v) = None -> (
       let arg_tys = Util.map_in_order (infer c) args in
       (* The arguments may have told what the function is. *)
@@ -3165,9 +3223,9 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
         (Diagnostic.make ~why:"one-type" Type func.span
            ("this is not a function; it has type " ^ shown))
 
-(* A native's type: every lowercase name is a variable; integer, number,
-   comparable and equatable (optionally followed by digits) are constrained
-   ones, and so is child, a child of the html (Html msg). *)
+(* A native's type: every lowercase name is a variable; the words of [constraints],
+   number and the others (optionally followed by digits), are constrained ones, and so
+   is child, a child of the html (Html msg). *)
 let native_scheme env (node : Reader.node) =
   let vars = ref [] in
   let rec var name span =
@@ -3596,15 +3654,16 @@ let named_right c (name : Ast.binding) (value : Ast.expr) ty =
              "a function that takes functions can't share its name, plus !, with another")
   | _ -> ()
 
-(* A match asks which of several types [name] holds, and nothing says. *)
-let untyped c name span =
+(* A match, or json/encode, asks which of several types [name] holds, and nothing says. *)
+let untyped c k name span =
   let name = shown c.env name in
+  let asks = if k = Encodable then "`json/encode`" else "a match" in
   matching span
     (Printf.sprintf "the type of `%s` is not fully known" name)
     (Printf.sprintf
-       "a match takes several types there, and a name holds one: write the type on it, as \
+       "%s takes several types there, and a name holds one: write the type on it, as \
         %s::T"
-       name)
+       asks name)
 
 let numbers = List.map (fun t -> con (Num.name t)) Num.all
 
@@ -3676,12 +3735,12 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   let settled v =
     match (state c v, top) with
     | (_, Some k), _ when numeric v -> unify c (Var v) (left_open c v k)
-    | (_, Some _), (Def { name = { name = n; name_span = at; _ }; _ }) ->
+    | (_, Some k), (Def { name = { name = n; name_span = at; _ }; _ }) ->
         let n = Option.fold (Hashtbl.find_opt c.named v) ~none:n ~some:snd in
-        untyped c n at
-    | (_, Some _), (Expr e | On { handler = e; _ } | View { draw = e; _ }) ->
+        untyped c k n at
+    | (_, Some k), (Expr e | On { handler = e; _ } | View { draw = e; _ }) ->
         let n = Option.fold (Hashtbl.find_opt c.named v) ~none:"this" ~some:snd in
-        untyped c n e.span
+        untyped c k n e.span
     | _ -> ()
   in
   (match top with

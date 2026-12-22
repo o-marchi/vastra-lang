@@ -1619,6 +1619,8 @@ let program ~show ?(typed = []) ?entry path source =
     | "to-string", [ x ] ->
         (shown ~quoted:false (type_of x) (go x), call)
     | "pr-str", [ x ] -> (shown ~quoted:true (type_of x) (go x), call)
+    | "vastra.json/encode", [ x ] ->
+        (shown ~json:true ~quoted:true (type_of x) (go x), call)
     | "count", [ xs ] -> (p "%s.length" (go ~level:call xs), call)
     | "empty?", [ xs ] -> (p "%s.length === 0" (go ~level:call xs), eq)
     (* par/ gives what map and filter give; here its parts run one after another. *)
@@ -1681,8 +1683,10 @@ let program ~show ?(typed = []) ?entry path source =
   and precedence = function "*" | "/" -> mul | "+" | "-" -> add | _ -> rel
   (* A value as text, by its type, as vastra run writes it: at run time 5 and
      5.0 are the same number. [names]: constructors as the program's file wrote
-     them, as --show writes them; else unqualified, as to-string does. *)
-  and shown ?(names = false) ~quoted t code =
+     them, as --show writes them; else unqualified, as to-string does. [json]: as
+     JSON. *)
+  and shown ?(names = false) ?(json = false) ~quoted t code =
+    let space, comma = if json then (":", ",") else (" ", ", ") in
     let apply f code =
       match f with
       | "String" -> p "String(%s)" code
@@ -1693,18 +1697,21 @@ let program ~show ?(typed = []) ?entry path source =
       match t with
       | Some (Types.Con (("Int" | "Bool"), [])) -> "String"
       | Some t when fixed_type (Some t) <> None -> "String"
-      | Some (Types.Con ("Float", [])) -> native "show-float"
-      | Some (Types.Con ("String", [])) -> if quoted then native "quote" else "String"
+      | Some (Types.Con ("Float", [])) ->
+          native (if json then "json-number" else "show-float")
+      | Some (Types.Con ("String", []) as t) -> if quoted then with_quotes t else "String"
       | Some (Types.Con ("Unit", [])) -> "() => \"unit\""
       | Some (Types.Con ("Task", _)) -> "() => \"#<task>\""
       | Some (Types.Con ("Running", [])) -> "() => \"#<running>\""
       | Some (Types.Con ("Form", [])) -> "(f) => \"'\" + f"
       | Some (Types.Fun _) -> "() => \"#<fn>\""
       | Some (Types.Con (("Vector" | "Buffer"), [ a ])) ->
-          p "(xs) => \"[\" + Array.from(xs, %s).join(\" \") + \"]\"" (with_quotes a)
+          p "(xs) => \"[\" + Array.from(xs, %s).join(%s) + \"]\"" (with_quotes a)
+            (js_string (if json then "," else " "))
       | Some (Types.Con ("Dict", [ k; v ])) ->
-          p "(d) => \"{\" + d.entries.map((e) => %s + \" \" + %s).join(\", \") + \"}\"" (apply (with_quotes k) "e[0]")
-            (apply (with_quotes v) "e[1]")
+          p "(d) => \"{\" + d.entries.map((e) => %s + %s + %s).join(%s) + \"}\""
+            (apply (with_quotes k) "e[0]") (js_string space)
+            (apply (with_quotes v) "e[1]") (js_string comma)
       | Some (Types.Record row) -> "(r) => " ^ record row "r"
       | Some (Types.Con (k, args) as t)
         when match Infer.Env.find_opt k s.state.env.types with
@@ -1712,28 +1719,43 @@ let program ~show ?(typed = []) ?entry path source =
              | None -> false ->
           helper k args t
       (* A value of a type nothing fixed is never made: an empty vector's, None's. *)
+      (* A function isn't told a type it compares: that is a number or a String. *)
+      | Some (Types.Var _ | Types.Gen _) when json -> native "json-plain"
       | Some (Types.Var _ | Types.Gen _ | Types.Unknown _) -> "String"
       | Some t -> fail ("printing a " ^ Types.show_with (Types.namer ()) t)
       | None -> fail "printing a value of a type the printer does not know"
-    and with_quotes t = match t with Types.Con ("String", []) -> native "quote" | t -> show (Some t)
+    and with_quotes = function
+      | Types.Con ("String", []) -> if json then "JSON.stringify" else native "quote"
+      | t -> show (Some t)
     and record row v =
       let field (k, t) = p "%s: %s" (key k) (with_quotes t) in
       let fields = String.concat ", " (List.map field (Types.fields row)) in
-      p "%s(%s, { %s })" (native "show-record") v fields
+      p "%s(%s, { %s })" (native (if json then "json-record" else "show-record")) v fields
     (* A value that may hold more of its type: a constructed one, as (Some "Ana") or
        None, or a named map that holds itself. *)
     and helper k args t =
-      let id = (names, Types.show_with (Types.namer ()) t) in
+      let id = (names, json, Types.show_with (Types.namer ()) t) in
       match Hashtbl.find_opt show_helpers id with
       | Some js -> js
       | None ->
-          let js = if !compact then fresh () else p "show%s%d" (String.capitalize_ascii (camel (tag k))) (Hashtbl.length show_helpers) in
+          let does = if json then "write" else "show" in
+          let named () =
+            let k = String.capitalize_ascii (camel (tag k)) in
+            p "%s%s%d" does k (Hashtbl.length show_helpers)
+          in
+          let js = if !compact then fresh () else named () in
           Hashtbl.add show_helpers id js;
           let d = Infer.Env.find k s.state.env.types in
           let case (c, fields) =
             let word = js_string (if names then written_as c else tag c) in
             let test = p "if (v.tag === %s) return " (js_string (tag c)) in
             match fields with
+            (* JSON's null is None, or a Json's own; what holds a value is that value. *)
+            | [] when json ->
+                let word = List.assoc_opt c d.words in
+                let word = Option.map (fun w -> Json.encode (Value.Str w)) word in
+                test ^ js_string (Option.value word ~default:"null") ^ ";"
+            | [ t ] when json -> test ^ apply (with_quotes (given args t)) "v[0]" ^ ";"
             | [] -> test ^ word ^ ";"
             | _ ->
                 let each = List.mapi (fun i t -> apply (with_quotes (given args t)) (p "v[%d]" i)) fields in

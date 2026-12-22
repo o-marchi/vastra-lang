@@ -1,4 +1,4 @@
-(ns vastra.json "JSON text, parsed into a value to decode (see vastra.decode).")
+(ns vastra.json "JSON text: read into a value to decode, and written from one.")
 
 (type Json
   JNull
@@ -14,3 +14,7 @@
 ; what, "in [1].gender: expected a string, found a number". With no type
 ; written, the Json value itself.
 (native decode (-> Json (Result (Told Json) String)))
+
+; A value as JSON text: {:name "Ana" :age None} is {"name":"Ana","age":null}. A
+; constructor is its outside word, and (Some x) is x itself.
+(native encode (-> encodable String))

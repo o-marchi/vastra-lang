@@ -449,6 +449,18 @@
     "stderr": "type error: `hit` changes the file's names: name it `hit!`\n --> a-function-that-changes-names-ends-in-!.vas:3:3\n  |\n3 |   (set! score (+ score points)))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
+  "a-function-that-encodes-asks-it-of-its-callers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module saved\nsave : (-> a encodable String)\n\"ana.json: {\\\"name\\\":\\\"Ana\\\",\\\"age\\\":42}\" : String\nexport-tags : (-> {:tags encodable | r} String)\n\"[\\\"lisp\\\"]\" : String\nsame : (-> encodable encodable String)\n[\"[1]\" \"not the same\"] : [String]\nnext : (-> number String)\n[\"3\" \"3.5\"] : [String]\ntold : (-> encodable String)\n[\"[\\\"a\\\",\\\"a\\\"]\" \"[null,null]\"] : [String]\nall : (-> (Dict String number) String String)\n\"{\\\"a\\\":1}\" : String\n"
+  },
+  "a-function-that-encodes-is-told-the-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module told\ntold : (-> number encodable String)\n[\"null\" \"{\\\"a\\\":[null]}\" \"[]\" \"\\\"a\\\"\" \"1\"] : [String]\neach : (-> number [String])\n[\"null\" \"1\" \"{\\\"a\\\":1}\" \"\\\"s\\\"\"] : [String]\nall : (-> [encodable] [String])\n[[\"1\" \"2\"] [\"null\"] [] [\"{\\\"a\\\":1}\"]] : [[String]]\nleast : (-> number [String])\n[\"[1]\" \"[\\\"a\\\"]\" \"[2.5]\" \"[-12345678901234567890]\"] : [String]\nlate : (-> encodable (-> String))\n\"{\\\"a\\\":null}\" : String\nwrite : (-> [Int] String)\n\"[1]\" : String\n"
+  },
   "a-function-that-keeps-its-storage-runs-par-parts-on-other-domains": {
     "exit": 0,
     "mode": "file",
@@ -2518,6 +2530,24 @@
     "mode": "file",
     "stderr": "type error: JSON doesn't decode to (Dict String Int)\n --> json-doesnt-decode-to-a-dict.vas:3:22\n  |\n3 |   (with [(Ok counts::(Dict String Int)) (json/decode data)]\n  |                      ^^^^^^^^^^^^^^^^^\n  = a written type decodes JSON to strings, numbers, booleans, vectors, maps, Options, Json, and types whose constructors have outside words\n",
     "stdout": ""
+  },
+  "json-encode-refuses-what-has-no-form": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `json/encode` can't write a function as JSON\n  | (json/encode inc)\n  |              ^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a map as JSON, since it holds a function\n  | (json/encode {:label \"OK\" :on-press inc})\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a function\n  | (save \"button.json\" {:label \"OK\" :on-press inc})\n  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `save` can't write a vector as JSON, since it holds a function\n  | (save \"a\" [{:deep [inc]}])\n  |           ^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a Shape as JSON, since `Circle` holds values\n  | (json/encode (Circle 3))\n  |              ^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a Shape, and `Circle` holds values\n  | (save \"a\" {:shape (Some Dot)})\n  |           ^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a vector as JSON, since it holds a Color, and `Red` has no outside word\n  | (json/encode [Red])\n  |              ^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a Mixed as JSON, since `B` has no outside word\n  | (json/encode A)\n  |              ^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Result number _) as JSON, since `Ok` holds values\n  | (json/encode (Ok 1))\n  |              ^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Dict number String) as JSON, since its keys are not Strings\n  | (json/encode (dict/insert 1 \"a\" dict/empty))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a map as JSON, since it holds a (Dict number String), and its keys are not Strings\n  | (json/encode {:by-id (dict/insert 1 \"a\" dict/empty)})\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Task number) as JSON\n  | (json/encode (task/succeed 1))\n  |              ^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: at :tags: `export-tags` can't write a function as JSON\n  | (export-tags {:tags inc})\n  |              ^^^^^^^^^^^\n  = in argument 1 of `export-tags`\ntype error: at :value: `tree` can't write a function as JSON\n  | (tree {:value inc :children []})\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `tree`\ntype error: `told` can't write a function as JSON\n  | (told inc)\n  |       ^^^\n  = in argument 1 of `told`\n",
+    "stdout": "vastra> module a\nvastra> vastra> json/encode writes any value that has a JSON form: Strings, numbers,\nbooleans, Options, vectors, maps, a Dict with Strings for keys, and\nconstructors with a word written after them. A function has none, so what\nholds one is refused, and it is refused where it is given: a function that\nencodes a value asks the same of it, with the word encodable in its type.\n\n  (fn save [path value] (file/write-text path (json/encode value)))\n  (save \"ok.json\" {:label \"OK\" :on-press inc})    ; refused: inc is a function\n  (save \"ok.json\" {:label \"OK\"})\n  (type Gender Female Male)                       ; refused: no words\n  (type Gender Female \"female\" Male \"male\")\nvastra> vastra> save : (-> String encodable (Task (Result Unit file/Error)))\nvastra> vastra> vastra> type Shape\nvastra> vastra> vastra> type Color\nvastra> vastra> type Mixed\nvastra> vastra> vastra> vastra> vastra> vastra> export-tags : (-> {:tags encodable | r} String)\nvastra> vastra> type (Tree a)\nvastra> tree : (-> (Tree encodable) String)\nvastra> vastra> \"{\\\"value\\\":1,\\\"children\\\":[]}\" : String\nvastra> told : (-> encodable encodable)\nvastra> vastra> vastra> \n"
+  },
+  "json-encode-writes-a-value": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module encoded\n\"{\\\"name\\\":\\\"Onelio\\\"}\" : String\n\"{\\\"name\\\":\\\"Onelio\\\",\\\"age\\\":null}\" : String\n\"{\\\"age\\\":30}\" : String\n\"[true,false]\" : String\n\"\\\"a \\\\\\\"quote\\\\\\\" \\\\\\\\ line\\\\nnext\\\\ttab é 🎉\\\"\" : String\n\"123456789012345678901234567890\" : String\n\"[1,2.5,0,1e+20,null]\" : String\nbytes : [U8]\n\"[1,255]\" : String\n\"[[],[1]]\" : String\n\"{}\" : String\n\"{\\\"a\\\":[],\\\"b\\\":[1]}\" : String\ntype Color\n\"{\\\"tag\\\":\\\"red\\\",\\\"other\\\":[\\\"green\\\",\\\"red\\\"],\\\"text\\\":{\\\"tag\\\":\\\"None\\\"}}\" : String\n[\"\\\"red\\\"\" \"null\"] : [String]\ntype (Tree a)\noak : (Tree (Option Int))\n\"{\\\"value\\\":1,\\\"children\\\":[{\\\"value\\\":null,\\\"children\\\":[]}]}\" : String\n"
+  },
+  "json-encode-writes-back-what-was-parsed": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module again\nagain : (-> String String)\n\"{\\\"big\\\":12345678901,\\\"id\\\":5,\\\"on\\\":[true,null,\\\"s\\\"],\\\"x\\\":1.5}\" : String\n\"{\\\"raw\\\":[null,5]}\" : String\n"
   },
   "json-is-decoded-by-json-decode": {
     "exit": 1,
