@@ -106,7 +106,16 @@
                                        ~(macro/concat-parts (map child children)))
                  form)]
        [None (form/at (form/vector (map html-walk items)) form)])]
-    [(ListView items) (form/at (form/list (map html-walk items)) form)]
+    [(ListView items)
+     ; A clause of a platform starts with a keyword and is no element.
+     (fn clause [c]
+       (match (form/view c)
+         [(VectorView parts) (form/at (form/vector (map html-walk parts)) c)]
+         [_ c]))
+     (let walk (match (option/map form/view (first items))
+                 [(Some (SymbolView "platform")) clause]
+                 [_ html-walk]))
+     (form/at (form/list (map walk items)) form)]
     [(MapView parts) (form/at (form/map (map html-walk parts)) form)]
     [_ form]))
 

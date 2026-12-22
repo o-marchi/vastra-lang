@@ -6124,6 +6124,19 @@ window.vas
 (html [:my-widget {"variant" "primary"} "x"])
 (html [:p (:content {:content [:b "in a map"]})])
 
+;;; file: a-platform-in-html
+(ns page (:require [vastra.html :as html :refer [html]]))
+(html [:p {:class (platform [:native "term"] [:js "page"])}
+       (platform [:native "a terminal"] [:js "a page"])])
+(html [:div (platform
+              [:native [:b "a terminal"]]
+              [:js     (let place "a page")
+                       [:i {:class "here"} place]])])
+;;;; file: in-javascript
+module page
+(html/Element "p" [(html/Attribute "class" "page")] [(html/Text "a page")]) : (html/Html a)
+(html/Element "div" [] [(html/Element "i" [(html/Attribute "class" "here")] [(html/Text "a page")])]) : (html/Html a)
+
 ;;; file: html-child-is-an-element-a-string-or-a-list
 (ns page (:require [vastra.html :as html :refer [html]]))
 (html [:p "moves: " (count [1 2])])

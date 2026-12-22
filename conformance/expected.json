@@ -1115,6 +1115,12 @@
     "stderr": "",
     "stdout": "greeting : (-> a String)\n\"Hi Ana, from a terminal\" : String\nstep : Int\n[2 3 4] : [Int]\n1 : Int\n"
   },
+  "a-platform-in-html": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module page\n(html/Element \"p\" [(html/Attribute \"class\" \"term\")] [(html/Text \"a terminal\")]) : (html/Html a)\n(html/Element \"div\" [] [(html/Element \"b\" [] [(html/Text \"a terminal\")])]) : (html/Html a)\n"
+  },
   "a-platform-is-native-or-js": {
     "exit": 1,
     "mode": "file",
