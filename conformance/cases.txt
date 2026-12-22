@@ -4282,6 +4282,28 @@ last
 (fn why-of [r] (match r [(Err why) (str why)] [_ "fine"]))
 [(why-of (wait 9)) (why-of (go 1)) (why-of (arrive 8)) (why-of (Ok 1))]
 
+;;; file: a-function-that-calls-itself-has-every-error
+(fn down [n]
+  (if (= n 0) (Err "the end")
+    (if (> n 50) (Err n)
+      (match (down (- n 1)) [(Ok n) (Ok n)] [(Err why) (Err why)]))))
+[(down 3) (down 60)]
+(fn sum [all]
+  (fn go [i total]
+    (match (get all i)
+      [None      (if (> total 100) (Err total) (Ok total))]
+      [(Some -1) (Err "a hole")]
+      [(Some n)  (go (+ i 1) (+ total n))]))
+  (go 0 0))
+[(sum [1 2]) (sum [99 2]) (sum [1 -1])]
+(do
+  (fn go [i] (if (= i 0) (Err "end") (if (> i 5) (Err i) (go (- i 1)))))
+  [(go 3) (go 6)])
+;; One used above its definition is checked first.
+(fn say [n] (match (load n) [(Ok n) "ok"] [(Err why::Int) "a number"] [(Err why) why]))
+(fn load [n] (if (= n 0) (Err "zero") (if (= n 1) (Err 1) (Ok n))))
+(map say [0 1 2])
+
 ;;; file: a-with-has-the-errors-of-all-its-steps
 (fn text [n] (if (> n 1) (Ok (str n)) (Err "too small")))
 (fn small [n] (if (< n 9) (Ok n) (Err {:over n})))
@@ -4325,6 +4347,15 @@ settings.vas
     [(Err why::file/Error)         (file/describe-error why)]))
 @(console/print @(say "missing.txt"))
 @(console/print @(say "here.txt"))
+(fn tries [path n]
+  (if (= n 0)
+    @(http/get-text "http://localhost:1/")
+    (match @(file/read-text path)
+      [(Err file/NotFound) @(tries path (- n 1))]
+      [(Ok text)           (Ok text)]
+      [(Err why)           (Err why)])))
+@(console/print (match @(tries "here.txt" 2) [(Ok text) text] [(Err _) "neither"]))
+@(console/print (match @(tries "missing.txt" 2) [(Ok text) text] [(Err _) "neither"]))
 ;;;; file: here.txt
 settings
 
@@ -4351,6 +4382,7 @@ settings
 ;; Nor do the errors of two arguments join.
 (= (Err "zero") (parse 0))
 (result/and-then (parse 0) (fn [n] (Err "after")))
+(fn wrap [n] (match (wrap n) [(Err why) (Err [why])] [_ (Err "one")]))
 
 ;;; file: written-word-takes-each-type-that-can-do-it
 ;; number, integer, comparable and equatable keep a name to the types that can.

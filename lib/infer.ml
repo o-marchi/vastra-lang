@@ -141,6 +141,7 @@ type unify_error =
 and held = Z.t * string option
 
 exception Unify of unify_error
+exception More_errors
 
 (* Where code is, for what may change the file's names: the top level
    (the file, a handler, the prompt), a macro, or a function, named or not,
@@ -231,9 +232,10 @@ type checker = {
      of them, to weigh again. *)
   mutable trail : (int * var_state) list;
   mutable weighing : asked list;
+  errors : (int, scheme) Hashtbl.t; (* see [with_all_errors] *)
 }
 
-let checker env =
+let checker ?(errors = Hashtbl.create 1) env =
   {
     env;
     locals = [];
@@ -267,6 +269,7 @@ let checker env =
     met = [];
     trail = [];
     weighing = [];
+    errors;
   }
 
 let later c note = c.later <- note :: c.later
@@ -3196,12 +3199,8 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
             let ty = changed c e b value in
             Analyze.unread b.name e.span body;
             ty
-        | Recursive ->
-            (* Within its body its name is monomorphic, as a top-level one's is. *)
-            let self = mono (fresh c) in
-            let ty = with_locals c [ (b.name, self) ] (fun () -> infer c value) in
-            unify_at c self.ty ty b.name_span (Recursion b.name);
-            ty
+        (* Within its body its name is monomorphic, as a top-level one's is. *)
+        | Recursive -> calls_itself c b (mono (fresh c)) value
         | Names -> binding_value c b value
       in
       if b.name = Analyze.ran then dropped c value.span ty "this line";
@@ -3223,6 +3222,26 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
     bindings;
   let ty = infer ?expected c body in
   c.locals <- saved;
+  ty
+
+(* The type of a function that may call itself, [self] being its type there. *)
+and calls_itself c (name : Ast.binding) self value =
+  let meets s = agree c self.ty (instantiate c s) in
+  let known = Hashtbl.find_opt c.errors name.name_span.start in
+  let told = Option.fold known ~none:true ~some:meets in
+  let ty = with_locals c [ (name.name, self) ] (fun () -> infer c value) in
+  (match (resolve c self.ty, resolve c ty) with
+  | Fun (params, inside, _), Fun (_, gives, _) when told -> (
+      match join c inside gives with
+      (* They grow without end where each call puts its error in another. *)
+      | Some all when all != inside && List.length (errors_of c all) < 20 ->
+          let any = Fun (List.map (fun _ -> fresh c) params, all, fresh c) in
+          c.level <- 0;
+          Hashtbl.replace c.errors name.name_span.start (generalize c any);
+          raise More_errors
+      | _ -> ())
+  | _ -> ());
+  unify_at c self.ty ty name.name_span (Recursion name.name);
   ty
 
 (* A set or update line changes a name of its own function, keeping its
@@ -4064,9 +4083,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
         in
         c.self <- Some self;
         c.naming <- Some name.name;
-        let ty = with_locals c [ (name.name, self) ] (fun () -> infer c value) in
-        unify_at c self.ty ty name.name_span (Recursion name.name);
-        ty
+        calls_itself c name self value
     | Def { name; value; _ } -> binding_value c name value
     | On { handler; _ } -> infer c handler
     | View { place; draw; _ } ->
@@ -4172,13 +4189,33 @@ let check ~general ~use ~disputed c (top : Ast.top) =
              "set! changes it, so it holds one type: give it a starting value fixing it")
   | _, scheme -> (scheme, env)
 
+(* A function that calls itself can fail there in every way it does elsewhere, which
+   is known once its lines are checked: [check] starts again with those errors. *)
+let rec with_all_errors ?(errors = Hashtbl.create 1) code check =
+  let copies = List.map (Ast.rename Fun.id ~unseen:true) code in
+  try check errors
+  with More_errors ->
+    List.iter2 (fun (e : Ast.expr) (copy : Ast.expr) -> e.kind <- copy.kind) code copies;
+    with_all_errors ~errors code check
+
 (* [general]: an expression's most general type, as :type shows it without
    running it. [use]: how an error names this check, if it fixes a name's
    unknown, and [disputed], the unknowns a file fixes otherwise. Also gives
    the environment with what it fixed. *)
 let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
-  let c = { (checker env) with opened } in
-  try check ~general ~use ~disputed c top
+  let code =
+    match top with
+    | Ast.Def { value; _ } | Expr value | On { handler = value; _ } -> [ value ]
+    | View { place; draw; _ } -> [ place; draw ]
+    | Type _ | Native _ | Macro _ | Ns _ -> []
+  in
+  let named = ref (Hashtbl.create 1) in
+  let checked errors =
+    let c = { (checker ~errors env) with opened } in
+    named := c.named;
+    check ~general ~use ~disputed c top
+  in
+  try with_all_errors code checked
   with Diagnostic.Error d when opened = None -> (
     (* An error that a fixed unknown taken as open would not make disagrees
        with the use that fixed it. *)
@@ -4188,7 +4225,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
           match Ints.find u env.unknowns with
           | Fixed (_, by) -> (u, owner, by) :: found
           | Open _ -> found)
-        c.named []
+        !named []
     in
     let over (u, _, _) =
       match check_expr ~general ~disputed ~opened:u ~use env top with
@@ -4226,7 +4263,8 @@ let same env a b =
    when it may reject its input. The rest parameter collects the extra forms. *)
 let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
     (body : Ast.expr) =
-  let c = { (checker env) with place = Macro_body } in
+  with_all_errors [ body ] @@ fun errors ->
+  let c = { (checker ~errors env) with place = Macro_body } in
   c.acts <- fresh c;
   let form = con "Form" in
   let bindings =
