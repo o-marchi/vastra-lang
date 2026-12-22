@@ -3215,6 +3215,60 @@ let native_scheme env (node : Reader.node) =
 
 type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
 
+(* Refuses a type that never comes back to one already seen, as with (Nest [a]) in
+   (Nest a): the list of the types in it has no end, and decoding or printing one
+   needs them all. A parameter of such a type comes back to itself with more around
+   it. *)
+let ends env (group : (string * definition) list) =
+  (* What parameter [i] of [key] is given to there: a parameter of a type in it,
+     whether with more around it, and all that type is given. *)
+  let steps (key, i) =
+    let found = ref [] in
+    let mentions t = map_type (fun x -> if x = Gen i then Row_empty else x) t <> t in
+    let con k args =
+      let step j t = if mentions t then found := ((k, j), t <> Gen i, args) :: !found in
+      List.iteri step args;
+      Con (k, args)
+    in
+    let d = Env.find key env.types in
+    Option.to_list (Option.map (current env) d.shape) @ List.concat_map snd d.ctors
+    |> List.iter (fun t -> ignore (map_type ~con Fun.id t));
+    List.rev !found
+  in
+  let rec reached seen at =
+    let go seen (next, _, _) = reached seen next in
+    if List.mem at seen then seen else List.fold_left go (at :: seen) (steps at)
+  in
+  let endless at =
+    let back (next, more, _) = more && List.mem at (reached [] next) in
+    Option.map (fun step -> (at, step)) (List.find_opt back (steps at))
+  in
+  let params (key, (_, params, _, _)) = List.mapi (fun i _ -> (key, i)) params in
+  let all = List.fold_left reached [] (List.concat_map params group) in
+  match List.find_map endless (List.rev all) with
+  | None -> ()
+  | Some ((key, i), ((k, j), _, args)) ->
+      (* It may be an older type, holding one that is defined again here. *)
+      let (name : Ast.binding), params, _, _ =
+        Option.value (List.assoc_opt key group) ~default:(snd (List.hd group))
+      in
+      let n = namer ~shown:(shown env) () in
+      let call i (p : Ast.binding) = Hashtbl.replace n.names (Gen i) p.name in
+      List.iteri call params;
+      let given t =
+        show_with n (Con (k, List.mapi (fun m a -> if m = j then t else a) args))
+      in
+      let its = shown env key in
+      Diagnostic.fail
+        (Diagnostic.make ~why:"infinite-type" Type name.name_span
+           (Printf.sprintf "`%s` holds a bigger `%s` each time, without end" its its)
+        |> Diagnostic.note
+             (Printf.sprintf "inside %s, write %s, or a type without `%s`, as %s"
+                (if k = key then "itself" else "it")
+                (given (Gen i))
+                (show_with n (Gen i))
+                (given str)))
+
 (* Types defined together, each kept under its key: each may name the others
    and itself (D84), and a named map that does is kept as its name (D85). A
    type is equatable unless a field holds a function; parameters count as
@@ -3299,7 +3353,9 @@ let new_types env (group : (string * definition) list) =
       ctors = List.fold_left (fun m (k, _) -> Env.add k key m) env.ctors parsed;
     }
   in
-  List.fold_left one env group
+  let env = List.fold_left one env group in
+  ends env group;
+  env
 
 (* [env] without the current version of [name]'s constructors. *)
 let without_ctors env name =

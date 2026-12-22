@@ -4000,6 +4000,18 @@ unless
 (let oak::(Tree _) {:value 1 :kids []})
 (string/length (:value oak))
 
+;;; repl: a-type-that-grows-at-every-level-is-refused
+;; The types in it would have no end. One that wraps a parameter and still comes
+;; back to a type already seen is fine.
+(type (Nest a) {:value a :children [(Nest [a])]})
+(type (Perfect a) (Leaf a) (Deeper (Perfect [a])))
+(type (Tree item) {:value item :children [(Tree item)]})
+(type (Labelled a) {:value a :children [(Labelled String)]})
+(type (Swap a b) {:one a :two b :next (Option (Swap b a))})
+(type (Pair a b) {:one a :two b :next (Option (Pair Int [a]))})
+(type (Drawer item) {:item item :folder (Option (Folder item))}) (type (Folder of) {:drawers [(Drawer {:tag of})]})
+(type (Folder of) {:tree (Tree [of])})
+
 ;;; file: written-type-disagrees-with-the-value
 (let count::Int "three")
 

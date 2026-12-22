@@ -462,6 +462,13 @@ never makes such a type on its own, so a mistake stays where it is made.
   (fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))   ; refused
   (fn size [c::Comment] (+ 1 (reduce + 0 (map size (:replies c)))))
 
+A type may also hold itself at another type, as long as it comes back to one
+already seen. One that grows at every level has no end, and whatever needs
+all the types in it, as decoding does, would never finish.
+
+  (type (Swap a b) {:one a :two b :next (Option (Swap b a))})
+  (type (Nest a) {:value a :children [(Nest [a])]})          ; refused
+
 ## keys
 A function's type says which keys it reads, and a map it is given must have
 them; other keys pass through. A map type written out means exactly
