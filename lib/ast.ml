@@ -220,7 +220,8 @@ let with_lines body e =
       { body with kind = If { i with then_branch = e } }
   | _ -> e
 
-(* Whether [e] waits, or changes something, as it runs. *)
+(* Whether [e] waits, or may change something, as it runs: a set!, a send!, a call of
+   a ! function. *)
 let rec acts e =
   match e.kind with
   | Await _ | Send _ | Change _ -> true

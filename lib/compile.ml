@@ -1970,14 +1970,6 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               Hashtbl.add copies key c;
               c)
   in
-  (* Whether [e] may change a name or send: a set!, a send!, a call of a ! function. *)
-  let rec acts (e : expr) =
-    match e.kind with
-    | Fn _ -> false
-    | Change _ | Send _ -> true
-    | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
-    | _ -> List.exists acts (Ast.children e)
-  in
   (* Code that may write in place what other code reads: a set or an update
      not copied at each step of its path, or a call that may write what it is
      given, to a function of the program's or to a native given one. *)
