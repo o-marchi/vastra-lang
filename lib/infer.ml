@@ -174,6 +174,7 @@ type site =
   | View_html
   | View_pixels
   | Written of string (* a name and the type written for it *)
+  | Gives of string (* a function's parameters and the type written after them *)
   | Untold of string (* a native no written type told *)
 
 (* A call that may change the file's names, as written: whether it
@@ -584,7 +585,8 @@ and unify c a b =
     | _ -> None
   in
   match (last a, last b) with
-  | Some x, Some y when x <> y && resolve c a = resolve c b -> put c x (Link (Var y))
+  | Some x, Some y when x <> y && (resolve c a = resolve c b || zonk c a = zonk c b) ->
+      put c x (Link (Var y))
   | _ -> ()
 
 and unify_types c a b =
@@ -834,6 +836,8 @@ let described n = function
   | Con ("Vector", _) -> "a vector"
   | t -> kind (show_with n t) t
 
+let is_task = function Con ("Task", _) -> true | _ -> false
+
 let explain c error expected found span site =
   let n = namer_of c in
   let expected_at =
@@ -1038,6 +1042,8 @@ let explain c error expected found span site =
     | Argument { func = Some "macro/later-dropping"; _ } ->
         "its value would be dropped, so clauses take it: \
          @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])"
+    | Argument { origin = Some "@"; func = Some "task/succeed"; _ } ->
+        "what the task gives, by the type written for it"
     | Argument { origin = Some m; _ } -> Printf.sprintf "in this use of `%s`" (f m)
     | Argument { index; func = Some g; _ } ->
         Printf.sprintf "in argument %d of `%s`" (index + 1) (f g)
@@ -1078,7 +1084,7 @@ let explain c error expected found span site =
     | Message -> "a file's handlers and views share one type of message"
     | View_html -> "a view in a page gives html"
     | View_pixels -> "a view in a window gives its pixels, a [U32]"
-    | Written w -> Printf.sprintf "as written: `%s`" w
+    | Written w | Gives w -> Printf.sprintf "as written: `%s`" w
     | Untold n ->
         Printf.sprintf "what `%s` gives is decoded by the type written on its name" (f n)
   in
@@ -1123,6 +1129,13 @@ let explain c error expected found span site =
     | _ -> (false, false)
   in
   let d =
+    match (site, error) with
+    | Gives _, Mismatch (a, b) when is_task (zonk c b) && not (is_task (zonk c a)) ->
+        let wanted = show_with n (zonk c a) in
+        note (Printf.sprintf "a function that gives a task says so: (Task %s)" wanted) d
+    | _ -> d
+  in
+  let d =
     if acting then note "a function that acts can't go where a plain one, ->, is taken" d
     else d
   in
@@ -1142,7 +1155,7 @@ let explain c error expected found span site =
     | Mismatch (a, b), _ when constrained a <> None || constrained b <> None -> "compare"
     | _, (Path_step | Path_key | Kept_element | Changed_key _ | Key_access _) -> "paths"
     | _, Kept_type _ -> "changing-type"
-    | _, Written _ -> "written-types"
+    | _, (Written _ | Gives _) -> "written-types"
     | _, Untold _ -> "decoding"
     | _, Unquoted -> "quasiquote"
     | _, Message -> "messages"
@@ -1741,7 +1754,7 @@ let describe c (w : Reader.node) ty : Shape.t =
 (* The type of a name of type [ty], checked against the one written on it. A native
    whose answer that fixes is told it, and a named map that holds itself keeps its
    name. *)
-let written c name (w : Reader.node option) ty span =
+let written ?(site = fun w -> Written w) c name (w : Reader.node option) ty span =
   Option.fold w ~none:ty ~some:(fun w ->
       let t = written_type c w in
       if outside c ty <> None && resolve c t <> resolve c ty then
@@ -1766,8 +1779,7 @@ let written c name (w : Reader.node option) ty span =
         (not (known c d)) || List.exists (fun v -> List.mem v its) (shared c d)
       in
       let waiting = List.filter may_fix c.telling in
-      let site = Written (name ^ Reader.to_source w) in
-      unify_at c t ty span site;
+      unify_at c t ty span (site (name ^ Reader.to_source w));
       List.iter
         (fun ((d, otherwise, (e : Ast.expr)) as native) ->
           if known c d then (
@@ -2920,7 +2932,19 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
       c.params <- schemes @ c.params;
       Option.iter (fun n -> c.plain <- (if bang n then None else Some n)) name);
   c.origin <- origin;
-  let body = with_locals c schemes (fun () -> infer c l.body) in
+  let wanted =
+    match (l.gives, expected) with
+    | Some w, _ -> Some (written_type c w)
+    | None, Some (_, result, _) when origin = Some "@" -> Some result
+    | _ -> None
+  in
+  let body = with_locals c schemes (fun () -> infer ?expected:wanted c l.body) in
+  let at = (Ast.value_of l.body).span in
+  let body =
+    let site w = Gives w and name (p : Ast.binding) = p.name in
+    let taken = "[" ^ String.concat " " (List.map name l.params) ^ "]::" in
+    written ~site c taken l.gives body at
+  in
   settle c;
   let fn_acts = c.acts in
   c.acts <- acted;
@@ -2931,7 +2955,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.around <- around;
   c.origin <- origin';
   Option.iter
-    (fun (_, result, reason) -> unify_at c result body l.body.span reason)
+    (fun (_, result, reason) -> unify_at c result body at reason)
     expected;
   Fun (List.map snd params, body, fn_acts)
 
@@ -2939,6 +2963,10 @@ and infer_call c expected (func : Ast.expr) args span =
   let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
   let hint = if name = Some "Some" then Option.bind expected (option c) else None in
+  (* What @ makes gives the task its function is written to. *)
+  (match (func.origin, expected, resolve c func_ty) with
+  | Some "@", Some t, Fun (_, ret, _) -> ( try unify c ret t with Unify _ -> ())
+  | _ -> ());
   let ret = call_type c func func_ty name args span hint in
   (match (name, args) with
   | Some ("vastra.js/message*" | "vastra.js/receive*"), given :: _ ->
@@ -3006,7 +3034,8 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
     List.iteri
       (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
-        unify_at c param found arg.span (Argument { index; func = name; origin }))
+        let at = (Ast.value_of arg).span in
+        unify_at c param found at (Argument { index; func = name; origin }))
       (List.combine params args)
   in
   match resolve c func_ty with

@@ -23,7 +23,10 @@ let chain binds tail =
   List.fold_right
     (fun (name, task) rest ->
       call task "task/and-then"
-        [ task; at task (Fn { params = [ name_at name task.span ]; body = rest }) ])
+        [
+          task;
+          at task (Fn { params = [ name_at name task.span ]; gives = None; body = rest });
+        ])
     binds tail
 
 (* [e] with its awaits replaced by names, and the tasks giving those names, in

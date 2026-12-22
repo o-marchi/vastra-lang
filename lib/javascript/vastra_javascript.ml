@@ -1786,10 +1786,10 @@ let program ~show ?(typed = []) ?entry path source =
                 if leaves inner then test :: from rest else [ test ^ p " else {\n%s\n}" (block (from rest)) ]
         in
         lines @ from clauses
-    | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body = { kind = Call { func = { kind = Var "task/succeed"; _ }; args = [ { kind = Var y; _ } ] }; _ } }; _ } ] }
+    | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body = { kind = Call { func = { kind = Var "task/succeed"; _ }; args = [ { kind = Var y; _ } ] }; _ }; _ }; _ } ] }
       when task && x.name = y ->
         more env t ret
-    | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body }; _ } ] } when task ->
+    | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body; _ }; _ } ] } when task ->
         let code = run env t in
         let env, js = bind env x.name in
         p "const %s = %s;" js code :: more env body ret

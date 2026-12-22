@@ -1203,7 +1203,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
         None
     (* A macro's code runs as it expands other code. *)
     | Macro { params; rest; body; _ } ->
-        ignore (lambda [] { params = params @ Option.to_list rest; body });
+        ignore (lambda [] { params = params @ Option.to_list rest; gives = None; body });
         None
     | Type _ | Native _ | Ns _ -> None
   in

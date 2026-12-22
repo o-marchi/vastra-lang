@@ -111,12 +111,13 @@ nothing outside it; a longer function is written with fn.
   #(inc %)
 
 ## written-types
-A type is written only where a name is made, on a let's name, a pattern's
-name or a function's parameter, with :: and no space: (let seed::U32 1). The
-checker knows most types itself; what is written is what comes from
-outside, or what a reader needs to see. It is written with types that
-exist, _ for a part left to the checker, and number, integer, comparable
-and equatable for any type that can do what the word says.
+A type is written where a name is made, on a let's name, a pattern's name
+or a function's parameter, with :: and no space: (let seed::U32 1). After a
+function's parameters it is the type of what a call gives, (Task T) for one
+that waits with @. The checker knows most types itself; what is written is
+what comes from outside, or what a reader needs to see. It is written with
+types that exist, _ for a part left to the checker, and number, integer,
+comparable and equatable for any type that can do what the word says.
 
   (+ 1 2::Int)                      ; refused: a type inside an expression
   (let total::Int (+ 1 2))
@@ -126,6 +127,8 @@ and equatable for any type that can do what the word says.
   (fn hello [p::{:name String | _}] ...)
   (fn double [x::a] (* x 2))        ; refused: a is no type
   (fn double [x::number] (* x 2))
+  (fn area::Int [w h] (* w h))      ; refused: area is a function, not an Int
+  (fn area [w h]::Int (* w h))
 
 ## maps
 A map pairs keywords with values: {:name "Bo" :age 31}. Its keys are

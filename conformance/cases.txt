@@ -3977,6 +3977,84 @@ unless
 ;;; file: written-type-of-a-parameter-checks-the-body
 (fn add [x::String] (+ x 1))
 
+;;; file: return-type-after-the-parameters
+(fn area [width height]::Int (* width height))
+(area 3 4)
+(fn half "Half of n." [n]::Float (/ n 2.0))
+(half 3)
+(map (fn [n]::Float (* n 2)) [1 2])
+(fn count-down [n]::Int (if (= n 0) 0 (count-down (dec n))))
+(count-down 3)
+(fn first-of [xs]::(Option _) (get xs 0))
+(first-of ["a"])
+(fn sum [xs]
+  (let start 0)
+  (fn add [a b]::Float (+ a b))
+  (reduce add start xs))
+(sum [1 2])
+;; It fills in the keys the map may lack, and keeps a name that holds itself.
+(type Person {:name String :age? Int})
+(fn person [name]::Person {:name name})
+(person "Ana")
+(type Tree {:value Int :kids [Tree]})
+(fn leaf [value]::Tree {:value value :kids []})
+(:value (leaf 3))
+(fn screen [size]::(Buffer Int) (repeat size 0))
+(screen 3)
+'(fn area [width height]::Int (* width height))
+
+;;; run: return-type-of-a-task
+app.vas
+;;;; file: app.vas
+(ns app (:require [vastra.console :as console]))
+(type Person {:name String :age? Int})
+(fn greet [name]::(Task Person)
+  @(console/print (str "Hello, " name))
+  {:name name})
+@(console/print (str @(greet "Ana")))
+(fn shout [text]::(Task Unit) @(console/print (str text "!")))
+@(shout "Hello")
+
+;;; file: return-type-tells-the-decoding
+(ns app (:require [vastra.json :as json] [vastra.http :as http]))
+(type Item {:id Int :title? String})
+(let one (json/JObject (dict/insert "id" (json/JNumber 1.0) dict/empty)))
+(fn read [data]::(Result _ Item) (json/decode data))
+[(read one) (read json/JNull)]
+(fn read-or-none [data]::Item (result/or (json/decode data) {:id 0 :title None}))
+[(read-or-none one) (read-or-none json/JNull)]
+(fn fetch [id]::(Task (Result _ Item)) @(http/get (str "/item/" id)))
+(fn fetch-or-none [id]::(Task Item)
+  (result/or @(http/get (str "/item/" id)) {:id 0 :title None}))
+
+;;; repl: return-type-refusals
+(fn area [width height]::String (* width height))
+(fn label [n]::String
+  (let double (* n 2))
+  double)
+(map (fn [n]::String (inc n)) [1 2])
+(fn area::Int [width height] (* width height))
+(fn area [width height]::int (* width height))
+(fn area [width height]:: Int (* width height))
+[1 2]::Int
+(fn twice [n]::Int (* n 2))
+(twice 1.5)
+
+;;; file: return-type-of-a-function-that-waits
+(ns app (:require [vastra.console :as console]))
+(fn greet [name]::Int @(console/print name) 3)
+
+;;; file: return-type-of-a-task-that-gives-something-else
+(ns app (:require [vastra.console :as console]))
+(fn greet [name]::(Task Int)
+  @(console/print name)
+  (let greeting (str "Hello, " name))
+  greeting)
+
+;;; file: return-type-of-json-not-decoded
+(ns app (:require [vastra.json :as json]))
+(fn read [data::json/Json]::Int data)
+
 ;;; file: written-word-takes-each-type-that-can-do-it
 ;; number, integer, comparable and equatable keep a name to the types that can.
 (fn same [x::number] x)

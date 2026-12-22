@@ -120,7 +120,8 @@ and quasi =
 and step = Key of string * span | At of expr
 and item = Item of quasi | Splice of expr
 and coll = CList | CVector | CMap
-and lambda = { params : binding list; body : expr }
+(* [gives]: the type written after the parameters, of what a call gives. *)
+and lambda = { params : binding list; gives : Reader.node option; body : expr }
 
 (* How a let names: a value; a set or update line, changing a name and
    keeping its type; or a named fn line, a function that can call itself. *)
@@ -219,6 +220,10 @@ let with_lines body e =
   | If ({ else_branch = { kind = Pass; _ }; _ } as i) ->
       { body with kind = If { i with then_branch = e } }
   | _ -> e
+
+(* What gives [e]'s value: a body's last form, after its lines. *)
+let rec value_of e =
+  match e.kind with Let { body; _ } | Par_let { body; _ } -> value_of body | _ -> e
 
 (* Whether [e] waits, or may change something, as it runs: a set!, a send!, a call of
    a ! function. *)
@@ -326,6 +331,7 @@ let references e =
         go' value
     | Fn l ->
         List.iter (fun (b : binding) -> written b.written) l.params;
+        written l.gives;
         go (List.map (fun b -> b.name) l.params @ bound) l.body
     | Let { bindings; body; how = Recursive } ->
         let bound = List.map (fun (b, _) -> b.name) bindings @ bound in
@@ -419,7 +425,8 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
       | Copy c -> Copy { c with value = go' c.value }
       | Fn l ->
           let body = go (List.map (fun b -> b.name) l.params @ bound) l.body in
-          Fn { params = List.map binding l.params; body }
+          let gives = written l.gives in
+          Fn { params = List.map binding l.params; gives; body }
       | Let l ->
           let bindings, body = let_ ~self:(l.how = Recursive) bound l.bindings l.body in
           Let { l with bindings; body }

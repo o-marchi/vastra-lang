@@ -98,7 +98,8 @@ let check_variable name span =
 
 let misplaced_type (node : Reader.node) =
   fail ~why:"written-types" node.span
-    "a type is written only on a name: a let's, a pattern's or a function's parameter"
+    "a type is written on a name, a let's, a pattern's or a function's parameter, or \
+     after a function's parameters"
 
 let binding (node : Reader.node) =
   match node.form with
@@ -138,8 +139,9 @@ let typed (name_of : Reader.node -> binding) (node : Reader.node) =
       { (name_of name) with written = Some ty }
   | _ -> name_of node
 
-(* A let's value under a written (Buffer a) is given as buffer gives it: a copy
-   where something else holds it. The call is where the name and type are. *)
+(* A value under a written (Buffer a), a let's or what a function gives, is given as
+   buffer gives it: a copy where something else holds it. The call is where the name
+   and type are. *)
 let promised (b : binding) (value : expr) =
   match b.written with
   | Some ({ form = List ({ form = Symbol "Buffer"; _ } :: _); _ } as w) ->
@@ -408,12 +410,23 @@ and change node op rest =
 
 and fn span rest =
   let usage = "for example: (fn [params] body)" in
+  let lambda (taken : Reader.node) params gives body =
+    let params = Util.map_in_order (typed local) params in
+    unique "parameter" (List.map (fun b -> (b.name, b.name_span)) params);
+    let last = promised { (name_at "" taken.span) with written = gives } in
+    let own = List.map (fun b -> b.name) params in
+    { params; gives; body = fst (body_of ~last span "fn" own body) }
+  in
   match rest with
   | [] -> fail_usage span "fn needs a parameter vector and a body" usage
-  | { form = Vector params; _ } :: body ->
-      let params = Util.map_in_order (typed local) params in
-      unique "parameter" (List.map (fun b -> (b.name, b.name_span)) params);
-      { params; body = fst (body_of span "fn" (List.map (fun b -> b.name) params) body) }
+  | ({ form = Vector params; _ } as taken) :: body -> lambda taken params None body
+  | {
+      form =
+        List [ { form = Symbol "::"; _ }; ({ form = Vector params; _ } as taken); gives ];
+      _;
+    }
+    :: body ->
+      lambda taken params (Some gives) body
   | { form = Symbol _; span; _ } :: _ ->
       fail_usage ~why:"top-level" span
         "a named fn defines a function, on a line of its own"
@@ -434,14 +447,14 @@ and docstring = function
   | rest -> (None, rest)
 
 (* A body: lines, then its last form, which gives its value. [own]: the
-   names it starts with, a function's parameters. Also gives the names it
-   changes that it does not define. *)
-and body_of span what own forms =
+   names it starts with, a function's parameters. [last]: around that form.
+   Also gives the names it changes that it does not define. *)
+and body_of ?(last = Fun.id) span what own forms =
   match List.rev forms with
   | [] -> fail span (Printf.sprintf "%s needs a body" what)
-  | last :: before ->
+  | value :: before ->
       let wrap, changed = lines own (List.rev before) in
-      (wrap (analyze last), List.filter (( <> ) ran) changed)
+      (wrap (last (analyze value)), List.filter (( <> ) ran) changed)
 
 (* A body that gives a value, a do's or a clause's: a change to a name it
    doesn't own would end with it. *)
@@ -981,7 +994,7 @@ let handler (node : Reader.node) (pattern_node : Reader.node) body =
   unique "name" (pattern_vars p);
   let made kind = fresh ~origin:"on" node.span kind in
   let run = fst (body_of node.span "on" (List.map fst (pattern_vars p)) body) in
-  let thunk = made (Fn { params = []; body = run }) in
+  let thunk = made (Fn { params = []; gives = None; body = run }) in
   let some = made (Call { func = made (Var "Some"); args = [ thunk ] }) in
   let rest =
     match p.pat with
@@ -993,12 +1006,13 @@ let handler (node : Reader.node) (pattern_node : Reader.node) body =
   let scrutinee = made (Var event.name) in
   let body = made (Match { scrutinee; clauses = (p, some) :: rest }) in
   let waits = Lift.first_await run <> None in
-  let handler = made (Fn { params = [ event ]; body }) in
+  let handler = made (Fn { params = [ event ]; gives = None; body }) in
   On { handler; shown = Reader.to_source pattern_node; window = false; waits }
 
 (* (view place ...): what is shown at the place, as (fn [] body). *)
 let view (node : Reader.node) (place : Reader.node) body =
-  let draw = Fn { params = []; body = fst (body_of node.span "view" [] body) } in
+  let body = fst (body_of node.span "view" [] body) in
+  let draw = Fn { params = []; gives = None; body } in
   View
     {
       place = analyze place;

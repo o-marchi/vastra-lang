@@ -3839,6 +3839,48 @@
     "stderr": "read error: this `(` is never closed\n  | (fn greet [person]\n  | ^\n",
     "stdout": "vastra>   ...>   ...> \n"
   },
+  "return-type-after-the-parameters": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "area : (-> Int Int Int)\n12 : Int\nhalf : (-> Float Float)\n1.5 : Float\n[2.0 4.0] : [Float]\ncount-down : (-> number Int)\n0 : Int\nfirst-of : (-> [a] (Option a))\n(Some \"a\") : (Option String)\nsum : (-> [Float] Float)\n3.0 : Float\ntype Person\nperson : (-> String {:name String, :age (Option Int)})\n{:name \"Ana\", :age None} : {:name String, :age (Option Int)}\ntype Tree\nleaf : (-> Int Tree)\n3 : Int\nscreen : (-> Int (Buffer Int))\n[0 0 0] : (Buffer Int)\n'(fn area [width height]::Int (* width height)) : Form\n"
+  },
+  "return-type-of-a-function-that-waits": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: expected Int, found (Task number)\n --> return-type-of-a-function-that-waits.vas:2:23\n  |\n2 | (fn greet [name]::Int @(console/print name) 3)\n  |                       ^^^^^^^^^^^^^^^^^^^^^\n  = as written: `[name]::Int`\n  = a function that gives a task says so: (Task Int)\n",
+    "stdout": ""
+  },
+  "return-type-of-a-task": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "Hello, Ana\n{:name \"Ana\", :age None}\nHello!\n"
+  },
+  "return-type-of-a-task-that-gives-something-else": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: expected Int, found String\n --> return-type-of-a-task-that-gives-something-else.vas:5:3\n  |\n5 |   greeting)\n  |   ^^^^^^^^\n  = what the task gives, by the type written for it\n",
+    "stdout": ""
+  },
+  "return-type-of-json-not-decoded": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> return-type-of-json-not-decoded.vas:2:33\n  |\n2 | (fn read [data::json/Json]::Int data)\n  |                                 ^^^^\n  = data from outside can always be wrong: (let people::(Result _ [Person]) (json/decode data))\n",
+    "stdout": ""
+  },
+  "return-type-refusals": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: expected String, found number\n  | (fn area [width height]::String (* width height))\n  |                                 ^^^^^^^^^^^^^^^^\n  = as written: `[width height]::String`\ntype error: expected String, found number\n3 |   double)\n  |   ^^^^^^\n  = as written: `[n]::String`\ntype error: expected String, found number\n  | (map (fn [n]::String (inc n)) [1 2])\n  |                      ^^^^^^^\n  = as written: `[n]::String`\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | (fn area::Int [width height] (* width height))\n  |     ^^^^^^^^^\nname error: unknown type `int`\n  | (fn area [width height]::int (* width height))\n  |                          ^^^\n  try: (fn area [width height]::Int (* width height))\nread error: `::` must be followed by a type, with no space\n  | (fn area [width height]:: Int (* width height))\n  |                        ^^\n  = for example: (let seed::U32 1)\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | [1 2]::Int\n  | ^^^^^^^^^^\ntype error: `twice` takes an Int, and this is a Float\n  | (twice 1.5)\n  |        ^^^\n  = in argument 1 of `twice`\n  = an Int and a Float don't mix: convert with to-float\n",
+    "stdout": "vastra> vastra>   ...>   ...> vastra> vastra> vastra> vastra> vastra> vastra> twice : (-> Int Int)\nvastra> vastra> vastra> \n"
+  },
+  "return-type-tells-the-decoding": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\ntype Item\none : json/Json\nread : (-> json/Json (Result String {:id Int, :title (Option String)}))\n[(Ok {:id 1, :title None}) (Err \"expected an object, found null\")] : [(Result String {:id Int, :title (Option String)})]\nread-or-none : (-> json/Json {:id Int, :title (Option String)})\n[{:id 1, :title None} {:id 0, :title None}] : [{:id Int, :title (Option String)}]\nfetch : (-> a (Task (Result http/Error {:id Int, :title (Option String)})))\nfetch-or-none : (-> a (Task {:id Int, :title (Option String)}))\n"
+  },
   "rounding-chooses-the-direction": {
     "exit": 0,
     "mode": "file",
@@ -4754,13 +4796,13 @@
   "written-type-not-in-an-expression": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written only on a name: a let's, a pattern's or a function's parameter\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n",
+    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n",
     "stdout": ""
   },
   "written-type-not-on-a-function-name": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written only on a name: a let's, a pattern's or a function's parameter\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n",
+    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
   "written-type-of-a-parameter-checks-the-body": {

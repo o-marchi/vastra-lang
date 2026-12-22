@@ -210,12 +210,15 @@ and read_collection st opening closing =
     | [ _ ] -> fail Odd_map_entries span
     | k :: v :: rest -> (k, v) :: pairs rest
   in
-  node
-    (match opening with
-    | '(' -> List items
-    | '[' -> Vector items
-    | _ -> Map (pairs items))
-    span
+  match opening with
+  | '(' -> node (List items) span
+  | '{' -> node (Map (pairs items)) span
+  (* A function's parameters may have the type it gives after them. *)
+  | _ ->
+      let vector = node (Vector items) span and at = st.pos in
+      if at + 2 <= String.length st.source && String.sub st.source at 2 = "::" then
+        read_written st start vector at
+      else vector
 
 and read_string st =
   let start = st.pos in
@@ -256,7 +259,9 @@ and read_atom st =
   done;
   let token = String.sub st.source start (st.pos - start) in
   match find_colons token with
-  | Some i -> read_written st start token i
+  | Some i ->
+      let name = node (Symbol (String.sub token 0 i)) { start; stop = start + i } in
+      read_written st start name (start + i)
   | None -> atom st start token
 
 and atom st start token =
@@ -291,22 +296,16 @@ and atom st start token =
   in
   node form span
 
-(* name::Type is (:: name Type): the type is the rest of the token, or the
-   form right after it, as in people::[Person]. *)
-and read_written st start token i =
-  let at a b = { start = start + a; stop = start + b } in
-  let name = node (Symbol (String.sub token 0 i)) (at 0 i) in
-  let colons = node (Symbol "::") (at i (i + 2)) in
-  let rest = String.sub token (i + 2) (String.length token - i - 2) in
-  let ty =
-    if rest <> "" then atom st (start + i + 2) rest
-    else
-      match peek st with
-      | Some u when not (is_whitespace u || is ',' u || is ';' u || is_closing u) ->
-          read_form st u
-      | _ -> fail No_type colons.span
-  in
-  node (List [ colons; name; ty ]) (span_from st start)
+(* name::Type is (:: name Type), the :: being [at] a place in the source: the type is
+   the form right after it, as in people::[Person]. *)
+and read_written st start name at =
+  let colons = node (Symbol "::") { start = at; stop = at + 2 } in
+  st.pos <- at + 2;
+  match peek st with
+  | Some u when not (is_whitespace u || is ',' u || is ';' u || is_closing u) ->
+      let ty = read_form st u in
+      node (List [ colons; name; ty ]) (span_from st start)
+  | _ -> fail No_type colons.span
 
 let read_all source =
   let st = { source; pos = 0; params = None } in

@@ -660,7 +660,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
         let put =
           match (e.kind, value.kind) with
           | Set _, _ -> range_of value
-          | _, Fn { params = [ b ]; body } -> range ((b.name, old ()) :: env) body
+          | _, Fn { params = [ b ]; body; _ } -> range ((b.name, old ()) :: env) body
           | _, Var n when not (List.mem_assoc n env) -> apply e n [] [ old () ]
           | _ -> any
         in

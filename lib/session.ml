@@ -947,7 +947,8 @@ and run_top s st text node top =
       Infer.check_macro st.env params rest body;
       let all = params @ Option.to_list rest in
       let bound = List.map (fun (b : Ast.binding) -> b.name) all in
-      let lambda = { Ast.params = all; body = Ast.rename (key st) ~bound body } in
+      let body = Ast.rename (key st) ~bound body in
+      let lambda = { Ast.params = all; gives = None; body } in
       let run =
         Value.Closure
           { name = None; lambda; locals = []; globals = s.globals; source = !Eval.source }

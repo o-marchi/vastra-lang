@@ -330,7 +330,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
             { e with kind = Let { bindings; body = go env body; how } }
         | Fn l ->
             let env, params = binders env l.params in
-            { e with kind = Fn { params; body = go env l.body } }
+            { e with kind = Fn { l with params; body = go env l.body } }
         | Match { scrutinee; clauses } ->
             let scrutinee = go env scrutinee in
             let clause (q, b) =
@@ -842,7 +842,8 @@ let written_in ~eligible entries =
             in
             let params = without i cl.params @ List.map (binding_of use) names in
             let value =
-              { c with kind = Fn { params; body = into cl.body }; typed = Untyped }
+              let body = into cl.body in
+              { c with kind = Fn { cl with params; body }; typed = Untyped }
             in
             defs := !defs @ [ Def { name = binding_of use name; doc = None; value } ];
             name
