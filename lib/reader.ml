@@ -97,6 +97,13 @@ let is_hex c = is_digit c || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 let unsigned t =
   if String.starts_with ~prefix:"-" t then String.sub t 1 (String.length t - 1) else t
 
+(* A name, and the dot after it with what it reaches, if any: %.title. *)
+let at_dot token =
+  match String.index_opt token '.' with
+  | Some i when i > 0 ->
+      (String.sub token 0 i, String.sub token i (String.length token - i))
+  | _ -> (token, "")
+
 (* The number of a parameter of #(...): 1 for `%` and `%1`, 2 for `%2`…
    Other names starting with %, `%0` among them, are ordinary names. *)
 let parameter = function
@@ -283,7 +290,8 @@ and atom st start token =
       if token = ":" then fail Empty_keyword span
       else Keyword (String.sub token 1 (String.length token - 1))
     else
-      match (token, parameter token) with
+      let name, reached = at_dot token in
+      match (token, parameter name) with
       | "true", _ -> Bool true
       | "false", _ -> Bool false
       | _, None -> Symbol token
@@ -292,7 +300,7 @@ and atom st start token =
           | None -> fail (Parameter_outside token) span
           | Some used ->
               if not (List.mem_assoc n used) then st.params <- Some ((n, span) :: used);
-              Symbol (parameter_name n))
+              Symbol (parameter_name n ^ reached))
   in
   node form span
 

@@ -174,8 +174,9 @@ type top =
 
 and require = { module_ : string; alias : string option; refer : string list; at : span }
 
-(* An ES module, named [local] in the module that imports it. *)
-and import = { local : string; spec : string; import_at : span }
+(* An ES module, named [local] in the module that imports it, or with no [spec] what
+   the platform has by that name, as document. *)
+and import = { local : string; spec : string option; import_at : span }
 
 (* The expressions directly inside [e]. *)
 let children e =

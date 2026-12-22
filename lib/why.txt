@@ -601,6 +601,23 @@ constructor decodes from the word written after it.
   (let ages::(Result [Int]) (json/decode data))
   (type Gender Female "female" Male "male")       ; the words JSON has
 
+## javascript
+A dot reaches into JavaScript, and nothing else has one: (a.b x y) calls a
+method and a.b reads a property, as JavaScript writes them. Each is a task
+that gives a Result, as anything may go wrong there. What is before the dot
+is a js/Value: what (:import ...) names, a package or what the platform has,
+or what another call gave. A map of the program's own is read with its
+keywords.
+
+  (ns page (:target :js) (:import [luxon "luxon"] document))
+  (let title::String (result/or @document.title "none"))
+  (let day @(luxon.DateTime.fromMillis 0))
+  person.name                       ; refused: person is a map
+  (:name person)
+
+null is None. undefined is what isn't there: a map's key with an Option's
+type gives None for both, and None goes out as null.
+
 ## parallel
 par/let runs its bindings together, and ^name is the parallel version of
 name. Bindings that run together can't use each other or wait for a

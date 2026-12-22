@@ -230,13 +230,17 @@ await run(vastra, ["build", "--js", path.join(site, "fixtures/js/node.vas"), "-o
 check("it imports ES modules; calls are decoded by their let's type, and fail their ways",
   (await run("node", [jsNode])).stdout.split("\n"), [
   "untitled, half 0.5",
+  "3 false false",
+  "to None, zoom None",
+  '{"kept":null,"zoom":null}',
+  '(JObject {"to" JNull, "via" JNull})',
   "hello, node, area 12",
   "max 9",
   '{"name":"Ada","age":36,"title":"Dr","mood":"busy","pet":null}',
   'Ada (Some "Dr")',
   '{"name":"Bo","age":3,"title":null}',
   "year 1970",
-  "note set",
+  "note set again",
   "waited for 42",
   "doubled [2 4 6]",
   "sorted [1 2 3], total 6",
@@ -245,7 +249,10 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "a function of JavaScript's in a map goes as it is: 9",
   "read loop and k",
   "no global Nowhere",
+  "no global Nowhere",
+  "no global Nowhere",
   "no method maxx",
+  "no constructor Lock",
   "no property size",
   "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)",
   "Error: no",
@@ -656,9 +663,19 @@ check("a handler reading a key the handover doesn't write is a type error",
 check("a handover decoding with no clause is refused",
   await heard("syntax error: decoding a JavaScript value needs an (Err why) clause",
     ask("(js/callback inc [n::Int])")), true);
-const greeted = ask('(js/to-json @(result/or-stop @(js/call greet ["prompt"]) js/describe-error))');
+const greeted = ask(
+  '(js/to-json @(result/or-stop @(js/call greet "prompt") js/describe-error))');
 check("an import is tried at the prompt",
   await heard('JString "hello, prompt")', greeted), true);
+
+check("a dot reaches what the file imports, at the prompt too",
+  await heard('(Ok "BODY")',
+    ask("(let tag::(Result String) @document.body.tagName) tag")), true);
+check("a name not imported is caught before it runs",
+  await heard("name error: unknown name `documnet`", ask("@documnet.title")), true);
+check("a map's key is no property of JavaScript's",
+  await heard("try: (fn named [] (do (let ada {:name \"Ada\"}) (:name ada)))",
+    ask('(fn named [] (do (let ada {:name "Ada"}) ada.name))')), true);
 
 // JavaScript sends the page its messages: values that don't fit run the
 // program's clause, and a message it doesn't have throws in JavaScript.

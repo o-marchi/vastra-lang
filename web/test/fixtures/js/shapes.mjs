@@ -6,6 +6,10 @@ export function area(w, h) { return w * h; }
 // only the keys its type names.
 export function looped() { const o = { name: "loop" }; o.self = o; return o; }
 
+// Something with values of its own, and a search that may give null.
+export function marker(id) { return { id, at: { x: 3 }, shadow: null }; }
+export function find(name) { return null; }
+
 // Options holding a function, as a library's often do.
 export function picking(options) { return options.pick(3, 9); }
 

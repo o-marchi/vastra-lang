@@ -9,7 +9,7 @@ let platform =
     "Symbol"; "TextDecoder"; "TextEncoder"; "URL"; "Uint32Array"; "clearTimeout";
     "console"; "crypto";
     "Uint8Array"; "document"; "fetch"; "globalThis"; "parseInt"; "performance"; "process";
-    "requestAnimationFrame"; "setTimeout"; "undefined" ]
+    "Reflect"; "requestAnimationFrame"; "setTimeout"; "undefined" ]
 
 (* Vastra's, which a program defines when the runtime it takes names them. *)
 let constructors = [ "None"; "Some"; "Ok"; "Err"; "Text" ]

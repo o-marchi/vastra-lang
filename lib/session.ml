@@ -792,9 +792,16 @@ let as_new (top : Ast.top) =
       Ast.Def { d with value = Ast.rename Fun.id ~unseen:true value }
   | top -> top
 
+let exprs = function
+  | Ast.Def { value = e; _ } | Expr e | On { handler = e; _ } | Macro { body = e; _ } ->
+      [ e ]
+  | View v -> [ v.place; v.draw ]
+  | Type _ | Native _ | Ns _ -> []
+
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
+  let st = reaching s st top in
   (match top with
   | Expr _ when not s.trusted ->
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
@@ -804,6 +811,26 @@ let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
   Option.iter (fun t -> s.trace <- Some ((ran st st' top, outcome, shown) :: t)) s.trace;
   (st', outcome)
+
+(* A dotted name reaches into JavaScript through vastra.js, which a file that writes
+   one need not require. *)
+and reaching s st top =
+  let rec dot (e : Ast.expr) =
+    match e.kind with
+    | Call { func = { origin = Some "."; _ } as func; args = owner :: path :: _ } -> (
+        match owner.kind with Var n -> Some (func, short st n, path) | _ -> None)
+    | _ -> List.find_map dot (Ast.children e)
+  in
+  match List.find_map dot (exprs top) with
+  | None -> st
+  | Some ({ span; _ }, _, _) when s.platform = "js" ->
+      require s st { module_ = "vastra.js"; alias = None; refer = []; at = span }
+  | Some (func, owner, path) ->
+      Diagnostic.make ~why:"javascript" Name func.span
+        "a dot reaches into JavaScript, and this runs without it"
+      |> Infer.by_keys func owner path
+      |> Diagnostic.note "a module that reaches JavaScript says (:target :js)"
+      |> Diagnostic.fail
 
 and run_top s st text node top =
   match top with
@@ -1207,11 +1234,6 @@ and run_nodes s st source nodes =
           st := next;
           finish i outcome
   in
-  let exprs = function
-    | Ast.Def { value = e; _ } | Expr e | On { handler = e; _ } -> [ e ]
-    | View v -> [ v.place; v.draw ]
-    | _ -> []
-  in
   (* A value that needs a let below it, itself or through a function. *)
   let too_early i x j via =
     let subject =
@@ -1270,12 +1292,12 @@ and run_nodes s st source nodes =
     !stood_in;
   ({ !st with ahead = outer }, List.rev_map (fun i -> Option.get outcomes.(i)) !ran)
 
-(* An ES module, named in this module as a js/Value. *)
+(* An ES module, or what the platform has, named in this module as a js/Value. *)
 and import s st (i : Ast.import) =
   if s.platform <> "js" then
     Diagnostic.fail
       (Diagnostic.make ~why:"modules" Name i.import_at
-         "an ES module is imported only where JavaScript runs"
+         "JavaScript is imported only where it runs"
       |> Diagnostic.note "a module that imports one says (:target :js)");
   let js = { Ast.module_ = "vastra.js"; alias = None; refer = []; at = i.import_at } in
   let st = require s st js in

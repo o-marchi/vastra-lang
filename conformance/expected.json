@@ -233,6 +233,12 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n --> a-disagreement-names-where-the-type-was-fixed.vas:4:7\n  |\n4 | (add! 42)\n  |       ^^\n  = in argument 1 of `add!`\n  = `log` holds [String], fixed at a-disagreement-names-where-the-type-was-fixed.vas:3\n",
     "stdout": ""
   },
+  "a-dot-reaches-only-into-javascript": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "name error: a dot reaches into JavaScript, and this runs without it\n  | person.name\n  | ^^^^^^^^^^^\n  = a map's key is read with its keyword: (:name person)\n  = a module that reaches JavaScript says (:target :js)\n  try: (:name person)\nname error: a dot reaches into JavaScript, and this runs without it\n  | (str \"in \" person.address.city)\n  |            ^^^^^^^^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:city (:address person))\n  = a module that reaches JavaScript says (:target :js)\n  try: (str \"in \" (:city (:address person)))\nname error: a dot reaches into JavaScript, and this runs without it\n  | (person.greet 1)\n  |  ^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:greet person)\n  = a module that reaches JavaScript says (:target :js)\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (let a.b 1)\n  |      ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `x.y` cannot be used as a name: it has a dot in it\n  | (fn f [x.y] 1)\n  |        ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (match 1 [a.b 2])\n  |           ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `A.B` cannot be used as a name: it has a dot in it\n  | (type A.B C)\n  |       ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: a dot goes between two names\n  | (.name person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\nsyntax error: a dot goes between two names\n  | (name. person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\n",
+    "stdout": "vastra> person : {:name String, :address {:city String}}\nvastra> vastra> A dot reaches into JavaScript, and nothing else has one: (a.b x y) calls a\nmethod and a.b reads a property, as JavaScript writes them. Each is a task\nthat gives a Result, as anything may go wrong there. What is before the dot\nis a js/Value: what (:import ...) names, a package or what the platform has,\nor what another call gave. A map of the program's own is read with its\nkeywords.\n\n  (ns page (:target :js) (:import [luxon \"luxon\"] document))\n  (let title::String (result/or @document.title \"none\"))\n  (let day @(luxon.DateTime.fromMillis 0))\n  person.name                       ; refused: person is a map\n  (:name person)\n\nnull is None. undefined is what isn't there: a map's key with an Option's\ntype gives None for both, and None goes out as null.\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
   "a-dropped-task-never-runs": {
     "exit": 1,
     "mode": "file",
@@ -1487,6 +1493,12 @@
     "stderr": "",
     "stdout": "seen : Int\nlook! : (->! Float Bool)\nstep : (-> Float Float Float Int)\n32 : Int\n0 : Int\n0 : Int\n22 : Int\nchecked! : (->! Float Float)\n0.0 : Float\n-2.0 : Float\n0.0 : Float\n3 : Int\n"
   },
+  "an-import-is-a-name-or-a-module": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: expected a name, or [name \"module\"]\n --> an-import-is-a-name-or-a-module.vas:1:33\n  |\n1 | (ns page (:target :js) (:import [document]))\n  |                                 ^^^^^^^^^^\n  = for example: (:import [dayjs \"dayjs\"] document)\n",
+    "stdout": ""
+  },
   "an-inlined-option-or-with-a-default-written-out-reads-the-element-itself": {
     "exit": 0,
     "mode": "file",
@@ -1970,7 +1982,7 @@
   "es-modules-need-javascript": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: an ES module is imported only where JavaScript runs\n --> es-modules-need-javascript.vas:1:18\n  |\n1 | (ns app (:import [dayjs \"dayjs\"]))\n  |                  ^^^^^^^^^^^^^^^\n  = a module that imports one says (:target :js)\n",
+    "stderr": "name error: JavaScript is imported only where it runs\n --> es-modules-need-javascript.vas:1:18\n  |\n1 | (ns app (:import [dayjs \"dayjs\"]))\n  |                  ^^^^^^^^^^^^^^^\n  = a module that imports one says (:target :js)\n",
     "stdout": ""
   },
   "every-message-has-an-on": {
@@ -2434,6 +2446,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "grow : (-> Int number Int)\nshrink : (-> Int number Int)\nat : (-> [Int] Int Int)\nas-float : (-> Int Float)\n1076846981537778883155373 : Int\n-13835058055282163709 : Int\n0 : Int\n30 : Int\n-1 : Int\n4.4314690598262507e+21 : Float\ntrue : Bool\ntrue : Bool\n1152921502459363329 : Int\n-1152921504606846976 : Int\n"
+  },
+  "javascript-is-imported-where-it-runs": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: JavaScript is imported only where it runs\n --> javascript-is-imported-where-it-runs.vas:1:19\n  |\n1 | (ns page (:import document))\n  |                   ^^^^^^^^\n  = a module that imports one says (:target :js)\n",
+    "stdout": ""
   },
   "json-and-decoders": {
     "exit": 0,

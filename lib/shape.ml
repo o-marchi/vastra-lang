@@ -3,6 +3,7 @@
 
 type t =
   | Json (* the data as it is *)
+  | Outside (* a JavaScript value, as it is *)
   | Int
   | Float
   | String

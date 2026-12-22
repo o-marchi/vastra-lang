@@ -5290,6 +5290,25 @@ par/reduce
 (ns shapes "Runs in the interpreter and native builds." (:target :native))
 (fn area [w h] (* w h))
 
+;;; repl: a-dot-reaches-only-into-javascript
+(let person {:name "Ana" :address {:city "Recife"}})
+person.name
+:why
+(str "in " person.address.city)
+(person.greet 1)
+(let a.b 1)
+(fn f [x.y] 1)
+(match 1 [a.b 2])
+(type A.B C)
+(.name person)
+(name. person)
+
+;;; file: javascript-is-imported-where-it-runs
+(ns page (:import document))
+
+;;; file: an-import-is-a-name-or-a-module
+(ns page (:target :js) (:import [document]))
+
 ;;; file: a-program-calls-ocaml-values-it-names
 (ocaml cube-root (-> Float Float) "Float.cbrt")
 (ocaml pi Float "Float.pi")

@@ -215,7 +215,7 @@ let decode (shape : Shape.t) j =
     in
     let expected what = fail (Printf.sprintf "expected %s, found %s" what (found j)) in
     match (shape, j) with
-    | Json, _ -> j
+    | (Json | Outside), _ -> j
     | Named (n, s), _ ->
         named := (n, s) :: !named;
         let v = go path s j in

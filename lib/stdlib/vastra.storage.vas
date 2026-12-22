@@ -1,7 +1,8 @@
 (ns vastra.storage
   "The browser's localStorage, as safe tasks."
   (:target :js)
-  (:require [vastra.js :as js]))
+  (:require [vastra.js :as js])
+  (:import localStorage))
 
 (type Error
   Unavailable              ; storage is disabled (private browsing, settings)
@@ -17,15 +18,13 @@
 (fn read
   "The text stored under key, or None, in a Result."
   [key]
-  (with [(Ok storage)             @(js/global "localStorage")
-         (Ok stored::(Option String)) @(js/method storage "getItem" [key])]
+  (with [(Ok stored::(Option String)) @(localStorage.getItem key)]
     (Ok stored)
     [(Err why) (Err (error why))]))
 
 (fn write
   "Stores text under key, giving a Result."
   [key value]
-  (with [(Ok storage) @(js/global "localStorage")
-         (Ok _)       @(js/method storage "setItem" [key value])]
+  (with [(Ok _) @(localStorage.setItem key value)]
     (Ok unit)
     [(Err why) (Err (error why))]))

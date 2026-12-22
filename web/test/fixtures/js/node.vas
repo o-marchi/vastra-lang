@@ -1,11 +1,13 @@
 (ns node
   (:require [vastra.js :as js]
             [vastra.console :as console])
-  (:import [greet "greeter"] [shapes "./shapes.mjs"]))
+  (:import [greet "greeter"] [shapes "./shapes.mjs"]
+           JSON Math Date Promise undefined Nowhere))
 
 ; JavaScript reached from a program built for Node: the modules page.vas
-; imports, found by Node from the built program's folder; what comes back is
-; decoded by the type on its pattern, and each way a call fails says so.
+; imports, found by Node from the built program's folder, and what Node has; what
+; comes back is decoded by the type on its pattern, and each way a call fails says
+; so.
 
 (type Mood Calm "calm" Busy "busy")
 
@@ -25,74 +27,99 @@
 
 ; The type on a name reaches the call through a fallback of any type.
 (fn fallbacks! []
-  (let title::String (result/or @(js/get shapes "title") "untitled"))
-  (let half::Float (result/or @(js/method shapes "area" [0.5 1.0]) 1.0))
+  (let title::String (result/or @shapes.title "untitled"))
+  (let half::Float (result/or @(shapes.area 0.5 1.0) 1.0))
   @(say! (str title ", half " half)))
 
-(fn main! []
-  (with [(Ok hello::String) @(js/call greet ["node"])
-         (Ok area::Int)     @(js/method shapes "area" [3 4])
-         _                  @(say! (str hello ", area " area))
-         (Ok math)          @(js/global "Math")
-         (Ok biggest::Int)  @(js/method math "max" [3 9 4])
-         _                  @(say! (str "max " biggest))
-         (Ok json)          @(js/global "JSON")
-         ada                {:name "Ada" :age 36 :title (Some "Dr") :mood Busy :pet None}
-         (Ok text::String)  @(js/method json "stringify" [ada])
+; What a library gives may hold its own values, each used as it is.
+(type Marker {:id Int :at js/Value :shadow? js/Value})
+
+(fn handles! []
+  (with [(Ok marker::Marker) @(shapes.marker 7)
+         at                  (:at marker)
+         (Ok x::Int)         @at.x
+         (Ok lost::(Option js/Value)) @(shapes.find "lost")]
+    @(say! (str x " " (option/some? (:shadow marker)) " " (option/some? lost)))
+    [(Err why) @(problem! why)]))
+
+; null is None, and undefined what isn't there: neither is a failure.
+(fn nothing! []
+  (with [(Ok trip)          @(JSON.parse "{\"to\":null}")
+         (Ok to::(Option String)) @trip.to
+         (Ok zoom::(Option Int))  @trip.zoom
+         _                  @(say! (str "to " to ", zoom " zoom))
+         (Ok kept)          @trip.to
+         (Ok text::String)  @(JSON.stringify {:kept kept :zoom zoom})
          _                  @(say! text)
-         (Ok parsed)        @(js/method json "parse" [text])
+         (Ok _)             @(js/set trip.zoom undefined)
+         (Ok _)             @(js/set trip.via None)]
+    @(say! (str (js/to-json trip)))
+    [(Err why) @(problem! why)]))
+
+(fn main! []
+  (with [(Ok hello::String) @(js/call greet "node")
+         (Ok area::Int)     @(shapes.area 3 4)
+         _                  @(say! (str hello ", area " area))
+         (Ok biggest::Int)  @(Math.max 3 9 4)
+         _                  @(say! (str "max " biggest))
+         ada                {:name "Ada" :age 36 :title (Some "Dr") :mood Busy :pet None}
+         (Ok text::String)  @(JSON.stringify ada)
+         _                  @(say! text)
+         (Ok parsed)        @(JSON.parse text)
          (Ok person::Person) (result/map-err (js/decode parsed) js/BadValue)
          _                  @(say! (str (:name person) " " (:title person)))
-         (Ok missing)       @(js/method json "parse" ["{\"name\":\"Bo\",\"age\":3}"])
-         (Ok bo::Person)    (result/map-err (js/decode missing) js/BadValue)
-         (Ok out::String)   @(js/method json "stringify" [bo])
+         (Ok bo::Person)    @(JSON.parse "{\"name\":\"Bo\",\"age\":3}")
+         (Ok out::String)   @(JSON.stringify bo)
          _                  @(say! out)
-         (Ok date)          @(js/global "Date")
-         (Ok day)           @(js/new date [0])
-         (Ok year::Int)     @(js/method day "getUTCFullYear" [])
+         (Ok day)           @(js/new Date 0)
+         (Ok year::Int)     @(day.getUTCFullYear)
          _                  @(say! (str "year " year))
-         (Ok _)             @(js/set day "note" "set")
-         (Ok note::String)  @(js/get day "note")
+         (Ok _)             @(js/set day.note "set")
+         (Ok note::String)  @day.note
+         name               (str "no" "te")
+         (Ok _)             @(js/set day name (str note " again"))
+         (Ok note::String)  @(js/get day name)
          _                  @(say! (str "note " note))
-         (Ok promise)       @(js/global "Promise")
-         (Ok answer::Int)   @(js/method promise "resolve" [42])
+         (Ok answer::Int)   @(Promise.resolve 42)
          _                  @(say! (str "waited for " answer))
-         (Ok numbers)       @(js/method json "parse" ["[1,2,3]"])
+         (Ok numbers)       @(JSON.parse "[1,2,3]")
          (Ok doubled::[Int])
-         @(js/method numbers "map" [(js/callback double [n::Int] [(Err _) 0])])
+         @(numbers.map (js/callback double [n::Int] [(Err _) 0]))
          _                  @(say! (str "doubled " doubled))
-         (Ok unsorted)      @(js/method json "parse" ["[3,1,2]"])
+         (Ok unsorted)      @(JSON.parse "[3,1,2]")
          (Ok sorted::[Int])
-         @(js/method unsorted "sort" [(js/callback - [a::Int b::Int] [(Err _) 0])])
+         @(unsorted.sort (js/callback - [a::Int b::Int] [(Err _) 0]))
          (Ok total::Int)
-         @(js/method numbers "reduce" [(js/callback + [sum::Int n::Int] [(Err _) 0]) 0])
+         @(numbers.reduce (js/callback + [sum::Int n::Int] [(Err _) 0]) 0)
          _                  @(say! (str "sorted " sorted ", total " total))
-         (Ok mixed)         @(js/method json "parse" ["[\"a\",2]"])
+         (Ok mixed)         @(JSON.parse "[\"a\",2]")
          (Ok fitted::[String])
-         @(js/method mixed "map" [(js/callback itself [s::String] [(Err why) why])])
+         @(mixed.map (js/callback itself [s::String] [(Err why) why]))
          _                  @(say! (str "misfits " fitted))
-         (Ok kept)          @(js/method mixed "map" [(js/callback itself [v::js/Value])])
-         (Ok passed::String) @(js/method json "stringify" [kept])
+         (Ok kept)          @(mixed.map (js/callback itself [v::js/Value]))
+         (Ok passed::String) @(JSON.stringify kept)
          _                  @(say! (str "passed as they are " passed))
-         (Ok max)           @(js/get math "max")
-         (Ok picked::Int)   @(js/method shapes "picking" [{:pick max}])
+         (Ok max)           @Math.max
+         (Ok picked::Int)   @(shapes.picking {:pick max})
          _                  @(say! (str "a function of JavaScript's in a map goes as it is: " picked))
-         (Ok looped)        @(js/method shapes "looped" [])
-         (Ok named::{:name String}) (result/map-err (js/decode looped) js/BadValue)
-         (Ok key-class)     @(js/get shapes "Key")
-         (Ok pressed)       @(js/new key-class [])
-         (Ok key::{:key String}) (result/map-err (js/decode pressed) js/BadValue)
+         (Ok named::{:name String}) @(shapes.looped)
+         (Ok key::{:key String}) @(js/new shapes.Key)
          _                  @(say! (str "read " (:name named) " and " (:key key)))
-         _                  @(fails! (js/global "Nowhere"))
-         _                  @(fails! (js/method math "maxx" [1]))
-         _                  @(fails! (js/get day "size"))
-         _                  @(fails! (js/method json "parse" ["{oops"]))
-         _                  @(fails! (js/method promise "reject" ["no"]))
-         _                  @(fails! (js/method json "stringify" [say!]))
-         _                  @(fails! (js/method json "stringify" [(Ok 1)]))
-         (Ok wrong::Int)    @(js/method json "stringify" [1])]
+         _                  @(fails! Nowhere.place)
+         _                  @(fails! (Nowhere.place 1))
+         _                  @(fails! (js/new Nowhere))
+         _                  @(fails! (Math.maxx 1))
+         _                  @(fails! (js/new shapes.Lock))
+         _                  @(fails! day.size)
+         _                  @(fails! (JSON.parse "{oops"))
+         _                  @(fails! (Promise.reject "no"))
+         _                  @(fails! (JSON.stringify say!))
+         _                  @(fails! (JSON.stringify (Ok 1)))
+         (Ok wrong::Int)    @(JSON.stringify 1)]
     @(say! "not reached")
     [(Err why) @(problem! why)]))
 
 @(fallbacks!)
+@(handles!)
+@(nothing!)
 @(main!)

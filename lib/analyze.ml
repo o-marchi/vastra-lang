@@ -96,6 +96,26 @@ let check_variable name span =
         (Printf.sprintf "`%s` is a macro and cannot be used as a value" name)
       |> Diagnostic.note (Printf.sprintf "call it directly, as in (%s ...)" name))
 
+(* A name with dots, as window.innerWidth, reaches into the JavaScript value named
+   before them: that name, and the ones after. *)
+let dotted span name =
+  let start = match String.rindex_opt name '/' with Some i -> i + 1 | None -> 0 in
+  match String.index_from_opt name start '.' with
+  | None -> None
+  | Some i ->
+      let path = String.sub name (i + 1) (String.length name - i - 1) in
+      let path = String.split_on_char '.' path in
+      if i = start || List.mem "" path then
+        fail_usage ~why:"javascript" span "a dot goes between two names"
+          "it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")";
+      Some (String.sub name 0 i, path)
+
+let no_dot span name =
+  if dotted span name <> None then
+    fail_usage ~why:"javascript" span
+      (Printf.sprintf "`%s` cannot be used as a name: it has a dot in it" name)
+      "a dot reaches into JavaScript, as in window.innerWidth"
+
 let misplaced_type (node : Reader.node) =
   fail ~why:"written-types" node.span
     "a type is written on a name, a let's, a pattern's or a function's parameter, or \
@@ -118,7 +138,9 @@ let binding (node : Reader.node) =
             for types and constructors"
            name)
         "start the name with a lowercase letter"
-  | Symbol name -> name_at name node.span
+  | Symbol name ->
+      no_dot node.span name;
+      name_at name node.span
   | List [ { form = Symbol "::"; _ }; _; _ ] -> misplaced_type node
   | _ -> fail node.span "expected a name (a symbol) here"
 
@@ -298,9 +320,12 @@ let rec analyze (node : Reader.node) : expr =
   | Float f -> make (Float f)
   | Bool b -> make (Bool b)
   | Str s -> make (Str s)
-  | Symbol name ->
-      check_variable name node.span;
-      make (Var name)
+  | Symbol name -> (
+      match dotted node.span name with
+      | Some (owner, path) -> make (reach node.span "read*" owner path [])
+      | None ->
+          check_variable name node.span;
+          make (Var name))
   | Keyword key -> make (Keyword (plain_key node.span key))
   | Vector items -> make (Vector (Util.map_in_order analyze items))
   | Map entries -> make (Record (record entries))
@@ -368,9 +393,28 @@ let rec analyze (node : Reader.node) : expr =
   | List ({ form = Symbol name; span; _ } :: _) when List.mem name top_level_only ->
       fail ~why:"top-level" span
         (Printf.sprintf "%s is only allowed at the top level" name)
+  | List (({ form = Symbol name; _ } as head) :: args) when dotted head.span name <> None
+    ->
+      let owner, path = Option.get (dotted head.span name) in
+      let given (a : Reader.node) =
+        let func = fresh a.span (Var "vastra.js/value") in
+        fresh a.span (Call { func; args = [ analyze a ] })
+      in
+      let args = fresh node.span (Vector (Util.map_in_order given args)) in
+      make (reach head.span "call*" owner path [ args ])
   | List (head :: args) ->
       let func = analyze head in
       make (Call { func; args = Util.map_in_order analyze args })
+
+(* What a dotted name says: the native [native] of vastra.js, given the value before
+   the dots and the names after. *)
+and reach span native name path more =
+  let at = { span with stop = span.start + String.length name } in
+  check_variable name at;
+  let owner = fresh at (Var name) in
+  let path = fresh span (Vector (List.map (fun k -> fresh span (Str k)) path)) in
+  let func = fresh ~origin:"." span (Var ("vastra.js/" ^ native)) in
+  Call { func; args = owner :: path :: more }
 
 and record entries =
   let seen = Hashtbl.create 8 in
@@ -914,7 +958,9 @@ let operator op (e : expr) =
 
 let type_name (node : Reader.node) =
   match node.form with
-  | Symbol name when is_upper name -> name_at name node.span
+  | Symbol name when is_upper name ->
+      no_dot node.span name;
+      name_at name node.span
   | _ ->
       fail_usage node.span "a type name must start with an uppercase letter"
         "for example: (type Shape ...)"
@@ -968,12 +1014,14 @@ let macro_name (node : Reader.node) =
   (is_macro := fun _ -> false);
   Fun.protect ~finally:(fun () -> is_macro := saved) (fun () -> binding node)
 
-let macro (node : Reader.node) (rest : Reader.node list) =
+let macro ~trusted (node : Reader.node) (rest : Reader.node list) =
   let usage =
     "for example: (macro unless [condition then else] `(if ~condition ~else ~then))"
   in
   let name, rest =
     match rest with
+    (* js/set is a macro, though set alone is a special form. *)
+    | { form = Symbol name; span; _ } :: r when trusted -> (name_at name span, r)
     | n :: r -> (macro_name n, r)
     | [] -> fail_usage node.span "macro needs a name" usage
   in
@@ -1064,11 +1112,14 @@ let ns (node : Reader.node) (rest : Reader.node list) =
   in
   let import (node : Reader.node) : import =
     match node.form with
-    | Vector [ { form = Symbol local; _ }; { form = Str spec; _ } ] ->
-        { local; spec; import_at = node.span }
+    | Vector [ ({ form = Symbol local; _ } as n); { form = Str spec; _ } ]
+      when dotted n.span local = None ->
+        { local; spec = Some spec; import_at = node.span }
+    | Symbol local when dotted node.span local = None ->
+        { local; spec = None; import_at = node.span }
     | _ ->
-        fail_usage ~why:"modules" node.span
-          "expected [name \"module\"]" "for example: [dayjs \"dayjs\"]"
+        fail_usage ~why:"modules" node.span "expected a name, or [name \"module\"]"
+          "for example: (:import [dayjs \"dayjs\"] document)"
   in
   let clause (requires, targets, imports) (c : Reader.node) =
     match c.form with
@@ -1122,7 +1173,7 @@ let analyze_top ~trusted (node : Reader.node) =
       fail_usage node.span "view needs a place and a body"
         "for example: (view \"#app\" (html [:p \"hello\"]))"
   | List ({ form = Symbol "type"; _ } :: rest) -> type_def node rest
-  | List ({ form = Symbol "macro"; _ } :: rest) -> macro node rest
+  | List ({ form = Symbol "macro"; _ } :: rest) -> macro ~trusted node rest
   | List ({ form = Symbol "ns"; _ } :: rest) -> ns node rest
   | List ({ form = Symbol "native"; _ } :: rest) -> (
       if not trusted then

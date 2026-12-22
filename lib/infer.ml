@@ -830,6 +830,18 @@ let kind s = function
       let first = if s.[0] = '(' then 1 else 0 in
       (if String.contains "aeioAEIO" s.[first] then "an " else "a ") ^ s
 
+(* What a dotted name is on a map of the program's: its keys, read from [owner]. *)
+let by_keys (func : Ast.expr) owner (path : Ast.expr) d =
+  let key m (k : Ast.expr) =
+    match k.kind with Str k -> Printf.sprintf "(:%s %s)" k m | _ -> m
+  in
+  let keys =
+    match path.kind with Vector ks -> List.fold_left key owner ks | _ -> owner
+  in
+  let d = Diagnostic.note ("a map's key is read with its keyword: " ^ keys) d in
+  if func.kind <> Var "vastra.js/read*" then d
+  else Diagnostic.fix (Edit (func.span, fun _ -> Some keys)) d
+
 (* A type as a sentence names it: a map, a function, a vector, a String. *)
 let described n = function
   | Record _ -> "a map"
@@ -1718,9 +1730,14 @@ let rec known c ty =
   | Row_extend (_, t, r) -> known c t && known c r
   | Row_empty | Unknown _ -> true
 
+(* Whether what the native [e] gives comes from JavaScript, not from JSON. *)
+let from_javascript (e : Ast.expr) =
+  match e.kind with Var n -> String.starts_with ~prefix:"vastra.js/" n | _ -> false
+
 (* The written type [ty] as decoding reads it: fully known, so that there
-   is something to check the data against. [w]: the type as written. *)
-let describe c (w : Reader.node) ty : Shape.t =
+   is something to check the data against. [w]: the type as written. Data from
+   [javascript] may hold its values as they are. *)
+let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
   let fail message note =
     Diagnostic.fail (Diagnostic.make ~why:"decoding" Type w.span
                        message |> Diagnostic.note note)
@@ -1749,6 +1766,7 @@ let describe c (w : Reader.node) ty : Shape.t =
     | Con ("Option", [ a ]) -> Option (go a)
     | Record row -> Record (fields row)
     | t when t = json c -> Json
+    | t when javascript && outside c t <> None -> Outside
     | Con (k, _) when Env.mem k c.env.types && (Env.find k c.env.types).ctors <> [] ->
         words k
     | Var _ -> unknown ()
@@ -1804,7 +1822,7 @@ let written ?(site = fun w -> Written w) c name (w : Reader.node option) ty span
                "a JavaScript value is decoded where it comes back, by its call"
              |> Diagnostic.note
                   "the call's Result says the type: \
-                   (let label::(Result String) @(js/method day \"format\" []))");
+                   (let label::(Result String) @(day.format \"D MMM\"))");
       (* The natives whose answer the written type may fix: those it does are
          told. A part left open, as a Result's error, is the native's. One whose
          answer a fallback fixed is told the type where the two share it. *)
@@ -1817,14 +1835,14 @@ let written ?(site = fun w -> Written w) c name (w : Reader.node option) ty span
       List.iter
         (fun ((d, otherwise, (e : Ast.expr)) as native) ->
           if known c d then (
-            e.typed <- Told_type (describe c w d);
+            e.typed <- Told_type (describe ~javascript:(from_javascript e) c w d);
             c.telling <- List.filter (( != ) native) c.telling)
           else
             (* Fixed only in part, as [{:name String | _}], or to any number:
                nothing to check the data against, which describe says. *)
             match resolve c d with
             | Var v when can_be c v otherwise -> ()
-            | _ -> ignore (describe c w d))
+            | _ -> ignore (describe ~javascript:(from_javascript e) c w d))
         waiting;
       match resolve c t with Con (n, _) as t when itself c n -> t | _ -> ty)
 
@@ -2397,7 +2415,8 @@ and infer_kind c expected (e : Ast.expr) =
   | Float _ -> float
   | Bool _ -> bool
   | Str _ -> str
-  | Var name when Analyze.is_upper name -> (
+  (* What is imported may start with a capital, as URL does. *)
+  | Var name when Analyze.is_upper name && not (Env.mem name c.env.vars) -> (
       match constructor c name e.span with
       | [], result -> result
       | fields, result -> Fun (fields, result, fresh c))
@@ -3040,7 +3059,8 @@ and sent c (func : Ast.expr) func_ty (given : Ast.expr) =
   in
   let values (ctor, types) =
     let form = Reader.Symbol (shown c.env ctor) in
-    (ctor, List.map (describe c { form; span = given.span; origin = None }) types)
+    let written = { Reader.form; span = given.span; origin = None } in
+    (ctor, List.map (describe ~javascript:true c written) types)
   in
   let shape =
     match (func.kind, given.kind, resolve c message) with
@@ -3055,6 +3075,24 @@ and sent c (func : Ast.expr) func_ty (given : Ast.expr) =
     | _ -> refuse "js/receive takes the type" "(js/receive Msg [(Err why) ...])"
   in
   func.typed <- Told_type shape
+
+(* What a dot reaches into is JavaScript's. *)
+and reached c func (owner : Ast.expr) path ty =
+  try unify c (Con (type_key c.env "vastra.js/Value", [])) ty
+  with Unify _ ->
+    let ty = zonk c ty in
+    let name = match owner.kind with Var n -> shown c.env n | _ -> "" in
+    let d =
+      Diagnostic.make ~why:"javascript" Type owner.span
+        (Printf.sprintf "`%s` is %s, and a dot reaches into JavaScript" name
+           (kind (show_with (namer_of c) ty) ty))
+    in
+    Diagnostic.fail
+      (match ty with
+      | Record _ -> by_keys func name path d
+      | _ ->
+          Diagnostic.note
+            "it goes after a js/Value, as a name in :import or what a call gives" d)
 
 and call_type c (func : Ast.expr) func_ty name args span hint =
   (* A ! added to the call is no macro's. *)
@@ -3073,7 +3111,8 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
       (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
         let at = (Ast.value_of arg).span in
-        unify_at c param found at (Argument { index; func = name; origin }))
+        if index = 0 && origin = Some "." then reached c func arg (List.nth args 1) found
+        else unify_at c param found at (Argument { index; func = name; origin }))
       (List.combine params args)
   in
   match resolve c func_ty with

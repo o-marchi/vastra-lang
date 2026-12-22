@@ -5001,17 +5001,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
            ];\n"
           (want [] RValue place) draw
           ^ say shown text )
-    | Ns { name; imports; _ } ->
-        ( "",
-          String.concat ""
-            (List.map
-               (fun (i : Ast.import) ->
-                 define (name ^ "/" ^ i.local)
-                   (p "(Vastra_web.imported %S)" i.spec)
-                   RValue)
-               imports)
-          ^ say shown text )
-    | Macro _ -> ("", say shown text)
+    | Ns _ | Macro _ -> ("", say shown text)
   in
   let references =
     List.filter_map

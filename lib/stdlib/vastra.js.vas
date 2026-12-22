@@ -10,7 +10,7 @@
 ; What can go wrong reaching JavaScript.
 (type Error
   (Thrown String String)   ; an exception: its name and message
-  (Missing String)         ; no such global, property or method
+  (Missing String)         ; no such global, property, method or constructor
   (BadArgument String)     ; a value that can't go to JavaScript
   (BadValue String))       ; not the data the let's type says
 
@@ -23,12 +23,11 @@
 
 ; Each is told the type of its answer by the :: on the name it is given,
 ; (Ok answer::T); with none, the answer is a Value. A Promise is waited for.
-(native global (-> String (Task (Result (Told Value) Error))))
-(native get (-> Value String (Task (Result (Told Value) Error))))
-(native call* (-> Value [Value] (Task (Result (Told Value) Error))))
-(native method* (-> Value String [Value] (Task (Result (Told Value) Error))))
-(native new* (-> Value [Value] (Task (Result (Told Value) Error))))
-(native set (-> Value String a (Task (Result Unit Error))))
+; path: the names from the first value to what is read, called, made or set.
+(native read* (-> Value [String] (Task (Result (Told Value) Error))))
+(native call* (-> Value [String] [Value] (Task (Result (Told Value) Error))))
+(native new* (-> Value [String] [Value] (Task (Result (Told Value) Error))))
+(native set* (-> Value [String] Value (Task (Result Unit Error))))
 
 ; A Value as the type written where it is named, or why it isn't one.
 (native decode (-> Value (Result (Told Value) String)))
@@ -141,16 +140,46 @@
   (result/map (misfit clause)
               (fn [f] `(vastra.js/receive* (fn [~(typed each messages)] ~each) ~f))))
 
-; (call f [a b]) is (call* f [(value a) (value b)]); a vector that isn't
-; written out is a vector of Values already.
-(fn values [args]
-  (match (form/view args)
-    [(VectorView items) (form/vector (map (fn [a] `(vastra.js/value ~a)) items))]
-    [_ args]))
+; A form and the names its dots reach: luxon.DateTime is luxon and "DateTime".
+(fn dots [target]
+  (let named
+    (fn [module path]
+      (let names (string/split path "."))
+      {:owner (form/at (form/symbol (str module (option/or (first names) ""))) target)
+       :names (map form/string (drop 1 names))}))
+  (match (match (form/view target) [(SymbolView name) (string/split name "/")] [_ []])
+    [[path]        (named "" path)]
+    [[module path] (named (str module "/") path)]
+    [_             {:owner target :names []}]))
 
-(macro call [f args] `(vastra.js/call* ~f ~(values args)))
-(macro method [target name args] `(vastra.js/method* ~target ~name ~(values args)))
-(macro new [constructor args] `(vastra.js/new* ~constructor ~(values args)))
+; A native given what target reaches, through more names.
+(fn reach [to target names more]
+  (let from (dots target))
+  `(~(form/symbol to) ~(:owner from) [~@(:names from) ~@names] ~@more))
+
+(fn values [args] (form/vector (map (fn [a] `(vastra.js/value ~a)) args)))
+
+; window.innerWidth and (canvas.getContext "2d") are read* and call* already. These
+; are for what a dot can't show, get and method for a name worked out as the program
+; runs.
+(macro get [target name] (reach "vastra.js/read*" target [name] []))
+(macro method [target name & args]
+  (reach "vastra.js/call*" target [name] [(values args)]))
+(macro call [function & args]
+  (reach "vastra.js/call*" function [] [(values args)]))
+(macro new [constructor & args]
+  (reach "vastra.js/new*" constructor [] [(values args)]))
+
+; (set canvas.width 640), or (set canvas name 640) for a name worked out.
+(macro set [target & given]
+  (let usage (str "js/set takes a property and its value\n"
+                  "for example: (js/set canvas.width 640)"))
+  (let to (fn [names value]
+            (reach "vastra.js/set*" target names [`(vastra.js/value ~value)])))
+  (match given
+    [[name value] (Ok (to [name] value))]
+    [[value]      (if (empty? (:names (dots target))) (Err usage) (Ok (to [] value)))]
+    [_            (Err usage)]))
 
 ; Any JavaScript value as Json, ready for vastra.decode.
 (native to-json (-> Value json/Json))

@@ -178,6 +178,7 @@ NATIVE_ONLY = {
     "storage-needs-the-browser",
     "native-modules-run-natively",  # built for JavaScript, the :require is refused
     "es-modules-need-javascript",  # built for JavaScript, the module is imported
+    "javascript-is-imported-where-it-runs",
     "a-window-runs-frames-until-it-closes",
     "a-window-view-gives-a-vector-it-reads",
     "what-a-view-makes-is-made-again-but-not-what-a-handler-keeps",

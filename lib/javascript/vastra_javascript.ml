@@ -519,6 +519,16 @@ let program ~show ?(typed = []) ?entry path source =
       | Ns { name; imports; _ } when shown -> List.iter (fun (i : Ast.import) -> Hashtbl.replace own (name ^ "/" ^ i.local) ()) imports
       | _ -> ())
     entries;
+  (* What the files import: a module's name, or the platform's. *)
+  let imported = Hashtbl.create 8 in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Ns { name; imports; _ } ->
+          let add (i : Ast.import) = Hashtbl.replace imported (name ^ "/" ^ i.local) i in
+          List.iter add imports
+      | _ -> ())
+    entries;
   let mine = ref false (* printing the program's own code *) and exports = Hashtbl.create 16 in
   (* Compact names never meet a name vastra's own functions use inside it. *)
   let inside = Hashtbl.create 64 in
@@ -1138,6 +1148,7 @@ let program ~show ?(typed = []) ?entry path source =
         List.iter (fun (c, _) -> Hashtbl.replace in_shapes c ()) words;
         p "{ words: [%s] }" (String.concat ", " (List.map (fun (c, w) -> p "[%s, %s]" (js_string w) (ctor_js c)) words))
     | Json -> "\"Json\""
+    | Outside -> "\"Outside\""
     | Named (n, s) -> p "{ named: %s, shape: %s }" (js_string n) (shape_js s)
     | Again n -> p "{ again: %s }" (js_string n)
     | Message ctors ->
@@ -1190,6 +1201,11 @@ let program ~show ?(typed = []) ?entry path source =
     | Bool b -> (string_of_bool b, atom)
     | Str s -> (js_string s, atom)
     | Var n when List.mem_assoc n env -> (List.assoc n env, atom)
+    | Var n when Hashtbl.mem imported (unversioned n) -> (
+        match Hashtbl.find imported (unversioned n) with
+        | { spec = None; local; _ } ->
+            (p "%s(%s)" (native "platform") (js_string local), call)
+        | _ -> (value_of n, atom))
     | Var n when Analyze.is_upper (tag n) -> (ctor_js n, atom)
     | Var "unit" -> ("undefined", atom)
     | Var n when Hashtbl.mem generics n || Hashtbl.mem poly n -> (reach n (copy_for n e None), atom)
@@ -1448,6 +1464,17 @@ let program ~show ?(typed = []) ?entry path source =
           | raw -> Some (p "{ %s }" (String.concat ", " raw)))
       | _ -> None
     in
+    (* What the platform has is read where the call runs, as reading it may fail:
+       document.title is ["document", "title"] from globalThis. *)
+    let reaching = function
+      | { kind = Var n; _ } :: ({ kind = Vector path; span; _ } as v) :: rest as xs -> (
+          match Hashtbl.find_opt imported (unversioned n) with
+          | Some { spec = None; local; _ } ->
+              let path = Ast.fresh span (Str local) :: path in
+              "globalThis" :: args ({ v with kind = Vector path } :: rest)
+          | _ -> args xs)
+      | xs -> args xs
+    in
     let js_value (x : expr) =
       match type_of x with
       | Some (Types.Con (k, [])) when unversioned k = "vastra.js/Value" -> expr env x
@@ -1604,15 +1631,14 @@ let program ~show ?(typed = []) ?entry path source =
         native_call env n f xs
     (* What JavaScript gives back is decoded by the type on its let, if any;
        what it sends the page, by the messages' types. *)
-    | ( "vastra.js/global" | "vastra.js/get" | "vastra.js/call*" | "vastra.js/method*"
-      | "vastra.js/new*" | "vastra.http/get" | "vastra.json/decode" | "vastra.js/decode"
-      | "vastra.js/message*"
+    | ( "vastra.js/read*" | "vastra.js/call*" | "vastra.js/new*" | "vastra.http/get"
+      | "vastra.json/decode" | "vastra.js/decode" | "vastra.js/message*"
       | "vastra.js/receive*" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
-        (layout (value_of n ^ "(") (shape :: args xs) ")", call)
+        (layout (value_of n ^ "(") (shape :: reaching xs) ")", call)
     | "vastra.js/value", [ x ] -> js_value x
     | "vastra.js/to-json", [ x ] -> (p "%s(%s)" (native "json") (go x), call)
-    | "vastra.js/set", [ o; k; v ] -> (layout (value_of n ^ "(") [ go o; go k; fst (js_value v) ] ")", call)
+    | "vastra.js/set*", _ -> (layout (value_of n ^ "(") (reaching xs) ")", call)
     | "vastra.js/reply", [ x ] -> expr env x
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
     | "#spare", [ b ] -> (p "%s(%s)" (native "spare") (go b), call)
@@ -2158,14 +2184,19 @@ let program ~show ?(typed = []) ?entry path source =
       (* The ES modules the program's files import: each one's default export
          if it has one, else the module. *)
       | Ns { name; imports; _ } ->
-          List.iter
-            (fun (i : Ast.import) ->
-              let js = global (name ^ "/" ^ i.local) in
-              let named = if String.starts_with ~prefix:"$." js then String.sub js 2 (String.length js - 2) else js in
-              let m = if !compact then fresh () else named ^ "Module" in
-              import_lines := p "import * as %s from %s;" m (js_string i.spec) :: !import_lines;
-              line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m)))
-            imports
+          let import (i : Ast.import) spec =
+            let js = global (name ^ "/" ^ i.local) in
+            let named =
+              if String.starts_with ~prefix:"$." js then
+                String.sub js 2 (String.length js - 2)
+              else js
+            in
+            let m = if !compact then fresh () else named ^ "Module" in
+            let found = p "import * as %s from %s;" m (js_string spec) in
+            import_lines := found :: !import_lines;
+            line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m))
+          in
+          List.iter (fun (i : Ast.import) -> Option.iter (import i) i.spec) imports
       | View { place; draw; _ } ->
           let d = fst (expr [] draw) in
           let view = native (if !again = Typed then "replace-view" else "view") in
