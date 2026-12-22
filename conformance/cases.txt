@@ -168,6 +168,12 @@ string-append
 ;; In JavaScript each of its types has its own function, however many there are.
 (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some (Some 1))))))))))))))))))))))))))
 
+;;; file: a-type-not-all-known-prints-inside-a-function
+(fn told [n x] (if (= n 0) (str x) (told (- n 1) x)))
+[(told 1 None) (told 1 [None]) (told 1 {:a None}) (told 1 [])]
+(fn each [xs] (map (fn [x] (told 1 x)) xs))
+(each [None])
+
 ;;; file: maps
 {:name "Ana" :age 30}
 {}

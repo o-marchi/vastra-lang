@@ -852,15 +852,22 @@ let program ~show ?(typed = []) ?entry path source =
             (List.map (fun t -> match resolve t with Hidden _ -> fail ("types of " ^ n) | t -> type_told t) ns)
       | _ -> []
     in
+    (* None is an Option all the same where nothing says what of. *)
+    let bind acc p t =
+      let unsaid = Types.map_type (function Var _ -> Types.Gen 0 | t -> t) t in
+      bind_types ~vars:true acc p unsaid
+      |> List.filter (fun (_, t) -> t <> Types.Gen 0)
+    in
     let others =
       match (xs, Hashtbl.find_opt poly n) with
-      | None, Some (t, _) -> Option.fold (type_of f) ~none:[] ~some:(bind_types [] t)
+      | None, Some (t, _) -> Option.fold (type_of f) ~none:[] ~some:(bind [] t)
       | Some xs, _ ->
           let params = params_of n in
           if List.length params <> List.length xs then []
           else
             List.fold_left2
-              (fun acc p (x : expr) -> match (p, type_of x) with Some p, Some t -> bind_types acc p t | _ -> acc)
+              (fun acc p (x : expr) ->
+                match (p, type_of x) with Some p, Some t -> bind acc p t | _ -> acc)
               [] params xs
       | None, None -> []
     in

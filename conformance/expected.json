@@ -1259,6 +1259,12 @@
     "stderr": "",
     "stdout": "n : Int\ntype Move\nbump! : (->! Unit)\nm : Move\nunit : Unit\n1 : Int\n"
   },
+  "a-type-not-all-known-prints-inside-a-function": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "told : (-> number a String)\n[\"None\" \"[None]\" \"{:a None}\" \"[]\"] : [String]\neach : (-> [a] [String])\n[\"None\"] : [String]\n"
+  },
   "a-type-that-cannot-cross-to-ocaml-is-refused": {
     "exit": 1,
     "mode": "file",
