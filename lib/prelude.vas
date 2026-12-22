@@ -2,7 +2,7 @@
 ; function implemented in OCaml (lib/builtins.ml).
 
 (type (Option a) None (Some a))
-(type (Result e a) (Ok a) (Err e))
+(type (Result a e) (Ok a) (Err e))
 
 (native unit Unit)
 
@@ -247,7 +247,7 @@
 (fn result/ok? [r] (match r [(Ok _) true] [(Err _) false]))
 (fn result/err? [r] (match r [(Ok _) false] [(Err _) true]))
 ; Native, because building vectors one conj at a time copies them each time.
-(native result/partition (-> [(Result e a)] {:ok [a] :err [e]}))
+(native result/partition (-> [(Result a e)] {:ok [a] :err [e]}))
 ; (Ok v) gives v; (Err why) stops the program there, with (describe why)
 ; shown as a runtime error.
-(native result/or-stop (-> (Result e a) (-> e String) (Task a)))
+(native result/or-stop (-> (Result a e) (-> e String) (Task a)))

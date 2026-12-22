@@ -23,15 +23,15 @@
 
 ; Each is told the type of its answer by the :: on the name it is given,
 ; (Ok answer::T); with none, the answer is a Value. A Promise is waited for.
-(native global (-> String (Task (Result Error (Told Value)))))
-(native get (-> Value String (Task (Result Error (Told Value)))))
-(native call* (-> Value [Value] (Task (Result Error (Told Value)))))
-(native method* (-> Value String [Value] (Task (Result Error (Told Value)))))
-(native new* (-> Value [Value] (Task (Result Error (Told Value)))))
-(native set (-> Value String a (Task (Result Error Unit))))
+(native global (-> String (Task (Result (Told Value) Error))))
+(native get (-> Value String (Task (Result (Told Value) Error))))
+(native call* (-> Value [Value] (Task (Result (Told Value) Error))))
+(native method* (-> Value String [Value] (Task (Result (Told Value) Error))))
+(native new* (-> Value [Value] (Task (Result (Told Value) Error))))
+(native set (-> Value String a (Task (Result Unit Error))))
 
 ; A Value as the type written where it is named, or why it isn't one.
-(native decode (-> Value (Result String (Told Value))))
+(native decode (-> Value (Result (Told Value) String)))
 
 ; A value going to JavaScript, by the rules for JSON: maps become objects,
 ; vectors arrays, a constructor its outside word, None null.

@@ -19,7 +19,7 @@ let help =
 Core forms:  let fn set update if cond match do type macro ns
              {:key value} (:key map) [vectors] -> ->> for later str
 Types:       Int Float String Bool Unit [a] (Dict k v)
-             (Option a) (Result e a)
+             (Option a) (Result a e)
 
 Editing:     Enter evaluates a complete form, or starts a new line;
              Ctrl+J always starts one. Up and Down on the first and last

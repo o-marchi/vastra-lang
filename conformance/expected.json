@@ -122,7 +122,7 @@
   "a-changing-names-type-must-be-known": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: the type of `loaded` is not fully known: (Result String _)\n --> a-changing-names-type-must-be-known.vas:1:6\n  |\n1 | (let loaded (Err \"loading\"))\n  |      ^^^^^^\n  = set! changes it, so it holds one type: give it a starting value fixing it\n",
+    "stderr": "type error: the type of `loaded` is not fully known: (Result _ String)\n --> a-changing-names-type-must-be-known.vas:1:6\n  |\n1 | (let loaded (Err \"loading\"))\n  |      ^^^^^^\n  = set! changes it, so it holds one type: give it a starting value fixing it\n",
     "stdout": ""
   },
   "a-changing-number-is-an-int": {
@@ -219,7 +219,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\n#<fn open> : (-> {:title String, :width Int, :height Int, :page String} (Task (Result desktop/Error Unit)))\n\"cannot open a window: no display to open it on\" : String\n"
+    "stdout": "module d\n#<fn open> : (-> {:title String, :width Int, :height Int, :page String} (Task (Result Unit desktop/Error)))\n\"cannot open a window: no display to open it on\" : String\n"
   },
   "a-disagreement-names-what-fixed-the-type": {
     "exit": 0,
@@ -242,7 +242,7 @@
   "a-dropped-value-may-not-hold-a-result-inside": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: this line gives [(Result file/Error Unit)], which may hold a failure, and nothing takes it\n --> a-dropped-value-may-not-hold-a-result-inside.vas:3:3\n  |\n3 |   @(task/concurrent (map #(file/write-text % \"x\") paths))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this line gives [(Result Unit file/Error)], which may hold a failure, and nothing takes it\n --> a-dropped-value-may-not-hold-a-result-inside.vas:3:3\n  |\n3 |   @(task/concurrent (map #(file/write-text % \"x\") paths))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-failed-submission-puts-back-a-map-written-in-place": {
@@ -512,7 +512,7 @@
   "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: this handler's last line gives (Result file/Error Unit), which may hold a failure, and nothing takes it\n --> a-handler-drops-no-result.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this handler's last line gives (Result Unit file/Error), which may hold a failure, and nothing takes it\n --> a-handler-drops-no-result.vas:3:1\n  |\n3 | (on Save @(file/write-text \"notes.txt\" \"saved\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-handler-ends-with-a-task-it-runs": {
@@ -621,7 +621,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "parse : (-> String (Result String Int))\n(Err \"not a number\") : (Result String Int)\n"
+    "stdout": "parse : (-> String (Result Int String))\n(Err \"not a number\") : (Result Int String)\n"
   },
   "a-line-that-does-nothing": {
     "exit": 1,
@@ -803,6 +803,12 @@
     "stderr": "",
     "stdout": "{:p {:x 1}, :qs [{:x 5} {:x 1}]} : {:p {:x Int}, :qs [{:x Int}]}\n[{:x 5} {:x 1}] : [{:x Int}]\n[{:x 1} {:x 7}] : [{:x Int}]\n[{:cells [0 9], :n 0} {:cells [0 0], :n 0}] : [{:cells [Int], :n Int}]\n"
   },
+  "a-map-inside-a-type-says-its-results-error": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this Result doesn't say its error\n --> a-map-inside-a-type-says-its-results-error.vas:1:40\n  |\n1 | (type Page {:title String :items (Task (Result [Int]))})\n  |                                        ^^^^^^^^^^^^^^\n  = inside a type it is written, after the value, as in (Result [Int] String): only after a :: does the code say it\n",
+    "stdout": ""
+  },
   "a-map-kept-in-names-in-one-function-and-whole-in-another": {
     "exit": 0,
     "mode": "file",
@@ -927,7 +933,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module app\npoint : (Result String {:x Int, :y String})\nbad : (Result String [Int])\n(Ok {:x 4, :y \"b\"}) : (Result String {:x Int, :y String})\n(Err \"in [1]: expected a whole number, found a boolean\") : (Result String [Int])\n"
+    "stdout": "module app\npoint : (Result {:x Int, :y String} String)\nbad : (Result [Int] String)\n(Ok {:x 4, :y \"b\"}) : (Result {:x Int, :y String} String)\n(Err \"in [1]: expected a whole number, found a boolean\") : (Result [Int] String)\n"
   },
   "a-par-let-binding-writes-a-copy-of-a-vector-from-outside": {
     "exit": 0,
@@ -1004,7 +1010,7 @@
   "a-program-drops-no-failure": {
     "exit": 1,
     "mode": "run",
-    "stderr": "type error: this line gives (Result String a), which may hold a failure, and nothing takes it\n --> fail.vas:1:1\n  |\n1 | @(task/succeed (Err \"nobody handled this\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
+    "stderr": "type error: this line gives (Result a String), which may hold a failure, and nothing takes it\n --> fail.vas:1:1\n  |\n1 | @(task/succeed (Err \"nobody handled this\"))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\n",
     "stdout": ""
   },
   "a-program-ends-when-its-top-level-tasks-have-run": {
@@ -1090,6 +1096,24 @@
     "mode": "repl",
     "stderr": "name error: unknown name `undefined-name`\n  | (add! 1) (undefined-name)\n  |           ^^^^^^^^^^^^^^\n",
     "stdout": "vastra> log : [?log]\nadd! : (->! ?log Unit)\nvastra> vastra> unit : Unit\nvastra> [\"a\"] : [String]\nvastra> vastra> \n"
+  },
+  "a-result-inside-a-type-says-its-error": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this Result doesn't say its error\n --> a-result-inside-a-type-says-its-error.vas:2:18\n  |\n2 | (type Msg (Shown (Result Item)))\n  |                  ^^^^^^^^^^^^^\n  = inside a type it is written, after the value, as in (Result Item String): only after a :: does the code say it\n",
+    "stdout": ""
+  },
+  "a-result-names-its-value-first-and-may-leave-its-error-out": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Item\ntype Msg\nparse : (-> String (Result {:id Int} String))\n(Shown (Ok {:id 7})) : Msg\nread : (Result {:id Int} String)\nsame : (Result {:id Int} String)\nshown : (-> (Result {:id Int} a) Int)\n[0 8] : [Int]\nsort-of : (-> a String)\n[\"a whole number, or not\" \"another\"] : [String]\n"
+  },
+  "a-results-error-left-out-is-checked": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this branch gives a (Result number number), and the other a (Result number String)\n --> a-results-error-left-out-is-checked.vas:2:40\n  |\n2 |   (if (= n 0) (Err \"nothing to halve\") (if (= n 1) (Err 1) (Ok (- n 1)))))\n  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = String does not match number\n",
+    "stdout": ""
   },
   "a-search-stops-the-answer-it-no-longer-wants": {
     "exit": 0,
@@ -2415,13 +2439,13 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result String json/Json)\n(Err \"expected a JSON value at character 7\") : (Result String json/Json)\nperson : (-> json/Json (Result String {:name String, :age Int, :pet (Option String)}))\n(Ok {:name \"Ana\", :age 30, :pet None}) : (Result String {:name String, :age Int, :pet (Option String)})\n(Err \"in field \\\"age\\\": expected a whole number, found a string\") : (Result String {:name String, :age Int, :pet (Option String)})\n(Err \"missing field \\\"age\\\"\") : (Result String {:name String, :age Int, :pet (Option String)})\n(Ok [1 2 3]) : (Result String [Int])\n(Err \"expected a whole number, found a number\") : (Result String [Int])\n(Err \"expected a JSON value at character 1\") : (Result String String)\n"
+    "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\nperson : (-> json/Json (Result {:name String, :age Int, :pet (Option String)} String))\n(Ok {:name \"Ana\", :age 30, :pet None}) : (Result {:name String, :age Int, :pet (Option String)} String)\n(Err \"in field \\\"age\\\": expected a whole number, found a string\") : (Result {:name String, :age Int, :pet (Option String)} String)\n(Err \"missing field \\\"age\\\"\") : (Result {:name String, :age Int, :pet (Option String)} String)\n(Ok [1 2 3]) : (Result [Int] String)\n(Err \"expected a whole number, found a number\") : (Result [Int] String)\n(Err \"expected a JSON value at character 1\") : (Result String String)\n"
   },
   "json-decode-gives-a-result-told-by-the-name": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\ntype Person\ndata : json/Json\ndecoded : (Result String [{:name String, :age Int}])\n(Ok [{:name \"Ada\", :age 36}]) : (Result String [{:name String, :age Int}])\nbad : (Result String [{:name String, :age Int}])\n(Err \"expected an array, found \\\"x\\\"\") : (Result String [{:name String, :age Int}])\n(Ok (json/JArray [(json/JObject {\"age\" (json/JNumber 36.0), \"name\" (json/JString \"Ada\")})])) : (Result String json/Json)\n"
+    "stdout": "module d\ntype Person\ndata : json/Json\ndecoded : (Result [{:name String, :age Int}] String)\n(Ok [{:name \"Ada\", :age 36}]) : (Result [{:name String, :age Int}] String)\nbad : (Result [{:name String, :age Int}] String)\n(Err \"expected an array, found \\\"x\\\"\") : (Result [{:name String, :age Int}] String)\n(Ok (json/JArray [(json/JObject {\"age\" (json/JNumber 36.0), \"name\" (json/JString \"Ada\")})])) : (Result json/Json String)\n"
   },
   "json-decode-told-through-or-stop": {
     "exit": 1,
@@ -2450,14 +2474,14 @@
   "json-is-decoded-by-json-decode": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> json-is-decoded-by-json-decode.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::(Result _ [Person]) (json/decode data))\n",
+    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> json-is-decoded-by-json-decode.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::(Result [Person]) (json/decode data))\n",
     "stdout": ""
   },
   "json-unicode-escapes": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module j\n(Ok (json/JString \"é 😀\")) : (Result String json/Json)\n(Err \"invalid \\\\u escape at character 4\") : (Result String json/Json)\n(Err \"invalid \\\\u escape at character 4\") : (Result String json/Json)\n(Err \"invalid \\\\u escape at character 4\") : (Result String json/Json)\n(Err \"invalid \\\\u escape at character 4\") : (Result String json/Json)\n"
+    "stdout": "module j\n(Ok (json/JString \"é 😀\")) : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n"
   },
   "key-and-key-with-question-mark-in-one-map": {
     "exit": 1,
@@ -2510,7 +2534,7 @@
   "later-without-clauses-drops-no-value": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `later` without clauses takes a task that gives Unit\n --> later-without-clauses-drops-no-value.vas:2:18\n  |\n2 |   (let _ @(later (task/succeed (Err \"no answer\"))))\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = its value would be dropped, so clauses take it: @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Unit does not match (Result String _)\n",
+    "stderr": "type error: `later` without clauses takes a task that gives Unit\n --> later-without-clauses-drops-no-value.vas:2:18\n  |\n2 |   (let _ @(later (task/succeed (Err \"no answer\"))))\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = its value would be dropped, so clauses take it: @(later (http/get-text url) [(Ok text) ...] [(Err why) ...])\n  = Unit does not match (Result _ String)\n",
     "stdout": ""
   },
   "later-without-clauses-takes-a-task-that-gives-unit": {
@@ -2636,7 +2660,7 @@
   "macro-must-return-form": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a macro must return a Form or a (Result String Form), not number\n --> macro-must-return-form.vas:1:16\n  |\n1 | (macro bad [x] 42)\n  |                ^^\n",
+    "stderr": "type error: a macro must return a Form or a (Result Form String), not number\n --> macro-must-return-form.vas:1:16\n  |\n1 | (macro bad [x] 42)\n  |                ^^\n",
     "stdout": ""
   },
   "macro-redefinition": {
@@ -3219,7 +3243,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module app\n(Square 2.0) : shapes/Shape\n(shapes/Circle 1.0) : shapes/Shape\n(Ok vastra.json/JNull) : (Result String vastra.json/Json)\n\"(Circle 1.0)\" : String\n\"[(Square 2.0) (Circle 1.0)]\" : String\n\"JNull\" : String\n"
+    "stdout": "module app\n(Square 2.0) : shapes/Shape\n(shapes/Circle 1.0) : shapes/Shape\n(Ok vastra.json/JNull) : (Result vastra.json/Json String)\n\"(Circle 1.0)\" : String\n\"[(Square 2.0) (Circle 1.0)]\" : String\n\"JNull\" : String\n"
   },
   "names-differing-in-signs-stay-apart": {
     "exit": 0,
@@ -3357,7 +3381,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "(Some 2) : (Option Int)\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result a Int)\n(Err 1) : (Result Int a)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
+    "stdout": "(Some 2) : (Option Int)\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result Int a)\n(Err 1) : (Result a Int)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
   },
   "optional-field-from-a-call-runs-once": {
     "exit": 0,
@@ -3771,7 +3795,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> model : {:count Int}\nbump! : (->! Unit)\nvastra> double : (-> {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump! : (->! Unit)\ndouble : (-> {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (->? (Option a) (->? a (Option b)) (Option b))\noption/map : (->? (->? a b) (Option a) (Option b))\noption/or : (-> (Option a) a a)\noption/some? : (-> (Option a) Bool)\noption/to-result : (-> (Option a) b (Result b a))\nvastra> task/map : (-> (Task a) (->? a b) (Task b))\nvastra> vastra> \n"
+    "stdout": "vastra> model : {:count Int}\nbump! : (->! Unit)\nvastra> double : (-> {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump! : (->! Unit)\ndouble : (-> {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (->? (Option a) (->? a (Option b)) (Option b))\noption/map : (->? (->? a b) (Option a) (Option b))\noption/or : (-> (Option a) a a)\noption/some? : (-> (Option a) Bool)\noption/to-result : (-> (Option a) b (Result a b))\nvastra> task/map : (-> (Task a) (->? a b) (Task b))\nvastra> vastra> \n"
   },
   "repl-doc-inside-a-module": {
     "exit": 0,
@@ -3884,7 +3908,7 @@
   "return-type-of-json-not-decoded": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> return-type-of-json-not-decoded.vas:2:33\n  |\n2 | (fn read [data::json/Json]::Int data)\n  |                                 ^^^^\n  = data from outside can always be wrong: (let people::(Result _ [Person]) (json/decode data))\n",
+    "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> return-type-of-json-not-decoded.vas:2:33\n  |\n2 | (fn read [data::json/Json]::Int data)\n  |                                 ^^^^\n  = data from outside can always be wrong: (let people::(Result [Person]) (json/decode data))\n",
     "stdout": ""
   },
   "return-type-refusals": {
@@ -3897,7 +3921,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module app\ntype Item\none : json/Json\nread : (-> json/Json (Result String {:id Int, :title (Option String)}))\n[(Ok {:id 1, :title None}) (Err \"expected an object, found null\")] : [(Result String {:id Int, :title (Option String)})]\nread-or-none : (-> json/Json {:id Int, :title (Option String)})\n[{:id 1, :title None} {:id 0, :title None}] : [{:id Int, :title (Option String)}]\nfetch : (-> a (Task (Result http/Error {:id Int, :title (Option String)})))\nfetch-or-none : (-> a (Task {:id Int, :title (Option String)}))\n"
+    "stdout": "module app\ntype Item\none : json/Json\nread : (-> json/Json (Result {:id Int, :title (Option String)} String))\n[(Ok {:id 1, :title None}) (Err \"expected an object, found null\")] : [(Result {:id Int, :title (Option String)} String)]\nread-or-none : (-> json/Json {:id Int, :title (Option String)})\n[{:id 1, :title None} {:id 0, :title None}] : [{:id Int, :title (Option String)}]\nfetch : (-> a (Task (Result {:id Int, :title (Option String)} http/Error)))\nfetch-or-none : (-> a (Task {:id Int, :title (Option String)}))\n"
   },
   "rounding-chooses-the-direction": {
     "exit": 0,
@@ -4281,7 +4305,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> seen : [String]\nnote! : (-> String (Task Unit))\nvastra> [unit unit unit] : [Unit]\nvastra> [\"start\" \"a\" \"b\" \"c\"] : [String]\nvastra> [1 2 3] : [Int]\nvastra> [] : [a]\nvastra> [(Ok 1) (Err \"first\") (Err \"second\")] : [(Result String Int)]\nvastra> vastra> \n"
+    "stdout": "vastra> seen : [String]\nnote! : (-> String (Task Unit))\nvastra> [unit unit unit] : [Unit]\nvastra> [\"start\" \"a\" \"b\" \"c\"] : [String]\nvastra> [1 2 3] : [Int]\nvastra> [] : [a]\nvastra> [(Ok 1) (Err \"first\") (Err \"second\")] : [(Result Int String)]\nvastra> vastra> \n"
   },
   "task-type-errors": {
     "exit": 1,
@@ -4299,12 +4323,12 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> module repl-session\nvastra> #<task> : (Task Int)\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> (Err \"boom\") : (Result String a)\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
+    "stdout": "vastra> module repl-session\nvastra> #<task> : (Task Int)\nvastra> 41 : Int\nvastra> 42 : Int\nvastra> printed by a task\nunit : Unit\nvastra> (Err \"boom\") : (Result a String)\nvastra> 3 : Int\nvastra> first\nsecond\n\"done\" : String\nvastra> vastra> \n"
   },
   "the-clauses-of-later-give-unit": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: expected (Task Unit), found (Task (Result file/Error Unit))\n --> the-clauses-of-later-give-unit.vas:4:6\n  |\n4 |     @(later (task/succeed \"text\")\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result file/Error Unit)\n",
+    "stderr": "type error: expected (Task Unit), found (Task (Result Unit file/Error))\n --> the-clauses-of-later-give-unit.vas:4:6\n  |\n4 |     @(later (task/succeed \"text\")\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n5 |       [text @(file/write-text \"out.txt\" text)]))\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the clauses of later run as a handler does, so each gives Unit\n  = Unit does not match (Result Unit file/Error)\n",
     "stdout": ""
   },
   "the-code-after-an-@-writes-its-functions-vectors": {
@@ -4731,7 +4755,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "parse-age : (-> String (Result String Int))\nages : (-> String String (Result String Int))\n(Ok 7) : (Result String Int)\n(Err \"not a number: four\") : (Result String Int)\nfirst-plus : (-> [Int] String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result a [Int])\n(Err \"b\") : (Result String [Int])\n"
+    "stdout": "parse-age : (-> String (Result Int String))\nages : (-> String String (Result Int String))\n(Ok 7) : (Result Int String)\n(Err \"not a number: four\") : (Result Int String)\nfirst-plus : (-> [Int] String Int)\n15 : Int\n0 : Int\n-1 : Int\n(Ok [1 2]) : (Result [Int] a)\n(Err \"b\") : (Result [Int] String)\n"
   },
   "with-steps-take-_": {
     "exit": 0,
@@ -4755,7 +4779,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "twice-first : (-> [number] number)\n[10 0] : [Int]\nadd : (-> (Result a number) (Result a number) (Result a number))\n(Ok 3) : (Result a Int)\n(Err \"stop\") : (Result String Int)\n"
+    "stdout": "twice-first : (-> [number] number)\n[10 0] : [Int]\nadd : (-> (Result number a) (Result number a) (Result number a))\n(Ok 3) : (Result Int a)\n(Err \"stop\") : (Result Int String)\n"
   },
   "written-blank-in-a-map-that-holds-itself": {
     "exit": 0,
@@ -4803,7 +4827,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "ages : (Dict String Int)\nread : (Result String a)\n"
+    "stdout": "ages : (Dict String Int)\nread : (Result a String)\n"
   },
   "written-type-names-types-that-exist": {
     "exit": 0,

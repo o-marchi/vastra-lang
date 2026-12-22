@@ -1564,10 +1564,11 @@ let signature env key =
    An arrow says whether its function acts: ->! does, ->? when the
    functions given do. A plain -> [given] as an argument takes no action; one
    that gives a function is plain, and fits where an action could go:
-   [plain] makes its variable. *)
-let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
+   [plain] makes its variable. [error] makes a Result's error, where it can be left
+   out. *)
+let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?error env var
     (node : Reader.node) =
-  let parse_type ?(given = given) = parse_type ~given ~plain env var in
+  let parse_type ?(given = given) = parse_type ~given ~plain ?error env var in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
   in
@@ -1579,6 +1580,19 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
     | Some _ when key = "Vector" ->
         let inside = if args = [] then [ "Int" ] else List.map Reader.to_source args in
         fail (Printf.sprintf "a vector's type is written [%s]" (String.concat " " inside))
+    | Some _ when key = "Result" && List.length args = 1 -> (
+        let value = List.hd args in
+        match error with
+        | Some error -> Con (key, [ parse_type value; error () ])
+        | None ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"written-types" Type node.span
+                 "this Result doesn't say its error"
+              |> Diagnostic.note
+                   (Printf.sprintf
+                      "inside a type it is written, after the value, as in (Result %s \
+                       String): only after a :: does the code say it"
+                      (Reader.to_source value))))
     | Some def when def.params <> List.length args ->
         Diagnostic.fail
           (Diagnostic.make ~why:"arity" Type node.span
@@ -1668,7 +1682,7 @@ let written_type c (w : Reader.node) =
         Hashtbl.add vars v t;
         t
   in
-  parse_type c.env var w
+  parse_type ~error:(fun () -> fresh c) c.env var w
 
 let json c = Con (type_key c.env "vastra.json/Json", [])
 
@@ -1784,15 +1798,15 @@ let written ?(site = fun w -> Written w) c name (w : Reader.node option) ty span
                "a Json value is decoded by json/decode, which gives a Result"
              |> Diagnostic.note
                   "data from outside can always be wrong: \
-                   (let people::(Result _ [Person]) (json/decode data))"
+                   (let people::(Result [Person]) (json/decode data))"
            else
              Diagnostic.make ~why:"decoding" Type span
                "a JavaScript value is decoded where it comes back, by its call"
              |> Diagnostic.note
                   "the call's Result says the type: \
-                   (let label::(Result _ String) @(js/method day \"format\" []))");
+                   (let label::(Result String) @(js/method day \"format\" []))");
       (* The natives whose answer the written type may fix: those it does are
-         told. A part left as _, as a Result's error, is the native's. One whose
+         told. A part left open, as a Result's error, is the native's. One whose
          answer a fallback fixed is told the type where the two share it. *)
       let its = shared c ty in
       let may_fix (d, _, _) =
@@ -1828,7 +1842,7 @@ let untold c subject =
     c.telling
 
 (* A let whose written type isn't Json decodes a Json value: its clauses
-   meet what decoding gives, a (Result String T). *)
+   meet what decoding gives, a (Result T String). *)
 (* The types written on the names in a pattern. *)
 let rec written_in c (p : Ast.pattern) =
   let named name =
@@ -3685,7 +3699,7 @@ let same env a b =
   let r (s : scheme) = { s with ty = resolved env s.ty } in
   Types.same (r a) (r b)
 
-(* A macro is a function from forms to a Form, or to a (Result String Form)
+(* A macro is a function from forms to a Form, or to a (Result Form String)
    when it may reject its input. The rest parameter collects the extra forms. *)
 let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
     (body : Ast.expr) =
@@ -3703,10 +3717,10 @@ let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
   settle c;
   (try unify c form result
    with Unify _ -> (
-     try unify c (Con ("Result", [ str; form ])) result
+     try unify c (Con ("Result", [ form; str ])) result
      with Unify _ ->
        Diagnostic.fail
          (Diagnostic.make ~why:"quasiquote" Type body.span
-            ("a macro must return a Form or a (Result String Form), not "
+            ("a macro must return a Form or a (Result Form String), not "
             ^ show_with (namer_of c) (zonk c result)))));
   List.iter (fun note -> note ()) c.later

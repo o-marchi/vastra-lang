@@ -467,7 +467,7 @@ check("a value the program cannot take is rejected",
 check("and the page is unchanged", await state(), ["100", "2"]);
 ask("@(count-by! +)");
 check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
-check("what goes wrong is a value", await heard('(Err "no") : (Result String a)',
+check("what goes wrong is a value", await heard('(Err "no") : (Result a String)',
   ask('@(task/succeed (Err "no"))')), true);
 check("result/or-stop ends the submission with the error",
   await heard("runtime error: no", ask('(let lost @(result/or-stop (Err "no") (fn [why] why))) (+ 1 2)')), true);
@@ -481,7 +481,7 @@ ask('(fn parse-step [text] (match (string/to-int (string/trim text)) [(Some n) (
 check("a redefinition reaches the running page",
   await until(async () => (await text(".error")) === "Too big."), true);
 check("the state stays", (await state())[1], "3");
-check(":type", await heard("(Result String Int)", ask(':type (parse-step "1")')), true);
+check(":type", await heard("(Result Int String)", ask(':type (parse-step "1")')), true);
 check("a rejected submission", await heard("type error:", ask("(parse-step 1)")), true);
 // A view written at the prompt replaces the view of its place, until the
 // file is saved again.

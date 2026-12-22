@@ -121,7 +121,8 @@ function's parameters it is the type of what a call gives, (Task T) for one
 that waits with @. The checker knows most types itself; what is written is
 what comes from outside, or what a reader needs to see. It is written with
 types that exist, _ for a part left to the checker, and number, integer,
-comparable and equatable for any type that can do what the word says.
+comparable and equatable for any type that can do what the word says. The
+error of a Result is left out, as the code says it, but not inside a type.
 
   (+ 1 2::Int)                      ; refused: a type inside an expression
   (let total::Int (+ 1 2))
@@ -133,6 +134,9 @@ comparable and equatable for any type that can do what the word says.
   (fn double [x::number] (* x 2))
   (fn area::Int [w h] (* w h))      ; refused: area is a function, not an Int
   (fn area [w h]::Int (* w h))
+  (fn read [text]::(Result Item) ...)
+  (type Msg (Shown (Result Item)))  ; refused: which error?
+  (type Msg (Shown (Result Item String)))
 
 ## maps
 A map pairs keywords with values: {:name "Bo" :age 31}. Its keys are
@@ -245,7 +249,7 @@ for several steps in a row.
 ## quasiquote
 A macro builds code as data: ` quotes a form, ~ puts a value into it, and
 ~@ splices a vector of forms into a list or a vector. ~ and ~@ belong
-inside a `, and a macro returns a Form, or a (Result String Form) to refuse
+inside a `, and a macro returns a Form, or a (Result Form String) to refuse
 its input. A macro runs while code is read, before the program does, so it
 can't run tasks or change the file's names.
 
@@ -594,7 +598,7 @@ let's name says what to decode to. The type must be fully known, and a
 constructor decodes from the word written after it.
 
   (let ages::[Int] data)                          ; refused: data is Json
-  (let ages::(Result _ [Int]) (json/decode data))
+  (let ages::(Result [Int]) (json/decode data))
   (type Gender Female "female" Male "male")       ; the words JSON has
 
 ## parallel
