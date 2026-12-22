@@ -64,8 +64,8 @@ type state = {
   macros : macro Env.t;
   loaded : string list; (* modules *)
   only : string list Env.t;
-      (* the platforms that have what not all do: a module, as "vastra.js/", and a
-         name it imports *)
+      (* the platforms that have what not all do: a module, as "vastra.js/", a name
+         it imports, and an OCaml value it names *)
   changers : string list Env.t; (* each file's names its code set!s *)
   handled : (string option * Ast.pattern) list;
       (* the patterns of the page's handlers, in order, and where they come from *)
@@ -907,6 +907,10 @@ and run_top s st text node top =
       | st, [ outcome ] -> (st, outcome)
       | _ -> assert false)
   | Native { name; ty; ocaml } ->
+      let st =
+        if ocaml = None then st
+        else { st with only = Env.add name.name [ "native" ] st.only }
+      in
       let scheme = Infer.native_scheme st.env ty in
       let value =
         match (ocaml, List.assoc_opt name.name (Builtins.all @ !Builtins.extra)) with

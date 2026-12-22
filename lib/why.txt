@@ -677,9 +677,9 @@ own, so they give the same type, and one left out gives unit.
   (platform [:native 1] [:js "one"])    ; refused: a number and a String
   (platform [:js "one"])                ; refused: natively it gives unit
 
-What only one platform has, a module such as vastra.storage or what (:import
-...) names, is required as anything is and used in that platform's clause. A
-module that says its :target runs only there, and needs none.
+What only one platform has, such as vastra.storage, what (:import ...) names
+or an (ocaml ...) value, is used in that platform's clause. A module that says
+its :target runs only there, and needs none.
 
   (ns notes (:require [vastra.storage :as storage]))
   (fn theme []

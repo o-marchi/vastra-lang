@@ -184,10 +184,9 @@ NATIVE_ONLY = {
     "window-events-need-no-on-each",
     "window-events-cannot-be-sent",
     "a-desktop-window-shows-a-page",
-    "a-program-calls-ocaml-values-it-names",  # built for JavaScript, an OCaml call is refused
+    "a-program-calls-ocaml-values-it-names",
     "an-exception-in-ocaml-stops-the-program",
     "an-ocaml-value-of-another-type-is-refused",
-    "a-type-that-cannot-cross-to-ocaml-is-refused",
     "an-ocaml-expression-is-called-whole",
     "a-project-stops-without-a-library-its-program-opens",  # JavaScript opens none
 }

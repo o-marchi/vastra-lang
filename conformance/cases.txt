@@ -5940,6 +5940,7 @@ person.name
 (ns page (:target :js) (:import [document]))
 
 ;;; file: a-program-calls-ocaml-values-it-names
+(ns numbers (:target :native))
 (ocaml cube-root (-> Float Float) "Float.cbrt")
 (ocaml pi Float "Float.pi")
 (ocaml digits (-> Int String) "string_of_int")
@@ -5951,14 +5952,28 @@ pi
 (map cube-root [8.0 1000.0])
 cube-root
 
+;;; file: an-ocaml-value-is-only-native
+(ocaml cube-root (-> Float Float) "Float.cbrt")
+(fn side [volume] (cube-root volume))
+
+;;; file: a-program-calls-an-ocaml-value-natively
+(ocaml cube-root (-> Float Float) "Float.cbrt")
+(fn side [volume] (platform [:native (cube-root volume)] [:js 0.0]))
+(side 64.0)
+;;;; file: in-javascript
+cube-root : (-> Float Float)
+side : (-> Float Float)
+0.0 : Float
+
 ;;; file: an-ocaml-expression-is-called-whole
+(ns sums (:target :native))
 (ocaml add (-> Int Int Int) "fun a b -> a + b")
 (add 2 3)
 
 ;;; run: an-exception-in-ocaml-stops-the-program
 read.vas
 ;;;; file: read.vas
-(ns read (:require [vastra.console :as console]))
+(ns read (:target :native) (:require [vastra.console :as console]))
 (ocaml parse-int (-> String Int) "int_of_string")
 @(console/print (str (parse-int "42")))
 @(console/print (str (parse-int "forty-two")))

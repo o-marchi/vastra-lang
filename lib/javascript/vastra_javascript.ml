@@ -462,19 +462,6 @@ let program ~show ?(typed = []) ?entry path source =
   let entries = Rewrite.copies_in (List.rev (Option.value s.trace ~default:[])) in
   Rewrite.types := s.state.env.types;
   Compile.unique_vars entries;
-  (* An OCaml value a program names runs only natively. *)
-  List.iter
-    (fun (top, _, _) ->
-      match top with
-      | Native { name; ocaml = Some (value, _); _ } ->
-          let d =
-            Diagnostic.make Name name.name_span
-              (value ^ " is OCaml, which a program built for JavaScript cannot call")
-          in
-          let d = Diagnostic.note "build it natively, without --js" d in
-          raise (Refused (Diagnostic.render d source path))
-      | _ -> ())
-    entries;
   (* With --live, each definition of the program's own is printed, for the
      prompt, and so is what it uses. *)
   let roots =

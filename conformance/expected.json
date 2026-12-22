@@ -1181,11 +1181,17 @@
     "stderr": "",
     "stdout": "leaving\none\ntwo\nin a do\nleft 0\n"
   },
+  "a-program-calls-an-ocaml-value-natively": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "cube-root : (-> Float Float)\nside : (-> Float Float)\n4.0 : Float\n"
+  },
   "a-program-calls-ocaml-values-it-names": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "cube-root : (-> Float Float)\npi : Float\ndigits : (-> Int String)\nbiggest : (-> [Int] Int)\n4.0 : Float\n3.141592653589793 : Float\n\"1234\" : String\n9 : Int\n[2.0 10.0] : [Float]\n#<fn cube-root> : (-> Float Float)\n"
+    "stdout": "module numbers\ncube-root : (-> Float Float)\npi : Float\ndigits : (-> Int String)\nbiggest : (-> [Int] Int)\n4.0 : Float\n3.141592653589793 : Float\n\"1234\" : String\n9 : Int\n[2.0 10.0] : [Float]\n#<fn cube-root> : (-> Float Float)\n"
   },
   "a-program-drops-no-failure": {
     "exit": 1,
@@ -1779,7 +1785,13 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "add : (-> Int Int Int)\n5 : Int\n"
+    "stdout": "module sums\nadd : (-> Int Int Int)\n5 : Int\n"
+  },
+  "an-ocaml-value-is-only-native": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `cube-root` is only native, and this line runs in JavaScript too\n --> an-ocaml-value-is-only-native.vas:2:20\n  |\n2 | (fn side [volume] (cube-root volume))\n  |                    ^^^^^^^^^\n  = put it in a platform's :native clause, or say (:target :native) in the ns\n",
+    "stdout": ""
   },
   "an-ocaml-value-of-another-type-is-refused": {
     "exit": 1,
