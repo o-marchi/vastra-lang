@@ -6715,6 +6715,19 @@ cells.vas
 @(layout! 3)
 @(task/map (up! 4) (fn [_] unit))
 @(console/print (str "depth " depth))
+;;; run: an-option-of-a-named-record-meets-one-written-out
+opt.vas
+;;;; file: opt.vas
+; An Option of a named record, kept in a let, and the Option of its fields
+; that option/map gives: one type wherever they meet.
+(ns app (:require [vastra.console :as console]))
+(type Pen {:name String :size Int})
+(let pen::(Option Pen) (Some {:name "nib" :size 1}))
+(fn grown [p::(Option Pen) n] (option/map #(set % :size (+ (:size %) n)) p))
+(fn grow! [n] (set! pen (grown pen n)))
+(grow! 2)
+(grow! 3)
+@(console/print (match pen [None "none"] [(Some p) (str (:name p) " " (:size p))]))
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet
 ;;;; file: vastra.toml

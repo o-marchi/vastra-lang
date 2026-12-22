@@ -1475,6 +1475,12 @@
     "stderr": "type error: Float.cbrt is not an OCaml value of this type\n --> an-ocaml-value-of-another-type-is-refused.vas:1:8\n  |\n1 | (ocaml wrong (-> Int Int) \"Float.cbrt\")\n  |        ^^^^^\n  = This expression has type int but an expression was expected of type\n         float\n",
     "stdout": ""
   },
+  "an-option-of-a-named-record-meets-one-written-out": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "nib 6\n"
+  },
   "an-update-with-a-native-calls-it-at-the-types-of-the-key": {
     "exit": 0,
     "mode": "file",

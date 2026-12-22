@@ -1315,6 +1315,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let records = Hashtbl.create 8 and record_fields = Dynarray.create () in
   (* The types with constructors, at their arguments: each constructor's fields. *)
   let variants = Hashtbl.create 8 and variant_ctors = Dynarray.create () in
+  let variant_types = Hashtbl.create 8 in
   let record_types = Hashtbl.create 16 in
   (* An Int every store keeps small is an int: a map's field, or what a
      constructor holds. *)
@@ -1357,14 +1358,21 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             rep_closed (close (Rewrite.given args t))
         | _ -> RValue)
     | _ -> RValue
-  (* Numbered before its fields are found, so a type may hold itself. *)
+  (* Numbered before its fields are found, so a type may hold itself. Keyed by what
+     its arguments are in OCaml, as records are: an Option of a named record and an
+     Option of the same fields written out are one type, not two converted through
+     Value.t wherever they meet. An argument that is a Value.t keeps its type, as
+     the fields it gives may differ. *)
   and variant key args (d : Infer.typedef) =
-    match Hashtbl.find_opt variants (key, args) with
+    let arg t = match rep_closed t with RValue -> Either.Left t | r -> Either.Right r in
+    let k = (key, List.map arg args) in
+    match Hashtbl.find_opt variants k with
     | Some i -> RVariant i
     | None ->
         let i = Dynarray.length variant_ctors in
         Dynarray.add_last variant_ctors [];
-        Hashtbl.add variants (key, args) i;
+        Hashtbl.add variants k i;
+        Hashtbl.add variant_types i (Types.Con (key, args));
         let fields c ts =
           List.mapi
             (fun k t ->
@@ -1410,10 +1418,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RFixed f -> Some (Types.con (Num.name (Fixed f)))
     | RArray r -> Option.map Types.vector (type_of_rep r)
     | RRecord i -> Hashtbl.find_opt record_types i
-    | RVariant i ->
-        Hashtbl.fold
-          (fun (k, args) j t -> if i = j then Some (Types.Con (k, args)) else t)
-          variants None
+    | RVariant i -> Hashtbl.find_opt variant_types i
     | RFn (ps, r) -> (
         match (List.filter_map type_of_rep ps, type_of_rep r) with
         | ts, Some t when List.length ts = List.length ps ->
