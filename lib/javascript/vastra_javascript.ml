@@ -754,6 +754,8 @@ let program ~show ?(typed = []) ?entry path source =
      takes none of the program's own names either: it would hide one. *)
   let taken = ref (Hashtbl.create 8) and globals = Hashtbl.create 32 in
   Hashtbl.iter (fun n () -> Hashtbl.replace globals (camel (shown n)) ()) own;
+  (* The maps that are a variable for each key, by the names they'd have. *)
+  let scalars = Hashtbl.create 8 in
   let bind env n =
     if !compact then (let js = fresh () in ((n, js) :: env, js)) else
     let base = camel (base_name n) and made = String.starts_with ~prefix:"#" n in
@@ -763,6 +765,8 @@ let program ~show ?(typed = []) ?entry path source =
     in
     let js = free 1 in
     Hashtbl.replace !taken js ();
+    (* Another function may have had such a map by this name. *)
+    Hashtbl.remove scalars js;
     ((n, js) :: env, js)
   in
   (* An inner function takes fresh names, so it never hides one it uses. *)
@@ -980,7 +984,6 @@ let program ~show ?(typed = []) ?entry path source =
     | Var n -> n <> x
     | _ -> List.for_all (fields_only x keys) (Ast.children e)
   in
-  let scalars = Hashtbl.create 8 in
 
   (* A vector of fixed-width numbers defined at the top, and only read by index,
      there or through a parameter only read so, is a typed array: a U8 a byte. *)

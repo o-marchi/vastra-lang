@@ -767,6 +767,12 @@
     "stderr": "",
     "stdout": "{:p {:x 1}, :qs [{:x 5} {:x 1}]} : {:p {:x Int}, :qs [{:x Int}]}\n[{:x 5} {:x 1}] : [{:x Int}]\n[{:x 1} {:x 7}] : [{:x Int}]\n[{:cells [0 9], :n 0} {:cells [0 0], :n 0}] : [{:cells [Int], :n Int}]\n"
   },
+  "a-map-kept-in-names-in-one-function-and-whole-in-another": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Colour\nshown : (-> {:a a | r} String)\nboth : (-> a String)\n\"7! Red{:a Red}\" : String\nnamed : (-> {:name a | r} String)\n[] : [String]\none : (-> a String)\nnear : (-> a (-> b String))\n\"x\" : String\n"
+  },
   "a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read": {
     "exit": 0,
     "mode": "file",

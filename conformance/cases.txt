@@ -1152,6 +1152,19 @@ Circle
 (sound "cat")
 (sound "fish")
 
+;;; file: a-map-kept-in-names-in-one-function-and-whole-in-another
+(type Colour Red)
+(fn shown [v] (str (:a v) (match (:a v) [n::Int "!"] [_ (str v)])))
+(fn both [v]
+  (let h (fn [u] (shown {:a u})))
+  (str (h v) " " (h Red)))
+(both 7)
+(fn named [v] (str (:name v) ": "))
+(map named [])
+(fn one [v] "x")
+(fn near [x] (fn [y] (one {:a x :b y})))
+((near 1) 2)
+
 ;;; file: match-on-types
 (fn describe [v]
   (match v
