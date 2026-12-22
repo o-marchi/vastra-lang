@@ -733,7 +733,13 @@ let fits c ty take =
     match met own u with Some a -> (unknown, a :: own) | None -> (unknown @ [ u ], own)
   in
   let can = function Var v, t -> can_be c v t | _ -> true in
-  match fit ~shape:(shape c) (deep c ty) (deep c take) with
+  let meets k t =
+    match List.assoc_opt k constraints with
+    | Some ((Equatable | Encodable) as k) -> (
+        try Some (needs c k [] t) with Unwritable _ -> None)
+    | _ -> meets k t
+  in
+  match fit ~meets ~shape:(shape c) (deep c ty) (deep c take) with
   | Some (unknown, own)
     when List.for_all can (unknown @ List.map (fun (v, t) -> (Var v, t)) own) ->
       Some (List.fold_left one ([], own) unknown)
@@ -871,6 +877,9 @@ let unify c a b =
 let kind s = function
   | Record _ -> "a map " ^ s
   | Fun _ -> "a function " ^ s
+  | Con ("comparable", [ _ ]) -> "another number or String"
+  | Con ("encodable", [ _ ]) -> "another value JSON can write"
+  | Con ("equatable", [ _ ]) -> "another value that holds no function"
   | _ ->
       let first = if s.[0] = '(' then 1 else 0 in
       (if String.contains "aeioAEIO" s.[first] then "an " else "a ") ^ s
@@ -2195,14 +2204,18 @@ let rows_for c types t =
     (fun a -> if (not a.test) && covers c a t then Some a.row else None)
     types
 
-(* Whether a clause's type can say what is asked of [v]. *)
-let can_say c v =
+(* Whether a clause's type can say what is asked of [v]. That a value of any type is
+   equatable or can be JSON is no test, so only the [last] clause asks for it. *)
+let can_say ?(last = false) c v =
   let k, asks = asks (snd (state c v)) in
   List.for_all (fun a -> a.rest) asks
-  && match k with None | Some (Integer | Number | Comparable) -> true | _ -> false
+  && match k with
+     | None | Some (Integer | Number | Comparable) -> true
+     | Some (Encodable | Equatable) -> last
+     | _ -> false
 
 (* What a clause takes, of the type [t] its pattern, its condition or its lines need. *)
-let taking c (p : Ast.pattern) t =
+let taking ?last c (p : Ast.pattern) t =
   let several () =
     match p.written with
     | Some w ->
@@ -2218,7 +2231,7 @@ let taking c (p : Ast.pattern) t =
   let any = function
     | Var v as a when level_of c v < c.level -> any "same" a
     | Var v as a -> (
-        if not (can_say c v) then several ();
+        if not (can_say ?last c v) then several ();
         match fst (asks (snd (state c v))) with
         | None -> a
         | k -> any (constr_name k) a)
@@ -2285,9 +2298,9 @@ let rec distinct c seen = function
 (* Whether a clause takes every value of several types, as n::number does. *)
 let several c clause = whole c clause && settled clause.t <> clause.t
 
-(* The types a match with no clause for the rest takes: those its clauses match
-   every value of. *)
-let covering c (e : Ast.expr) types =
+(* The types a match takes: those its clauses match every value of. [last]: the one for
+   the rest, if there is one. *)
+let covering c (e : Ast.expr) ?last types =
   let full t = missing c (rows_for c types t.t) = None in
   let all, some = List.partition (whole c) types in
   let some = List.filter (fun t -> (not t.test) && full t) some in
@@ -2311,8 +2324,13 @@ let covering c (e : Ast.expr) types =
   let left t = not (List.exists (fun a -> can_take c a.t t.t <> None) kept) in
   Option.iter
     (fun t ->
-      matching e.span "this match does not handle every case"
-        ("missing: " ^ other t ^ " (add a clause for it, or end with a _ clause)"))
+      match last with
+      | None ->
+          matching e.span "this match does not handle every case"
+            ("missing: " ^ other t ^ " (add a clause for it, or end with a _ clause)")
+      | Some (p : Ast.pattern) ->
+          matching p.pat_span "this clause's lines don't take every value that reaches it"
+            ("missing: " ^ other t ^ " (add a clause for it before this one)"))
     (List.find_opt left types);
   List.iter (fun t -> if not (several c t) then t.t <- settled t.t) kept;
   kept
@@ -2360,6 +2378,22 @@ let narrow c clause vars =
     clause.t <- taking c clause.p (settled clause.t);
     written @ List.map (fun v -> (v, fst (asks (snd (state c v))))) left)
 
+(* Whether each of [vars], noted with its constraint, may be any type still, but for
+   that. [own]: whether one that is of a level around is. *)
+let still_open c ?(own = fun _ _ -> false) vars =
+  let any (v, constr) =
+    match resolve c (Var v) with
+    | Var u ->
+        let k, asks = asks (snd (state c u)) in
+        (level_of c u > c.level || own u asks)
+        && k = constr
+        && List.for_all (fun a -> a.rest) asks
+    | _ -> false
+  in
+  let count vs = List.length (List.sort_uniq compare vs) in
+  let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
+  List.for_all any vars && count left = count (List.map fst vars)
+
 (* A clause takes every value of its type: a _ written in it is any type still,
    once its body is checked, and a number one of any type its constraint lets it
    be. Where its lines don't say which that is, the value is of that type, in each
@@ -2370,20 +2404,7 @@ let as_open c subject types result ({ p; t; _ }, vars) =
     let has t = List.mem v (variables c t) in
     has result || List.exists (fun (_, (s : scheme)) -> has s.ty) c.locals
   in
-  let any (v, constr) =
-    match resolve c (Var v) with
-    | Var u ->
-        let k, asks = asks (snd (state c u)) in
-        (level_of c u > c.level || (asks <> [] && not (around u)))
-        && k = constr
-        && List.for_all (fun a -> a.rest) asks
-    | _ -> false
-  in
-  let count vs = List.length (List.sort_uniq compare vs) in
-  let still vars =
-    let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
-    List.for_all any vars && count left = count (List.map fst vars)
-  in
+  let still = still_open c ~own:(fun u asks -> asks <> [] && not (around u)) in
   let one_type () =
     (match unify c subject (settled t) with () -> true | exception Unify _ -> false)
     && List.for_all (fun a -> can_take c subject a.t <> None) types
@@ -2434,6 +2455,57 @@ let told_apart c subject clauses types () =
     List.length types < List.length clauses
     && (full certain || List.exists all_covered (asked_of c subject))
   then never last
+
+(* A last clause for the rest, with a type of its own, as its lines ask only of what the
+   clauses before it leave; and the variables of that, each with what is known of it. *)
+let rest_clause c subject clauses =
+  let p = fst (List.nth clauses (List.length clauses - 1)) in
+  let copy v = (v, fresh ?constr:(fst (asks (snd (state c v)))) c) in
+  let copies = List.map copy (variables c subject) in
+  let own = function Var v -> List.assoc v copies | t -> t in
+  let t = map_type own (deep c subject) in
+  let vars = List.map (fun v -> (v, snd (state c v))) (variables c t) in
+  ({ p; t; row = List.hd (Exhaustive.rows [ p ]); test = false }, vars)
+
+(* Where the lines of such a clause only pass on its value, of the type [t], to a match:
+   its variable, the types that match takes, and all that is asked of it. *)
+let passed_on c t =
+  match deep c t with
+  | Var v as value when level_of c v > c.level -> (
+      let k, asks = asks (snd (state c v)) in
+      match List.filter (fun a -> not a.rest) asks with
+      | [ a ] when k = None && deep c a.value = value -> Some (v, a.takes, asks)
+      | _ -> None)
+  | _ -> None
+
+(* The types of a match with such a clause, once its lines are checked: those its
+   clauses have, all they take, and those the value is one of. The clause has the type
+   of the value if its lines ask nothing, or need a type from around the match. *)
+let with_rest c e subject types ((t : clause), vars) =
+  let as_value () = unify_at c subject t.t t.p.pat_span Pattern in
+  let says v = level_of c v > c.level && can_say ~last:true c v in
+  let passed = passed_on c t.t in
+  let asked =
+    match passed with
+    | Some (_, takes, _) -> takes
+    | None when still_open c vars || not (List.for_all says (variables c t.t)) -> []
+    | None -> [ taking ~last:true c t.p t.t ]
+  in
+  let left t = missing c (rows_for c types t.t) <> None in
+  let own = List.filter left (List.map (fun own -> { t with t = own }) asked) in
+  let takes = types @ own in
+  match passed with
+  | _ when own = [] ->
+      as_value ();
+      (types, types, [])
+  | None -> (types @ [ t ], takes, covering c e ~last:t.p takes)
+  | Some (v, _, asks) ->
+      let closed = covering c e ~last:t.p takes in
+      (* Only which of them it is still matters to the other match. *)
+      let asks = List.map (fun a -> { a with rest = true }) asks in
+      Dynarray.set c.table v (Unbound (level_of c v, with_asks None asks));
+      as_value ();
+      (types, takes, closed)
 
 let rec infer ?expected c (e : Ast.expr) =
   let ty = infer_kind c expected e in
@@ -2742,9 +2814,14 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
   in
   let left = List.map (fun t -> (t, ref (own t))) others in
   c.level <- level + 1;
+  let last =
+    if rest && List.exists (whole c) types then Some (rest_clause c subject clauses)
+    else None
+  in
   let result = ref None in
   let clause (p, (body : Ast.expr)) =
-    let taken = List.find_opt (fun t -> t.p == p) types in
+    let has_type (t : clause) = t.p == p in
+    let taken = List.find_opt has_type (types @ List.map fst (Option.to_list last)) in
     let q, binds, body =
       match taken with
       | Some t -> narrowed c scrutinee t body
@@ -2765,12 +2842,16 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
   in
   let made = List.map clause clauses in
   c.level <- level;
-  ignore (occurs c (-1) level (Option.get !result));
   let gives = Option.get !result in
+  ignore (occurs c (-1) level gives);
+  let types, takes, closed =
+    Option.fold last ~none:(types, types, closed) ~some:(with_rest c e subject types)
+  in
   List.iter (fun (t, vars) -> as_open c subject types gives (t, !vars)) left;
-  distinct c [] types;
+  distinct c [] takes;
   let all, some = List.partition (whole c) others in
-  if all <> [] then ask_type c subject ~rest:true all;
+  if rest && closed <> [] then ask_type c subject ~rest:false closed
+  else if all <> [] then ask_type c subject ~rest:true all;
   List.iter (fun t -> ask_type c subject ~rest:true ~some:true [ t ]) some;
   c.apart <- told_apart c subject clauses types :: c.apart;
   (* What each clause takes is written on it, for the code that runs. *)

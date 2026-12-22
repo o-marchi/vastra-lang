@@ -285,7 +285,8 @@ can never match is refused, since one before it already took its values.
 A clause may be a type, which takes every value of it, and the value matched
 has that type in the clause. The function takes just the types its clauses
 do: each clause is checked where it is written, and a call with another type
-is refused. A last clause may be a name or _, for the rest.
+is refused. A last clause may be a name or _, for the rest, and its lines ask
+only of the values that reach it.
 
   (fn describe [v]
     (match v

@@ -100,12 +100,17 @@ let each_any f =
   in
   map_type ~con Fun.id
 
-let meets k n =
-  match k with
-  | "integer" -> Num.is_name n && n <> "Float"
-  | "number" -> Num.is_name n
-  | "comparable" -> Num.is_name n || n = "String"
-  | _ -> false
+(* What the variables of a type must be for it to meet [k], if it can: here, of a type
+   that none of the others is in. *)
+let meets k t =
+  let met =
+    match (k, t) with
+    | "integer", Con (n, []) -> Num.is_name n && n <> "Float"
+    | "number", Con (n, []) -> Num.is_name n
+    | "comparable", Con (n, []) -> Num.is_name n || n = "String"
+    | _ -> false
+  in
+  if met then Some [] else None
 
 (* Whether every type that meets [j] meets [k]. *)
 let implies j k =
@@ -146,7 +151,7 @@ let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t
    each part of [value] not known yet must be for it, and what each variable of
    the clause is, one type wherever it is. [shape]: the map a named map that
    holds itself is. *)
-let fit ~shape value clause =
+let fit ?(meets = meets) ~shape value clause =
   let unknown = ref [] and own = ref [] in
   let must part t =
     unknown := (part, t) :: !unknown;
@@ -171,9 +176,12 @@ let fit ~shape value clause =
     | (Var _ | Gen _), _ -> must value clause
     | Con (("Vector" | "Buffer"), [ a ]), Con (("Vector" | "Buffer"), [ b ]) -> go met a b
     | Con (a, xs), Con (b, ys) when a = b -> all xs ys
-    | Con (n, []), Con (k, [ a ]) when meets k n -> go met value a
     | Con (j, [ b ]), Con (k, [ a ]) when implies j k -> go met b a
     | Con (j, [ b ]), Con (k, _) when implies k j -> go met b clause
+    | _, Con (k, [ a ]) when List.mem_assoc k constraints -> (
+        match meets k value with
+        | Some parts -> List.for_all (fun (v, t) -> must v t) parts && go met value a
+        | None -> false)
     | (Con _, _ | _, Con _) when List.mem (value, clause) met -> true
     | Con (n, xs), _ when shape n xs <> None ->
         go ((value, clause) :: met) (Option.get (shape n xs)) clause
@@ -206,6 +214,7 @@ let fit ~shape value clause =
     | t -> t
   in
   let holds_itself = function
+    | part, Con (k, [ a ]) when List.mem_assoc k constraints && a = part -> false
     | Var v, t -> List.mem v (variables_in t)
     | _ -> false
   in
@@ -253,19 +262,24 @@ let namer ?(plain = false) ?(constr_of = fun _ -> None) ?(shown = Fun.id) () =
 
 (* The types a match lets [ty], or a variable in it, be: what is shown for it. *)
 let one_of n ty =
-  let vars = ref [] in
-  let see = function
-    | (Var _ | Gen _) as v ->
-        vars := v :: !vars;
-        v
-    | t -> t
+  let vars t =
+    let found = ref [] in
+    let see = function
+      | (Var _ | Gen _) as v ->
+          found := v :: !found;
+          v
+      | t -> t
+    in
+    ignore (map_type see t);
+    !found
   in
-  ignore (map_type see ty);
   let asked { value; takes; rest; _ } =
     let each = List.filter_map (fit ~shape:(fun _ _ -> None) value) takes in
     let each = List.map fst each in
     if rest || List.mem [] each then None
     else if value = ty then Some takes
+    (* A type the match goes by from around it is not one of those. *)
+    else if not (List.mem ty (vars value)) then None
     else
       let at = List.filter_map (fun (v, t) -> if v = ty then Some t else None) in
       match List.concat_map at each with
@@ -275,7 +289,7 @@ let one_of n ty =
           Some (List.fold_left add [] ts)
   in
   let asks v = match n.constr_of v with Some (Asked (_, asks)) -> asks | _ -> [] in
-  List.find_map asked (List.concat_map asks !vars)
+  List.find_map asked (List.concat_map asks (vars ty))
 
 (* Notes the acting variables of the functions [ty] takes, in what [n] shows. *)
 let rec takes n ?(given = false) = function

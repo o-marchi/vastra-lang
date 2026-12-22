@@ -1888,6 +1888,85 @@ seen
 @(say "hello")
 @(say 1)
 
+;;; file: match-on-types-asks-of-its-last-clause-only-what-reaches-it
+(ns last (:require [vastra.json :as json]))
+(type Form (Fields [String]))
+(fn body-text [body]
+  (match body
+    [String body]
+    [Form   (match body [(Fields parts) (str parts)])]
+    [_      (json/encode body)]))
+[(body-text "hi") (body-text (Fields ["a"])) (body-text {:a 1}) (body-text [1.5])]
+(fn send [body] (body-text body))
+(send {:to "Ana"})
+(fn order [v] (match v [Bool "a Bool"] [_ (if (< v v) "less" "the same")]))
+[(order true) (order 1) (order "a")]
+(fn name-of [v] (match v [String v] [person (:name person)]))
+[(name-of "Ana") (name-of {:name "Bo"}) (name-of {:name "Cy" :age 3})]
+(fn size [v] (match v [String (string/length v)] [_ (count v)]))
+[(size "abc") (size [1 2]) (size ["a"]) (size [])]
+(fn size-in [m] (match (:in m) [String 0] [in (count in)]))
+[(size-in {:in "abc"}) (size-in {:in [1 2]})]
+(fn steps [v] (match v [String 0] [_ (count (range 0 (to-int (+ v 1))))]))
+[(steps "a") (steps 3) (steps 2.5)]
+(fn sort-of [v] (match v [(> v 10) "big"] [Int "an Int"] [String v] [_ (json/encode v)]))
+[(sort-of 11) (sort-of 2) (sort-of "s") (sort-of [2])]
+
+;;; file: match-on-types-passes-what-reaches-its-last-clause-on
+(ns passed (:require [vastra.json :as json]))
+(fn describe [v] (match v [String "s"] [Int "i"] [Float "f"]))
+(fn more [v] (match v [Bool "b"] [_ (describe v)]))
+[(more true) (more 1) (more 1.5) (more "a")]
+(fn size [v]
+  (match v
+    [String 1]
+    [_      (match v [Int 2] [_ (if (< v 3) 4 5)])]))
+[(size "a") (size 1) (size 2.5) (size 3.5)]
+(fn first-of [v other]
+  (match v
+    [String other]
+    [v::[_] (match (get v 0) [(Some x) x] [None other])]))
+(fn first-or [v other] (match v [Bool other] [_ (first-of v other)]))
+[(first-or true 1) (first-or "a" 2) (first-or [3 4] 1)]
+(first-or [2.5] 0.5)
+(fn text [v] (match v [String v] [_ (json/encode v)]))
+(fn shown [v] (match v [Int "an Int"] [_ (text v)]))
+[(shown 1) (shown true) (shown "a")]
+
+;;; repl: match-on-types-last-clause-refusals
+(ns a (:require [vastra.json :as json]))
+(type Form (Fields [String]))
+(fn body-text [body] (match body [String body] [Form "form"] [_ (json/encode body)]))
+(body-text inc)
+(body-text {:a inc})
+(body-text (Some (Fields [])))
+(fn order [v] (match v [Bool "a Bool"] [_ (if (< v v) "less" "the same")]))
+(order [1])
+(fn eq [v] (match v [Form 1] [_ (if (= v v) 2 3)]))
+(eq inc)
+(fn name-of [v] (match v [String v] [_ (:name v)]))
+(name-of {:name 3})
+(name-of 3)
+; Each value its clauses leave reaches the last one.
+(fn left [v] (match v [(> v 2) 1] [Bool 2] [_ (count v)]))
+(fn left [v] (match v ["a" 1] [Bool 2] [_ (count v)]))
+; What the lines need of it, those before took.
+(fn never [v] (match v [String 1] [_ (string/length v)]))
+(fn describe [v] (match v [String "s"] [Int "i"]))
+(fn never [v] (match v [String "a"] [Int "b"] [_ (describe v)]))
+(fn more [v] (match v [Bool "b"] [_ (describe v)]))
+(more 1.5)
+; What says its type is around the match, so the value has one type.
+(fn next [v] (match v [String 1] [_ (inc v)]))
+(fn next [v] (match v [String 1] [Int (inc v)]))
+[(next "a") (next 1)]
+(fn alike [x y] (match x [String 1] [_ (if (= x y) 2 3)]))
+[(alike "a" "b") (alike 1 1)]
+(alike 1 "a")
+(fn itself [v] (match v [Int 1] [_ v]))
+(itself 2.5)
+(itself "a")
+
 ;;; repl: match-on-types-refusals
 (type Person {:name String :age Int})
 (type Company {:name String :industry String})
