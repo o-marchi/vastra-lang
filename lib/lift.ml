@@ -83,11 +83,10 @@ let rec anf (e : expr) =
         (If { condition; then_branch = branch task t; else_branch = branch task f })
   | Match { scrutinee; clauses } ->
       let binds, scrutinee = anf scrutinee in
-      let bodies = Util.map_in_order (fun (_, body) -> lifted body) clauses in
+      let bodies = Util.map_in_order (fun (_, body) -> lifted (lines body)) clauses in
       let task = List.exists snd bodies in
-      awaited e binds task
-        (Match
-           { scrutinee; clauses = List.map2 (fun (p, _) b -> (p, branch task b)) clauses bodies })
+      let clause (p, body) b = (p, with_lines body (branch task b)) in
+      awaited e binds task (Match { scrutinee; clauses = List.map2 clause clauses bodies })
   | Let { bindings; body; how } -> let_ e how bindings body
   | Par_let { bindings; body } ->
       let value (b, v) =

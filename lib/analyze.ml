@@ -204,7 +204,24 @@ let rec pattern (node : Reader.node) =
   | _ ->
       fail_usage ~why:"patterns" node.span "this is not a pattern"
         "patterns are _, names, literals, types, constructors like (Some x), maps like \
-         {:name n | _}, and vectors like [a b]"
+         {:name n | _}, and vectors like [a b]; a clause of a match may start with a \
+         condition like (> v 3)"
+
+(* A clause of a match that starts with an operation, as (> v 3): a condition,
+   whose clause takes the values it is true of. *)
+let is_condition (node : Reader.node) =
+  match node.form with
+  | List ({ form = Symbol s; _ } :: _) -> not (is_upper s || s = "::")
+  | List (_ :: _) -> true
+  | _ -> false
+
+(* A clause that has its [test], if any. *)
+let tested (p, test, body) =
+  let only condition =
+    let kind = If { condition; then_branch = body; else_branch = fresh body.span Pass } in
+    fresh body.span kind
+  in
+  (p, Option.fold test ~none:body ~some:only)
 
 (* The name holding the names a branch line changes, when it changes more than
    one: no program can write it, since it has a space. Taking it apart does
@@ -608,8 +625,8 @@ and branch_line (form : Reader.node) =
         match_parts "match" form.span rest (fun _ p ->
             branch (List.map fst (pattern_vars p)))
       in
-      join form (List.map snd clauses) (fun value ->
-          let clause (p, (wrap, _)) = (p, wrap (value ())) in
+      join form (List.map (fun (_, _, lines) -> lines) clauses) (fun value ->
+          let clause (p, test, (wrap, _)) = tested (p, test, wrap (value ())) in
           Match { scrutinee; clauses = List.map clause clauses })
   | List ({ form = Symbol "do"; _ } :: forms) ->
       if forms = [] then fail form.span "do needs a body";
@@ -716,17 +733,18 @@ and match_ span rest =
     match_parts "match" span rest (fun span p lines ->
         expression_body span "clause" (List.map fst (pattern_vars p)) lines)
   in
-  Match { scrutinee; clauses }
+  Match { scrutinee; clauses = List.map tested clauses }
 
-(* The value matched, and each clause's pattern with its [result], from the
-   clause's span, pattern and lines. [what]: the form written. *)
+(* The value matched, and each clause's pattern, with its condition if it is one,
+   and its [result], from the clause's span, pattern and lines. [what]: the form
+   written. *)
 and match_parts :
       'a.
       string ->
       span ->
       Reader.node list ->
       (span -> pattern -> Reader.node list -> 'a) ->
-      expr * (pattern * 'a) list =
+      expr * (pattern * expr option * 'a) list =
  fun what span rest result ->
   match rest with
   | [] | [ _ ] ->
@@ -735,12 +753,22 @@ and match_parts :
   | scrutinee :: clauses ->
       let clauses = clauses_of what clauses in
       let scrutinee = analyze scrutinee in
-      let clause ((c : Reader.node), p, lines) =
-        let p = pattern p in
+      let clause ((c : Reader.node), (p : Reader.node), lines) =
+        let test = if is_condition p then Some (condition p) else None in
+        let p = pattern (if test = None then p else { p with form = Symbol "_" }) in
         unique "name" (pattern_vars p);
-        (p, result c.span p lines)
+        (p, test, result c.span p lines)
       in
       (scrutinee, Util.map_in_order clause clauses)
+
+and condition (node : Reader.node) =
+  let e = analyze node in
+  if acts e then
+    fail_usage ~why:"matching-types" node.span
+      "a condition only asks: it can't wait or change anything"
+      "it runs for values its clause doesn't take: do this before the match, or in the \
+       clause's lines"
+  else e
 
 (* The clauses of a match, cond, let or later, each [pattern line ...]:
    the clause, its pattern and its lines. A flat pair's fix is the pair in

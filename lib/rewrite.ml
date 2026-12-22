@@ -280,7 +280,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   | Match { scrutinee; _ } when taken <> None ->
       let value = go env scrutinee in
       let rec chain named = function
-        | [] -> { e with kind = Pass }
+        | [] -> { e with kind = Pass; typed = ty e.typed }
         | (((q : pattern), body), types) :: rest -> (
             let ty typed = retyped types (ty typed) in
             let env = List.map (fun n -> (n, named ty)) (names q) @ env in
@@ -289,7 +289,8 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
             | If { condition; then_branch; _ } when passes body && rest <> [] ->
                 let condition = go condition and then_branch = go then_branch in
                 let else_branch = chain named rest in
-                { body with kind = If { condition; then_branch; else_branch } }
+                let kind = If { condition; then_branch; else_branch } in
+                { body with kind; typed = ty body.typed }
             | If { then_branch; _ } when passes body -> go then_branch
             | _ -> go body)
       in

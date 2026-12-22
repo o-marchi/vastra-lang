@@ -1639,6 +1639,130 @@ seen
 (extra {:b "one"})
 (extra {:a "one" :b 1})
 
+;;; file: match-on-types-with-conditions
+;; A clause can start with a condition: it takes the values that are of the type
+;; the condition needs, and that it is true of.
+(fn size [v]
+  (match v
+    [(> v 3) "a big number"]
+    [String  (str "text " v)]
+    [Int     "a small number"]))
+(size 7)
+(size 2)
+(fn say [v]
+  (match v
+    [(> v 3)              "big"]
+    [(= v "Ana")          "Ana"]
+    [(> (:age v) 18)      (str "an adult, " (:age v))]
+    [(> (count v) 2)      "many"]
+    [(option/some? v)     "something"]
+    [_                    "?"]))
+(map say [1 5])
+(say 7.5)
+(let byte::U8 200)
+(say byte)
+(say "Ana")
+(say "Bo")
+(say {:age 42 :name "Ana"})
+(say {:age 4})
+(say {:age "old"})
+(say [1 2 3])
+(say ["a"])
+(say (Some 1))
+(say None)
+(fn between [v]
+  (match v
+    [(and (> v 3) (< v 9))    "between"]
+    [(or (= v 1) (= v 2))     "low"]
+    [(not (= v 0))            "other"]
+    [_                        "zero, or no number"]))
+(map between [4 1 20 0])
+(between "a")
+(type Shape (Circle Float) (Square Float))
+(fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)]))
+(fn kind [s] (match s [(> (area s) 10.0) "big"] [(Circle _) "circle"] [(Square _) "square"]))
+(map kind [(Circle 9.0) (Circle 1.0) (Square 1.0)])
+
+;;; file: match-on-types-conditions-and-names-around
+;; A condition can go by any name, and by the type it has.
+(fn same [v w] (match v [(= v w) "same"] [_ "other"]))
+(same 1 1)
+(same 1 "a")
+(same "a" "a")
+(same 1.0 1)
+(fn over [v limit] (match v [(> v limit) "over"] [_ "not"]))
+(over 5 3)
+(over "z" 0)
+(over "z" "b")
+(over [1] 0)
+(fn part [v w] (match v [{:a _ | _} (over (:a v) w)] [_ "no :a"]))
+(part {:a 1} 0)
+(part {:a 1} "x")
+(part 1 1)
+(let limit 10)
+(fn above [v] (match v [(> v limit) "above"] [_ "not"]))
+(above 11)
+(above 11.5)
+(fn day [v weather] (match v [(= weather "wet") "indoors"] [String v] [Int "a number"]))
+(day 3 "wet")
+(day "park" "dry")
+(day 3 "dry")
+
+;;; file: match-on-types-conditions-and-their-lines
+;; The value has the type its condition needs in the clause's lines, and what else
+;; they need of it the whole match does.
+(fn more [v] (match v [(> v 3) (str (+ v 1))] [_ "no"]))
+(more 4)
+(more 4.5)
+(more "a")
+(fn next [v] (match v [(> v 3) (inc v)] [_ 0]))
+(next 4)
+(next 4.5)
+(next 1)
+(fn item [v] (match v [(> v 2) (get ["a" "b" "c" "d"] v)] [String (Some v)] [Int None]))
+(item 3)
+(item 1)
+(item "z")
+(fn birthday [p] (match p [(> (:age p) 17) (update p :age inc)] [{:age _ | _} p]))
+(birthday {:age 42 :name "Ana"})
+(birthday {:age 4})
+(fn last-set [v]
+  (let n 0)
+  (match v
+    [(> v 3) (set n 1)]
+    [String  (set n 2)]
+    [_       (set n 3)])
+  n)
+(last-set 5)
+(last-set "a")
+(last-set 1)
+
+;;; file: match-on-types-conditions-in-a-function-that-calls-itself
+(fn down [n steps] (match n [(> n 100) (down (- n 3) (inc steps))] [(> n 0) (down (- n 1) (inc steps))] [_ steps]))
+(down 300000 0)
+(down 200.5 0)
+(fn fact [n] (match n [(> n 1) (* n (fact (- n 1)))] [_ 1]))
+(fact 5)
+(fn big [xs i found]
+  (match (get xs i)
+    [None     found]
+    [(Some x) (match x [(> x 3) (big xs (inc i) (conj found x))] [_ (big xs (inc i) found)])]))
+(big [1 5 2 9] 0 [])
+(fn even [n] (match n [(> n 0) (odd (- n 1))] [_ "even"]))
+(fn odd [n] (match n [(> n 0) (even (- n 1))] [_ "odd"]))
+(even 7)
+
+;;; file: match-on-types-conditions-and-tasks
+(ns say (:require [vastra.console :as console]))
+(fn say [v]
+  (match v
+    [(> v 3) @(console/print "big") (str "said " v)]
+    [String @(console/print v) "said"]
+    [_ "nothing to say"]))
+@(say 4)
+@(say "hello")
+@(say 1)
+
 ;;; repl: match-on-types-refusals
 (type Person {:name String :age Int})
 (type Company {:name String :industry String})
@@ -1730,6 +1854,30 @@ send
 (type Event (Named {:name String}) Tick)
 (on (Named {:name "Ana" | _}) (Ok unit))
 (with [(Ok {:n n | _}) (Ok {:n 1})] n)
+
+;;; repl: match-on-types-conditions-refusals
+(fn size [v] (match v [(> v 3) "big"] [String v]))
+(fn size [v] (match v [(> v 3) "big"] [(< v 4) "small"]))
+(fn size [v] (match v [(> v 3) "big"] [String v] [Int "small"]))
+(size true)
+:type size
+(fn late [v] (match v [Int 1] [(> v 3) 2] [_ 3]))
+(fn late [v] (match v [Int 1] [(> v 3) 2] [String 3]))
+(let name "Ana")
+(match name [(> name 3) 1] [_ 2])
+(match name [(= name "Ana") 1] [_ 2])
+(fn test [v] (match v [(inc v) 1] [_ 2]))
+(fn two [v] (match v [(> v 3) (inc v)] [String 1] [_ 0]))
+(fn long? [v] (match v [xs::[_] (> (count xs) 3)] [Int (> v 9)] [_ false]))
+(fn say [v] (match v [(long? v) "long"] [_ "short"]))
+(say 10)
+(fn say [v] (match v [(= (size v) "big") "big"] [_ "?"]))
+(fn say [v] (match v [(= (:a v) (:b v)) "alike"] [_ "not"]))
+(let seen 0)
+(let limit 4)
+(fn ask! [v] (match v [(do (set! seen v) (> v 3)) 1] [_ 2]))
+(on (> v 3) (Ok unit))
+(later (task/succeed 1) [(> limit 3) 1] [_ 2])
 
 ;;; repl: match-on-types-named-alone-redefined
 (type Person {:name String :age Int})

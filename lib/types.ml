@@ -76,14 +76,33 @@ let rec map_type ?(con = fun n ts -> Con (n, ts)) f t =
       Row_extend (k, fld, map_type f rest)
   | ty -> f ty
 
-(* What a whole number in a clause takes: one of any integer type, [a] being the
-   one it is. *)
-let integer a = Con ("integer", [ a ])
+let constraints =
+  [
+    ("integer", Integer);
+    ("number", Number);
+    ("comparable", Comparable);
+    ("equatable", Equatable);
+  ]
 
-(* [t] with [f a] for each [integer a]. *)
-let integers f =
-  let con n ts = match (n, ts) with "integer", [ a ] -> f a | _ -> Con (n, ts) in
+(* In what a clause takes, a type its number or its condition needs: any that
+   meets [k], [a] being the one it is, or, with "same", the one that [a], from
+   around the match, turns out to be. *)
+let any k a = Con (k, [ a ])
+
+(* [t] with [f k a] for each [any k a]. *)
+let each_any f =
+  let con n = function
+    | [ a ] when n = "same" || List.mem_assoc n constraints -> f n a
+    | ts -> Con (n, ts)
+  in
   map_type ~con Fun.id
+
+let meets k n =
+  match k with
+  | "integer" -> Num.is_name n && n <> "Float"
+  | "number" -> Num.is_name n
+  | "comparable" -> Num.is_name n || n = "String"
+  | _ -> false
 
 (* The variables of a type, each as often as it is there. *)
 let rec variables_in = function
@@ -123,6 +142,7 @@ let fit ~shape value clause =
     let all xs ys = List.length xs = List.length ys && List.for_all2 (go met) xs ys in
     match (value, clause) with
     | _ when parts && value = clause -> true
+    | _, Con ("same", [ a ]) -> same met value a
     | _, (Var _ | Gen _) when parts -> must clause value
     | _, (Var v | Gen v) -> (
         match List.assoc_opt v !own with
@@ -130,11 +150,11 @@ let fit ~shape value clause =
         | None ->
             own := (v, value) :: !own;
             true)
+    | _, Con (k, [ a ]) when value = a && List.mem_assoc k constraints -> true
     | (Var _ | Gen _), _ -> must value clause
     | Con (("Vector" | "Buffer"), [ a ]), Con (("Vector" | "Buffer"), [ b ]) -> go met a b
     | Con (a, xs), Con (b, ys) when a = b -> all xs ys
-    | Con (n, []), Con ("integer", [ a ]) when Num.is_name n && n <> "Float" ->
-        go met value a
+    | Con (n, []), Con (k, [ a ]) when meets k n -> go met value a
     | (Con _, _ | _, Con _) when List.mem (value, clause) met -> true
     | Con (n, xs), _ when shape n xs <> None ->
         go ((value, clause) :: met) (Option.get (shape n xs)) clause

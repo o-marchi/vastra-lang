@@ -592,7 +592,7 @@ let rec plainer ~own (e : expr) =
         fields (ended b.name names fields body)
   | Let { bindings = [ (b, v) ]; body; how = Names } when total ~own v -> (
       match sunk ~own (b, v) body with Some e -> e | None -> e)
-  | If _ -> threaded ~own e
+  | If _ when not (passes e) -> threaded ~own e
   | _ -> e
 
 (* An if on (not c), (or a b) or (and a b), as ifs on each in turn, where the

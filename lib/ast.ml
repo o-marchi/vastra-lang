@@ -208,6 +208,26 @@ let children e =
 let passes body =
   match body.kind with If { else_branch = { kind = Pass; _ }; _ } -> true | _ -> false
 
+(* What a clause does once its test is met, and [body] doing [e] then. *)
+let lines body =
+  match body.kind with
+  | If { then_branch; else_branch = { kind = Pass; _ }; _ } -> then_branch
+  | _ -> body
+
+let with_lines body e =
+  match body.kind with
+  | If ({ else_branch = { kind = Pass; _ }; _ } as i) ->
+      { body with kind = If { i with then_branch = e } }
+  | _ -> e
+
+(* Whether [e] waits, or changes something, as it runs. *)
+let rec acts e =
+  match e.kind with
+  | Await _ | Send _ | Change _ -> true
+  | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
+  | Fn _ -> false
+  | _ -> List.exists acts (children e)
+
 (* The names a pattern gives. *)
 let rec names p =
   match p.pat with

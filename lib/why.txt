@@ -254,12 +254,12 @@ written.
 ## patterns
 A pattern is _, a name, a whole number, a String or a Bool, a type, a
 constructor like (Some x), a map like {:name n | _}, or a vector of an exact
-length. Floats are never matched exactly, since 0.1 + 0.2 is not 0.3. A match
-takes every case, and a clause that can never match is refused, since one
-before it already took its values.
+length. Floats are never matched exactly, since 0.1 + 0.2 is not 0.3: a clause
+can start with a condition instead. A match takes every case, and a clause that
+can never match is refused, since one before it already took its values.
 
   (match x [0.5 "half"] [_ "other"]) ; refused: a Float
-  (if (< x 0.5) "below" "not")
+  (match x [(< x 0.5) "below"] [_ "not"])
   (match flag [true "yes"])         ; refused: false is missing
   (match flag [true "yes"] [false "no"])
 
@@ -297,6 +297,17 @@ one that takes only some of a type needs a clause for the others.
   (match v [{:name String | _} 1] [Person 2] [_ 3]) ; refused: 1 is a Person's
   (match v ["Ana" 1] [Int 2])                       ; refused: any other String
   (match v ["Ana" 1] [String 2] [Int 3])
+
+A clause can start with a condition. It takes the values that are of the type
+the condition needs and that it is true of, so the rest of that type needs a
+clause too. A condition only asks: it can't wait or change anything.
+
+  (fn size [v]
+    (match v
+      [(> v 3) "a big number"]
+      [String  (str "text " v)]
+      [Int     "a small number"]))
+  (match v [(> v 3) "big"] [String v])              ; refused: any other number
 
 A name with a type, v::Type, takes the same values. It is for a value that has
 no name yet, and for a vector's type, as a vector in a clause is its items.
