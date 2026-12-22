@@ -14,7 +14,8 @@ let check name ok =
 
 (* Each event the handlers get, as text; the picture is 3 by 2. *)
 let program =
-  {|(ns test (:require [vastra.window :as window] [vastra.console :as console]))
+  {|(ns test (:target :native)
+  (:require [vastra.window :as window] [vastra.console :as console]))
 (let events [])
 (let frames 0)
 (let screen @(result/or-stop @(window/open {:width 3 :height 2})
@@ -40,7 +41,7 @@ let steps = {|(ns steps)
 |}
 
 let several =
-  {|(ns several (:require [vastra.window :as window] [steps]))
+  {|(ns several (:target :native) (:require [vastra.window :as window] [steps]))
 (let screen @(result/or-stop @(window/open {:title "custom" :width 3 :height 2 :scale 1})
                              window/describe-error))
 (on (window/Frame _ _)

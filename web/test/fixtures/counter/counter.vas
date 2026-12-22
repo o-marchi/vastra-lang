@@ -3,6 +3,7 @@
 ;; runs, and from serve's REPL.
 
 (ns counter
+  (:target :js)
   (:require [vastra.html :as html :refer [html]]
             [vastra.storage :as storage]))
 

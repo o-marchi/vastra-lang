@@ -406,7 +406,7 @@ is; changing it is the prompt's and saving's job.
 ## modules
 (ns app (:require [shop.cart :as cart])) finds shop/cart.vas next to the
 program, or a standard library module. A file declares the
-module its path names, and a module for one platform runs only there.
+module its path names.
 Files can't require each other, even through others: each runs its lets
 when it loads, so none could load first. What they share goes in a file
 that each of them requires.
@@ -674,9 +674,22 @@ own, so they give the same type, and one left out gives unit.
     (platform
       [:native "hello from a terminal"]
       [:js     "hello from a page"]))
-  (platform [:js @(storage/write "seen" "yes")])
   (platform [:native 1] [:js "one"])    ; refused: a number and a String
   (platform [:js "one"])                ; refused: natively it gives unit
+
+What only one platform has, a module such as vastra.storage or what (:import
+...) names, is required as anything is and used in that platform's clause. A
+module that says its :target runs only there, and needs none.
+
+  (ns notes (:require [vastra.storage :as storage]))
+  (fn theme []
+    (platform
+      [:native "dark"]
+      [:js     (match @(storage/read "theme") [(Ok (Some t)) t] [_ "dark"])]))
+  (storage/read "theme")                ; refused: this line runs natively too
+
+  (ns page (:target :js) (:require [vastra.storage :as storage]))
+  (storage/read "theme")
 
 A macro runs while the program is built, on neither platform, so platform
 goes in the code the macro gives.

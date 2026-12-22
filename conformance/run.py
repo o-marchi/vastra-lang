@@ -176,9 +176,7 @@ NOT_LIVE = {"polymorphic-identity"}
 # Programs whose modules run on some platforms only: built for JavaScript,
 # they give another answer. Pages check theirs (`dune build @browser`).
 NATIVE_ONLY = {
-    "storage-needs-the-browser",
-    "native-modules-run-natively",  # built for JavaScript, the :require is refused
-    "es-modules-need-javascript",  # built for JavaScript, the module is imported
+    "native-modules-run-natively",  # built for JavaScript, the module is refused
     "javascript-is-imported-where-it-runs",
     "a-window-runs-frames-until-it-closes",
     "a-window-view-gives-a-vector-it-reads",

@@ -1169,9 +1169,10 @@ let ns (node : Reader.node) (rest : Reader.node list) =
     | List ({ form = Keyword "target"; _ } :: ts) ->
         let target (t : Reader.node) =
           match t.form with
-          | Keyword k -> k
-          | _ -> fail_usage ~why:"modules" t.span "a target is a keyword, like :js" usage
+          | Keyword (("native" | "js") as k) -> k
+          | _ -> fail_usage ~why:"platform" t.span "a target is :native or :js" usage
         in
+        unique "target" (List.map (fun t -> (":" ^ target t, t.Reader.span)) ts);
         (requires, targets @ List.map target ts, imports)
     | List ({ form = Keyword "import"; _ } :: specs) ->
         (requires, targets, imports @ List.map import specs)

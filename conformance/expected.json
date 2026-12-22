@@ -179,6 +179,12 @@
     "stderr": "",
     "stdout": "kept : (-> Float Float)\ntable : [Int]\nnames : [String]\nat : (-> Float Int)\npast : (-> Float Int)\nnamed : (-> Float String)\ninf : Float\nxs : [Float]\n[0 10 30 40 40 0] : [Int]\n[0 10 40 -1 -1 0] : [Int]\n[\"a\" \"a\" \"b\" \"c\" \"c\" \"a\"] : [String]\n"
   },
+  "a-constructor-of-one-platform-is-matched-where-it-runs": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `storage/QuotaExceeded` is only in JavaScript, and this line runs natively too\n --> a-constructor-of-one-platform-is-matched-where-it-runs.vas:3:17\n  |\n3 |   (match error [storage/QuotaExceeded \"full\"] [_ \"no storage\"]))\n  |                 ^^^^^^^^^^^^^^^^^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
+    "stdout": ""
+  },
   "a-copy-keeps-its-type": {
     "exit": 0,
     "mode": "repl",
@@ -233,10 +239,16 @@
     "stderr": "type error: `add!` takes a String, and this is a number\n --> a-disagreement-names-where-the-type-was-fixed.vas:4:7\n  |\n4 | (add! 42)\n  |       ^^\n  = in argument 1 of `add!`\n  = `log` holds [String], fixed at a-disagreement-names-where-the-type-was-fixed.vas:3\n",
     "stdout": ""
   },
+  "a-dot-needs-javascript": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: a dot reaches into JavaScript, and this line runs natively too\n --> a-dot-needs-javascript.vas:2:18\n  |\n2 | (fn title [page] page.title)\n  |                  ^^^^^^^^^^\n  = a map's key is read with its keyword: (:title page)\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n  try: (fn title [page] (:title page))\n",
+    "stdout": ""
+  },
   "a-dot-reaches-only-into-javascript": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "name error: a dot reaches into JavaScript, and this runs without it\n  | person.name\n  | ^^^^^^^^^^^\n  = a map's key is read with its keyword: (:name person)\n  = a module that reaches JavaScript says (:target :js)\n  try: (:name person)\nname error: a dot reaches into JavaScript, and this runs without it\n  | (str \"in \" person.address.city)\n  |            ^^^^^^^^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:city (:address person))\n  = a module that reaches JavaScript says (:target :js)\n  try: (str \"in \" (:city (:address person)))\nname error: a dot reaches into JavaScript, and this runs without it\n  | (person.greet 1)\n  |  ^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:greet person)\n  = a module that reaches JavaScript says (:target :js)\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (let a.b 1)\n  |      ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `x.y` cannot be used as a name: it has a dot in it\n  | (fn f [x.y] 1)\n  |        ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (match 1 [a.b 2])\n  |           ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `A.B` cannot be used as a name: it has a dot in it\n  | (type A.B C)\n  |       ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: a dot goes between two names\n  | (.name person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\nsyntax error: a dot goes between two names\n  | (name. person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\n",
+    "stderr": "name error: a dot reaches into JavaScript, and this line runs natively\n  | person.name\n  | ^^^^^^^^^^^\n  = a map's key is read with its keyword: (:name person)\n  = it goes in a platform's :js clause\n  try: (:name person)\nname error: a dot reaches into JavaScript, and this line runs natively\n  | (str \"in \" person.address.city)\n  |            ^^^^^^^^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:city (:address person))\n  = it goes in a platform's :js clause\n  try: (str \"in \" (:city (:address person)))\nname error: a dot reaches into JavaScript, and this line runs natively\n  | (person.greet 1)\n  |  ^^^^^^^^^^^^\n  = a map's key is read with its keyword: (:greet person)\n  = it goes in a platform's :js clause\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (let a.b 1)\n  |      ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `x.y` cannot be used as a name: it has a dot in it\n  | (fn f [x.y] 1)\n  |        ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `a.b` cannot be used as a name: it has a dot in it\n  | (match 1 [a.b 2])\n  |           ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: `A.B` cannot be used as a name: it has a dot in it\n  | (type A.B C)\n  |       ^^^\n  = a dot reaches into JavaScript, as in window.innerWidth\nsyntax error: a dot goes between two names\n  | (.name person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\nsyntax error: a dot goes between two names\n  | (name. person)\n  |  ^^^^^\n  = it reaches into JavaScript: window.innerWidth, or (console.log \"hi\")\n",
     "stdout": "vastra> person : {:name String, :address {:city String}}\nvastra> vastra> A dot reaches into JavaScript, and nothing else has one: (a.b x y) calls a\nmethod and a.b reads a property, as JavaScript writes them. Each is a task\nthat gives a Result, as anything may go wrong there. What is before the dot\nis a js/Value: what (:import ...) names, a package or what the platform has,\nor what another call gave. A map of the program's own is read with its\nkeywords.\n\n  (ns page (:target :js) (:import [luxon \"luxon\"] document))\n  (let title::String (result/or @document.title \"none\"))\n  (let day @(luxon.DateTime.fromMillis 0))\n  person.name                       ; refused: person is a map\n  (:name person)\n\nnull is None. undefined is what isn't there: a map's key with an Option's\ntype gives None for both, and None goes out as null.\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "a-dropped-task-never-runs": {
@@ -809,6 +821,12 @@
     "stderr": "",
     "stdout": "macro natively\n3 : Int\n"
   },
+  "a-macro-of-one-platform-is-used-where-it-runs": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `js/callback` is only in JavaScript, and this line runs natively too\n --> a-macro-of-one-platform-is-used-where-it-runs.vas:2:13\n  |\n2 | (let double (js/callback (fn [n] (* n 2)) [n::Int] [(Err _) 0]))\n  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
+    "stdout": ""
+  },
   "a-macro-runs-on-no-platform": {
     "exit": 1,
     "mode": "file",
@@ -887,6 +905,12 @@
     "stderr": "",
     "stdout": "type Splash\nfly : (-> {:pos {:x Float}, :vel {:x Float}} {:pos {:x Float}, :vel {:x Float}})\n{:pos {:x 3.0}, :vel {:x 0.0}} : {:pos {:x Float}, :vel {:x Float}}\n"
   },
+  "a-module-for-javascript-requires-no-native-one": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: the module term runs only on native, not on js\n --> page.vas:1:34\n  |\n1 | (ns page (:target :js) (:require [term :as term]))\n  |                                  ^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-modules-own-plus-is-called-as-written": {
     "exit": 0,
     "mode": "file",
@@ -959,6 +983,12 @@
     "stderr": "",
     "stdout": "model : {:lines [?model], :picked (Option ?model1)}\nclear! : (->! Unit)\nlines! : (-> Int)\n{:lines [], :picked None} : {:lines [?model], :picked (Option ?model1)}\n"
   },
+  "a-name-of-the-other-platform-in-a-clause": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `storage/read` is only in JavaScript, and this line runs natively\n --> a-name-of-the-other-platform-in-a-clause.vas:2:33\n  |\n2 | (fn seen [] (platform [:native (storage/read \"seen\")] [:js (storage/read \"seen\")]))\n  |                                 ^^^^^^^^^^^^\n  = it goes in a platform's :js clause\n",
+    "stdout": ""
+  },
   "a-name-set!-changes-keeps-its-keys": {
     "exit": 0,
     "mode": "repl",
@@ -1018,6 +1048,12 @@
     "mode": "file",
     "stderr": "type error: `each` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> a-parameter-given-to-par_map-takes-no-action.vas:4:7\n  |\n4 | (each hit! [1 2])\n  |       ^^^^\n  = in argument 1 of `each`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
+  },
+  "a-parameter-may-have-an-imports-name": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\ntitle : (-> {:title a | r} a)\n\"Vastra\" : String\n"
   },
   "a-parameter-passed-on-unchanged-by-some-calls-to-itself-keeps-its-bound": {
     "exit": 0,
@@ -1115,6 +1151,12 @@
     "stderr": "syntax error: a clause of platform needs a platform and its lines: [platform line ...]\n --> a-platforms-clause-needs-a-line.vas:1:23\n  |\n1 | (platform [:native 1] [:js])\n  |                       ^^^^^\n",
     "stdout": ""
   },
+  "a-platforms-clause-uses-its-own-modules": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "a terminal\nnone\n"
+  },
   "a-platforms-clauses-fail-with-the-same-error": {
     "exit": 1,
     "mode": "file",
@@ -1180,6 +1222,12 @@
     "mode": "run",
     "stderr": "vastra.toml: the program opens libnothing-here.so.1 (nothing-here), which isn't installed\n",
     "stdout": ""
+  },
+  "a-prompt-runs-on-one-platform": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "name error: `storage/read` is only in JavaScript, and this line runs natively\n  | (storage/read \"seen\")\n  |  ^^^^^^^^^^^^\n  = it goes in a platform's :js clause\n",
+    "stdout": "vastra> module app\nvastra> \"cannot open a window: no display\" : String\nvastra> vastra> seen : (-> (Task String))\nvastra> \"never\" : String\nvastra> vastra> \n"
   },
   "a-qualified-name-is-suggested-by-its-own-name": {
     "exit": 1,
@@ -1331,6 +1379,12 @@
     "stderr": "",
     "stdout": "clamped : (-> integer integer1 Int)\nbig : Int\n10 : Int\n4 : Int\n"
   },
+  "a-target-is-native-or-js": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: a target is :native or :js\n --> a-target-is-native-or-js.vas:1:19\n  |\n1 | (ns page (:target :web))\n  |                   ^^^^\n  = for example: (ns my-app (:require [vastra.file :as file]))\n",
+    "stdout": ""
+  },
   "a-task-fails-with-a-file-or-an-http-error": {
     "exit": 0,
     "mode": "run",
@@ -1402,6 +1456,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "told : (-> number a String)\n[\"None\" \"[None]\" \"{:a None}\" \"[]\"] : [String]\neach : (-> [a] [String])\n[\"None\"] : [String]\n"
+  },
+  "a-type-of-one-platform-is-written-where-it-runs": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: `storage/Error` is only in JavaScript, and this line runs natively too\n --> a-type-of-one-platform-is-written-where-it-runs.vas:2:22\n  |\n2 | (fn describe [error::storage/Error] \"storage failed\")\n  |                      ^^^^^^^^^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
+    "stdout": ""
   },
   "a-type-that-cannot-cross-to-ocaml-is-refused": {
     "exit": 1,
@@ -2174,7 +2234,7 @@
   "es-modules-need-javascript": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: JavaScript is imported only where it runs\n --> es-modules-need-javascript.vas:1:18\n  |\n1 | (ns app (:import [dayjs \"dayjs\"]))\n  |                  ^^^^^^^^^^^^^^^\n  = a module that imports one says (:target :js)\n",
+    "stderr": "name error: `dayjs` is only in JavaScript, and this line runs natively too\n --> es-modules-need-javascript.vas:2:19\n  |\n2 | (fn today [] (str dayjs))\n  |                   ^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
     "stdout": ""
   },
   "every-message-has-an-on": {
@@ -2642,7 +2702,7 @@
   "javascript-is-imported-where-it-runs": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: JavaScript is imported only where it runs\n --> javascript-is-imported-where-it-runs.vas:1:19\n  |\n1 | (ns page (:import document))\n  |                   ^^^^^^^^\n  = a module that imports one says (:target :js)\n",
+    "stderr": "name error: JavaScript is imported only where it runs\n --> javascript-is-imported-where-it-runs.vas:1:37\n  |\n1 | (ns page (:target :native) (:import document))\n  |                                     ^^^^^^^^\n  = a module that imports one says (:target :js)\n",
     "stdout": ""
   },
   "json-and-decoders": {
@@ -4478,7 +4538,7 @@
   "storage-needs-the-browser": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: the module vastra.storage runs only on js, not on native\n --> storage-needs-the-browser.vas:1:19\n  |\n1 | (ns app (:require [vastra.storage :as storage]))\n  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stderr": "name error: `storage/read` is only in JavaScript, and this line runs natively too\n --> storage-needs-the-browser.vas:2:14\n  |\n2 | (fn seen [] (storage/read \"seen\"))\n  |              ^^^^^^^^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
     "stdout": ""
   },
   "str-accepts-any-value": {
@@ -4611,6 +4671,18 @@
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this on can never run\n --> the-first-on-that-matches-takes-the-message.vas:5:5\n  |\n5 | (on Inc (set! n 2))\n  |     ^^^\n  = an on before it already takes every message it would\n",
+    "stdout": ""
+  },
+  "the-other-platforms-module-does-not-run": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "no page\n"
+  },
+  "the-other-platforms-module-is-checked": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `+` takes a number, and this is a String\n --> page.vas:2:18\n  |\n2 | (fn size [] (+ 1 \"one\"))\n  |                - ^^^^^ a String\n  |                a number\n  = in argument 2 of `+`\n",
     "stdout": ""
   },
   "the-prompt-changes-another-files-name": {

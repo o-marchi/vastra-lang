@@ -780,11 +780,11 @@ messages.vas
 (on Done unit)
 
 ;;; file: window-events-need-no-on-each
-(ns app (:require [vastra.window :as window]))
+(ns app (:target :native) (:require [vastra.window :as window]))
 (on (window/Press window/Escape) unit)
 
 ;;; file: window-events-cannot-be-sent
-(ns app (:require [vastra.window :as window]))
+(ns app (:target :native) (:require [vastra.window :as window]))
 (on (window/Press window/Escape) unit)
 (send! (window/Press window/Tab))
 
@@ -5771,6 +5771,98 @@ macro natively
 ;;; file: a-macro-runs-on-no-platform
 (macro one [] (platform [:native `1] [:js `2]))
 
+;;; run: a-platforms-clause-uses-its-own-modules
+app.vas
+;;;; file: app.vas
+(ns app
+  (:require [vastra.console :as console] [term :as term] [page :as page :refer [twice]])
+  (:import [os "node:os"]))
+(fn place []
+  (platform
+    [:native term/name]
+    [:js     (let end::String (result/or @os.EOL "?"))
+             (if (= end "\n") (str page/name (twice "!")) "?")]))
+@(console/print @(place))
+; A value's type may be of one platform where nothing names it.
+(let spot (platform [:native None] [:js (Some page/Top)]))
+(fn describe [spot]
+  (match spot
+    [(Some s) (platform [:native "nowhere"] [:js (match s [page/Top "top"] [page/End "end"])])]
+    [None     "none"]))
+@(console/print (describe spot))
+;;;; file: term.vas
+(ns term (:target :native))
+(let name "a terminal")
+;;;; file: page.vas
+(ns page (:target :js) (:require [vastra.console :as console]))
+(type Spot Top End)
+(let name "a page")
+(macro twice [form] `(str ~form ~form))
+;;;; file: in-javascript
+a page!!
+top
+
+;;; file: a-target-is-native-or-js
+(ns page (:target :web))
+
+;;; file: a-type-of-one-platform-is-written-where-it-runs
+(ns app (:require [vastra.storage :as storage]))
+(fn describe [error::storage/Error] "storage failed")
+
+;;; file: a-constructor-of-one-platform-is-matched-where-it-runs
+(ns app (:require [vastra.storage :as storage]))
+(fn describe [error]
+  (match error [storage/QuotaExceeded "full"] [_ "no storage"]))
+
+;;; file: a-macro-of-one-platform-is-used-where-it-runs
+(ns app (:require [vastra.js :as js]))
+(let double (js/callback (fn [n] (* n 2)) [n::Int] [(Err _) 0]))
+
+;;; file: a-name-of-the-other-platform-in-a-clause
+(ns app (:require [vastra.storage :as storage]))
+(fn seen [] (platform [:native (storage/read "seen")] [:js (storage/read "seen")]))
+
+;;; file: a-parameter-may-have-an-imports-name
+(ns app (:import document))
+(fn title [document] (:title document))
+(title {:title "Vastra"})
+
+;;; file: the-other-platforms-module-is-checked
+(ns app (:require [page :as page] [term :as term]))
+(fn size [] (platform [:native (term/size)] [:js (page/size)]))
+;;;; file: page.vas
+(ns page (:target :js))
+(fn size [] (+ 1 "one"))
+;;;; file: term.vas
+(ns term (:target :native))
+(fn size [] 1)
+
+;;; file: a-module-for-javascript-requires-no-native-one
+(ns app (:require [term :as term] [page :as page]))
+;;;; file: page.vas
+(ns page (:target :js) (:require [term :as term]))
+;;;; file: term.vas
+(ns term (:target :native))
+
+;;; run: the-other-platforms-module-does-not-run
+app.vas
+;;;; file: app.vas
+(ns app (:require [vastra.console :as console] [page :as page]))
+@(console/print (platform [:native "no page"] [:js "a page"]))
+;;;; file: page.vas
+(ns page (:target :js) (:require [vastra.console :as console]) (:import document))
+(fn title [] document.title)
+@(console/print "the page starts")
+;;;; file: in-javascript
+a page
+
+;;; repl: a-prompt-runs-on-one-platform
+(ns app (:require [vastra.desktop :as desktop] [vastra.storage :as storage]))
+(desktop/describe-error (desktop/CannotOpen "no display"))
+(storage/read "seen")
+(fn seen [] (platform [:native "never"] [:js (match @(storage/read "seen") [(Ok (Some s)) s] [_ "never"])]))
+@(seen)
+
 ;;; repl: a-redefinition-checks-the-other-platforms-clause
 (fn width [] 80)
 (fn margin [] (platform [:native 1] [:js (/ (width) 2)]))
@@ -5793,12 +5885,18 @@ macro natively
 
 ;;; file: es-modules-need-javascript
 (ns app (:import [dayjs "dayjs"]))
+(fn today [] (str dayjs))
+
+;;; file: a-dot-needs-javascript
+(ns app)
+(fn title [page] page.title)
 
 ;;; file: storage-needs-the-browser
 (ns app (:require [vastra.storage :as storage]))
+(fn seen [] (storage/read "seen"))
 
 ;;; file: native-modules-run-natively
-(ns app (:require [shapes :as shapes]))
+(ns app (:target :native) (:require [shapes :as shapes]))
 (shapes/area 3 4)
 ;;;; file: shapes.vas
 (ns shapes "Runs in the interpreter and native builds." (:target :native))
@@ -5818,7 +5916,7 @@ person.name
 (name. person)
 
 ;;; file: javascript-is-imported-where-it-runs
-(ns page (:import document))
+(ns page (:target :native) (:import document))
 
 ;;; file: an-import-is-a-name-or-a-module
 (ns page (:target :js) (:import [document]))
@@ -5854,7 +5952,7 @@ read.vas
 (ocaml first (-> (Option Int) Int) "Option.get")
 
 ;;; file: a-desktop-window-shows-a-page
-(ns d (:require [vastra.desktop :as desktop]))
+(ns d (:target :native) (:require [vastra.desktop :as desktop]))
 desktop/open
 (desktop/describe-error (desktop/CannotOpen "no display to open it on"))
 
@@ -5863,7 +5961,8 @@ window.vas
 ;;;; file: window.vas
 ; The frames run once the file has: each goes to the handlers, then the view
 ; is drawn, with too few pixels, which is fine. Closing the window ends them.
-(ns app (:require [vastra.window :as window] [vastra.console :as console]))
+(ns app (:target :native)
+  (:require [vastra.window :as window] [vastra.console :as console]))
 (let frames 0)
 (let screen @(result/or-stop @(window/open {:width 4 :height 3})
                              window/describe-error))
@@ -5879,7 +5978,8 @@ window.vas
 window.vas
 ;;;; file: window.vas
 ; The view gives the file's vector, which the window reads as it is.
-(ns app (:require [vastra.window :as window] [vastra.console :as console]))
+(ns app (:target :native)
+  (:require [vastra.window :as window] [vastra.console :as console]))
 (let frame {:pixels (repeat 12 (to-u32 0)) :n 0})
 (let screen @(result/or-stop @(window/open {:title "frames" :width 4 :height 3 :scale 2})
                              window/describe-error))
@@ -5895,7 +5995,8 @@ window.vas
 ;;;; file: window.vas
 ; picture makes a vector each call: as the view draws, in its storage of the
 ; frame before; called by the handler, anew, so what the handler keeps stays.
-(ns app (:require [vastra.window :as window] [vastra.console :as console]))
+(ns app (:target :native)
+  (:require [vastra.window :as window] [vastra.console :as console]))
 (let frames 0)
 (let kept [])
 (fn picture [n]

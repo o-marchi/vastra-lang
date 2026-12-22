@@ -2,6 +2,7 @@
 ;; node_modules there.
 
 (ns imports
+  (:target :js)
   (:require [vastra.js :as js] [vastra.html :as html :refer [html]])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]))
 

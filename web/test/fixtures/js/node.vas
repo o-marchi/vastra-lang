@@ -1,4 +1,5 @@
 (ns node
+  (:target :js)
   (:require [vastra.js :as js]
             [vastra.console :as console])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]

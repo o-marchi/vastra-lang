@@ -291,29 +291,39 @@ let rec changes e =
 
 let is_type n = String.contains n '/' || (n <> "" && n.[0] >= 'A' && n.[0] <= 'Z')
 
+(* A global name used: where, by code of which macro, and in which platform's clause. *)
+type use = { used : string; at : span; by : string option; clause : string option }
+
 (* The types a type as written names. *)
-let rec type_names (node : Reader.node) =
+let rec type_uses (node : Reader.node) =
   match node.form with
-  | Symbol n when is_type n -> [ n ]
-  | List items | Vector items -> List.concat_map type_names items
-  | Map entries -> List.concat_map (fun (_, v) -> type_names v) entries
+  | Symbol used when is_type used ->
+      [ { used; at = node.span; by = node.origin; clause = None } ]
+  | List items | Vector items -> List.concat_map type_uses items
+  | Map entries -> List.concat_map (fun (_, v) -> type_uses v) entries
   | _ -> []
 
-(* The global names an expression uses: names not bound inside it. *)
-let references e =
-  let found = Hashtbl.create 16 in
-  let note n = Hashtbl.replace found n () in
+let type_names node = List.map (fun u -> u.used) (type_uses node)
+
+(* The global names an expression uses, those not bound inside it: the first use of
+   each in each platform's clause. *)
+let uses e =
+  let found = Hashtbl.create 16 and clause = ref None in
+  let note u =
+    if not (Hashtbl.mem found (u.used, !clause)) then
+      Hashtbl.add found (u.used, !clause) { u with clause = !clause }
+  in
   (* So are the types written on its names: code checked against a type
      is checked again when the type changes, as when a name does. *)
-  let written w = Option.iter (fun w -> List.iter note (type_names w)) w in
+  let written w = Option.iter (fun w -> List.iter note (type_uses w)) w in
   (* A constructor in a pattern is a reference too: a type that gains one
      breaks the match. *)
   let rec pat_names p =
     written p.written;
     match p.pat with
     | PVar n -> [ n ]
-    | PCtor (c, ps) ->
-        note c;
+    | PCtor (used, ps) ->
+        note { used; at = p.pat_span; by = None; clause = None };
         List.concat_map pat_names ps
     | PVector ps -> List.concat_map pat_names ps
     | PMap { parts; _ } -> List.concat_map (fun (_, p) -> pat_names p) parts
@@ -322,7 +332,9 @@ let references e =
   let rec go bound e =
     let go' = go bound in
     match e.kind with
-    | Var n -> if not (List.mem n bound) then note n
+    | Var used ->
+        if not (List.mem used bound) then
+          note { used; at = e.span; by = e.origin; clause = None }
     | Int _ | Hex _ | Float _ | Bool _ | Str _ | Keyword _ | Pass -> ()
     | Vector es -> List.iter go' es
     | Record fs -> List.iter (fun (_, v) -> go' v) fs
@@ -373,8 +385,12 @@ let references e =
         go' scrutinee;
         List.iter (fun (p, body) -> go (pat_names p @ bound) body) clauses
     | Platform { native; js; _ } ->
+        let outer = !clause in
+        clause := Some "native";
         go' native;
-        go' js
+        clause := Some "js";
+        go' js;
+        clause := outer
     | Call { func; args } ->
         go' func;
         List.iter go' args
@@ -389,7 +405,9 @@ let references e =
         quasi q
   in
   go [] e;
-  Hashtbl.fold (fun n () acc -> n :: acc) found [] |> List.sort compare
+  Hashtbl.fold (fun _ u acc -> u :: acc) found []
+
+let references e = List.sort_uniq compare (List.map (fun u -> u.used) (uses e))
 
 (* A type as written, with the names of its types mapped by [f]. *)
 let rec rename_type f (node : Reader.node) =

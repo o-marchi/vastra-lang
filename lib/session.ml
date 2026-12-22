@@ -63,6 +63,9 @@ type state = {
   suspended : suspension list;
   macros : macro Env.t;
   loaded : string list; (* modules *)
+  only : string list Env.t;
+      (* the platforms that have what not all do: a module, as "vastra.js/", and a
+         name it imports *)
   changers : string list Env.t; (* each file's names its code set!s *)
   handled : (string option * Ast.pattern) list;
       (* the patterns of the page's handlers, in order, and where they come from *)
@@ -88,6 +91,9 @@ type t = {
          so an expression's task is shown as what it gives and its type is kept
          for *1, as it would run here *)
   mutable loading : string list; (* the modules being loaded, the innermost first *)
+  mutable aside : bool;
+      (* the one being loaded is the other platform's: it is checked, and is not in
+         the program *)
   mutable expressions : (string option * string) list;
       (* the text of the user's top-level expressions in the last accepted submission,
          each with the file it is in (None at the prompt) *)
@@ -208,7 +214,7 @@ let rec note_copies ?from s st (top : Ast.top) =
     | Some (d : definition) -> (d.source, not d.user, Option.map fst d.at)
     | None -> (s.source, s.trusted, Option.map fst s.file)
   in
-  let file = Option.value file ~default:"" in
+  let file = Option.value file ~default:"" and aside = s.aside in
   (* Gives whether it changed what the forms found; [again], on a pass over
      all of them, where each summary only grows, so the passes end. *)
   let work ~again =
@@ -252,7 +258,7 @@ let rec note_copies ?from s st (top : Ast.top) =
             (x, List.sort compare ((p, why) :: had)) :: List.remove_assoc x s.shares))
       shares;
     let listed (c : Copies.listed) = (file, line c.at.start, c.says) in
-    if not trusted then s.copies <- List.map listed found @ s.copies;
+    if not (trusted || aside) then s.copies <- List.map listed found @ s.copies;
     !changed
   in
   match top with
@@ -725,18 +731,22 @@ let let_name (node : Reader.node) =
       Some x
   | _ -> None
 
-(* The global names a form refers to. *)
-let refers (top : Ast.top) =
-  let exprs = List.concat_map Ast.references in
+(* The global names a form uses. *)
+let uses (top : Ast.top) =
   match top with
-  | Def { value; _ } -> exprs [ value ]
-  | Expr e | On { handler = e; _ } -> exprs [ e ]
-  | View v -> exprs [ v.place; v.draw ]
-  | Macro m -> exprs [ m.body ]
+  | Def { name; value; _ } ->
+      List.concat_map Ast.type_uses (Option.to_list name.written) @ Ast.uses value
+  | Expr e | On { handler = e; _ } -> Ast.uses e
+  | View v -> Ast.uses v.place @ Ast.uses v.draw
+  | Macro m -> Ast.uses m.body
   | Type { ctors; shape; _ } ->
-      List.concat_map Ast.type_names
+      List.concat_map Ast.type_uses
         (Option.to_list shape @ List.concat_map (fun (c : Ast.ctor) -> c.fields) ctors)
-  | Native _ | Ns _ -> []
+  | Native { ty; _ } -> Ast.type_uses ty
+  | Ns _ -> []
+
+let refers top =
+  List.sort_uniq compare (List.map (fun (u : Ast.use) -> u.used) (uses top))
 
 (* Where [name] is used in [e], to point at. *)
 let rec use_of name (e : Ast.expr) =
@@ -799,39 +809,96 @@ let exprs = function
   | View v -> [ v.place; v.draw ]
   | Type _ | Native _ | Ns _ -> []
 
+(* A form that ran, kept for Compile. *)
+let traced s entry =
+  if not s.aside then s.trace <- Option.map (fun t -> entry :: t) s.trace
+
+(* Whether code is only checked: all of it, or the other platform's. *)
+let only_checked s = s.check_only || s.aside
+
+(* The platforms that have a global. *)
+let found_on st name =
+  let module_ =
+    match String.index_opt name '/' with
+    | Some i -> String.sub name 0 (i + 1)
+    | None -> name
+  in
+  match (Env.find_opt name st.only, Env.find_opt module_ st.only) with
+  | Some on, _ | None, Some on -> on
+  | None, None -> Infer.platforms
+
+(* A name that one platform has is used only by code that runs just there: the clause
+   of a platform, a module that says its target, or what is typed at a prompt. *)
+let own_platform s st top =
+  let here = if s.file = None then [ s.platform ] else st.env.scope.runs_on in
+  let runs (u : Ast.use) = Option.fold u.clause ~none:here ~some:(fun p -> [ p ]) in
+  let away (u : Ast.use) =
+    let on = found_on st u.used in
+    not (List.for_all (fun p -> List.mem p on) (runs u))
+  in
+  let place (u : Ast.use) = (u.at.start, u.at.stop, u.used) in
+  let first a b = compare (place a) (place b) in
+  match List.sort first (List.filter away (uses top)) with
+  | [] -> ()
+  | u :: _ ->
+      let on = List.hd (found_on st u.used) and shared = List.length (runs u) > 1 in
+      let line =
+        Printf.sprintf "this line runs %s%s"
+          (if on = "js" then "natively" else "in JavaScript")
+          (if shared then " too" else "")
+      in
+      let name =
+        match u.by with
+        | Some m when found_on st (resolve st m) <> Infer.platforms -> m
+        | _ -> u.used
+      in
+      let rec dotted (e : Ast.expr) =
+        match e.kind with
+        | Call { func; args = { kind = Var owner; _ } :: path :: _ }
+          when func.origin = Some "." && func.span = u.at ->
+            Some (Infer.by_keys func (short st owner) path)
+        | _ -> List.find_map dotted (Ast.children e)
+      in
+      (match if u.by = Some "." then List.find_map dotted (exprs top) else None with
+      | Some by_keys ->
+          Diagnostic.make ~why:"javascript" Name u.at
+            ("a dot reaches into JavaScript, and " ^ line)
+          |> by_keys
+      | None ->
+          Diagnostic.make ~why:"platform" Name u.at
+            (Printf.sprintf "`%s` is only %s, and %s" (short st name)
+               (if on = "js" then "in JavaScript" else "native")
+               line))
+      |> Diagnostic.note
+           (if shared then
+              Printf.sprintf
+                "put it in a platform's :%s clause, or say (:target :%s) in the ns" on on
+            else Printf.sprintf "it goes in a platform's :%s clause" on)
+      |> Diagnostic.fail
+
 (* A top-level form, analyzed, run: [text] is its source. *)
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
-  let st = reaching s st top in
   (match top with
-  | Expr _ when not s.trusted ->
+  | Expr _ when not (s.trusted || s.aside) ->
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
   | _ -> ());
   let st', outcome = run_top s st text node top in
   (match top with Native _ | Macro _ -> note_copies s st' top | _ -> ());
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
-  Option.iter (fun t -> s.trace <- Some ((ran st st' top, outcome, shown) :: t)) s.trace;
+  traced s (ran st st' top, outcome, shown);
   (st', outcome)
 
 (* A dotted name reaches into JavaScript through vastra.js, which a file that writes
    one need not require. *)
 and reaching s st top =
-  let rec dot (e : Ast.expr) =
-    match e.kind with
-    | Call { func = { origin = Some "."; _ } as func; args = owner :: path :: _ } -> (
-        match owner.kind with Var n -> Some (func, short st n, path) | _ -> None)
-    | _ -> List.find_map dot (Ast.children e)
-  in
-  match List.find_map dot (exprs top) with
+  match List.find_opt (fun (u : Ast.use) -> u.by = Some ".") (uses top) with
   | None -> st
-  | Some ({ span; _ }, _, _) when s.platform = "js" ->
-      require s st { module_ = "vastra.js"; alias = None; refer = []; at = span }
-  | Some (func, owner, path) ->
-      Diagnostic.make ~why:"javascript" Name func.span
-        "a dot reaches into JavaScript, and this runs without it"
-      |> Infer.by_keys func owner path
-      |> Diagnostic.note "a module that reaches JavaScript says (:target :js)"
-      |> Diagnostic.fail
+  | Some { at; _ } ->
+      let scope = st.env.scope in
+      let everywhere = with_scope st { scope with runs_on = Infer.platforms } in
+      let js = { Ast.module_ = "vastra.js"; alias = None; refer = []; at } in
+      with_scope (require s everywhere js) scope
 
 and run_top s st text node top =
   match top with
@@ -848,11 +915,11 @@ and run_top s st text node top =
               (Diagnostic.make Type name.name_span
                  "an OCaml value takes and gives Float, Int, String, Bool, Unit, \
                   or vectors of them")
-        | Some _, _ when s.check_only -> Value.Unit
+        | Some _, _ when only_checked s -> Value.Unit
         | Some (path, packages), _ -> !Ocaml_calls.load ~name:name ~path ~packages ty
         | None, Some v -> v
         (* Checking for `vastra build`: the target provides the implementation. *)
-        | None, None when s.check_only -> Value.Unit
+        | None, None when only_checked s -> Value.Unit
         | None, None ->
             Diagnostic.fail
               (Diagnostic.make ~why:"bug" Name name.name_span
@@ -867,7 +934,7 @@ and run_top s st text node top =
   | Def { name; value; _ } ->
       once s st name;
       (match value.kind with
-      | Run _ when not s.run_tasks ->
+      | Run _ when not (s.run_tasks || s.aside) ->
           Diagnostic.fail
             (Diagnostic.make ~why:"vastra-file" Command value.span
                (Printf.sprintf
@@ -902,7 +969,7 @@ and run_top s st text node top =
         owned s st "the type of" name.name name.name_span [];
       let after = if changed then new_version st name.name else st in
       let fn = match value.kind with Fn _ -> true | _ -> false in
-      let skip = (not fn) && s.check_only in
+      let skip = (not fn) && only_checked s in
       (* Saving a file restarts the lines that changed, and the values computed
          from one that restarts, through the functions they call too. A value
          on a line that didn't keeps what it holds, what set! gave included;
@@ -934,10 +1001,11 @@ and run_top s st text node top =
       in
       (* A function on a line that didn't change is the same, and so is a value
          made again only for its new type. *)
-      if not (same_line || (fn && same_text)) then s.fresh <- name.name :: s.fresh;
+      if not (s.aside || same_line || (fn && same_text)) then
+        s.fresh <- name.name :: s.fresh;
       (match (kept, value.kind, s.file) with
       | None, (Fn _), _ | _, _, None -> ()
-      | None, _, Some _ when Option.is_some previous ->
+      | None, _, Some _ when Option.is_some previous && not s.aside ->
           s.restarted <- s.restarted @ [ short st name.name ]
       | _ -> ());
       let v =
@@ -986,12 +1054,14 @@ and run_top s st text node top =
       ( remember s st name.name top text (Ast.references body) node.span,
         Declared ("macro " ^ short st name.name) )
   | Ns { name; requires; targets; imports } ->
-      if targets <> [] && not (List.mem s.platform targets) then
+      if targets <> [] && not (List.mem s.platform targets || s.aside) then
         Diagnostic.fail
           (Diagnostic.make ~why:"modules" Name node.span
              (Printf.sprintf "the module %s runs only on %s, not on %s" name
                 (String.concat ", " targets) s.platform));
-      let st = with_scope st { module_ = Some name; aliases = []; refers = [] } in
+      let runs_on = if targets = [] then Infer.platforms else targets in
+      let scope = { Infer.module_ = Some name; runs_on; aliases = []; refers = [] } in
+      let st = with_scope st scope in
       let st = List.fold_left (require s) st requires in
       (List.fold_left (import s) st imports, Declared ("module " ^ name))
   (* A handler and a view: made now, and given to the runtime when the
@@ -1002,7 +1072,7 @@ and run_top s st text node top =
         (match scheme.ty with
         | Fun ([ Con (e, []) ], _, _) -> e = Infer.type_key st.env "vastra.window/Event"
         | _ -> false);
-      if not s.check_only then (
+      if not (only_checked s) then (
         let handler = Ast.rename (key st) o.handler in
         let handle = Eval.eval (evaluator s node.span) handler [] in
         let from = Option.map fst s.file in
@@ -1011,14 +1081,14 @@ and run_top s st text node top =
       (st, Declared ("on " ^ o.shown))
   | View v ->
       let _, st = checked s st top text node.span in
-      if not s.check_only then (
+      if not (only_checked s) then (
         let eval e = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
         let place = eval v.place and draw = eval v.draw in
         s.views <- s.views @ [ { Value.at = Option.map fst s.file; place; draw } ]);
       (st, Declared ("view " ^ v.shown))
   (* `vastra FILE` runs no tasks: the one an @ would run is shown. *)
   | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
-  | Expr e when s.check_only || s.definitions_only ->
+  | Expr e when only_checked s || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
       dropped s st scheme node.span ~runs:(match e.kind with Run _ -> true | _ -> false);
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
@@ -1152,6 +1222,8 @@ and run_nodes s st source nodes =
     | Some t -> t
     | None ->
         let t = analyze s !st nodes.(i) in
+        st := reaching s !st t;
+        own_platform s !st t;
         tops.(i) <- Some t;
         t
   in
@@ -1163,7 +1235,7 @@ and run_nodes s st source nodes =
         match Hashtbl.find_opt index x with
         | Some (j, hoist) when j <> i && not (finished j) -> Some (x, j, hoist)
         | _ -> None)
-      (List.sort_uniq compare (refers (top i)))
+      (refers (top i))
   in
   (* The forms [root] needs, in an order they can run in, itself last, and a
      let among them that hasn't run: its name, its form, and the form that
@@ -1219,8 +1291,7 @@ and run_nodes s st source nodes =
             (fun j outcome ->
               finish j outcome;
               let shown = (not s.trusted) && s.loading = [] in
-              let entry = (top j, outcome, shown) in
-              Option.iter (fun t -> s.trace <- Some (entry :: t)) s.trace)
+              traced s (top j, outcome, shown))
             members done_
       | _ ->
           List.iter
@@ -1295,7 +1366,7 @@ and run_nodes s st source nodes =
 
 (* An ES module, or what the platform has, named in this module as a js/Value. *)
 and import s st (i : Ast.import) =
-  if s.platform <> "js" then
+  if not (List.mem "js" st.env.scope.runs_on) then
     Diagnostic.fail
       (Diagnostic.make ~why:"modules" Name i.import_at
          "JavaScript is imported only where it runs"
@@ -1307,7 +1378,9 @@ and import s st (i : Ast.import) =
   let value = Value.Unit in
   let span = i.import_at in
   let ty = { Reader.form = Symbol "vastra.js/Value"; span; origin = None } in
-  set_value s st (qualify st i.local) (Infer.native_scheme st.env ty) value
+  let name = qualify st i.local in
+  let st = { st with only = Env.add name [ "js" ] st.only } in
+  set_value s st name (Infer.native_scheme st.env ty) value
 
 (* Brings a module into scope, loading it first if needed. *)
 and require s st (r : Ast.require) =
@@ -1324,7 +1397,12 @@ and require s st (r : Ast.require) =
            (if List.length loop = 2 then
               "move what both need into a third file that both require"
             else "move what they share into another file that they all require")));
-  let st = if List.mem r.module_ st.loaded then st else load s st r in
+  let st =
+    if List.mem r.module_ st.loaded then (
+      meets st r (found_on st (r.module_ ^ "/"));
+      st)
+    else load s st r
+  in
   let refer n =
     let q = r.module_ ^ "/" ^ n in
     if not (defined st q) then
@@ -1340,6 +1418,15 @@ and require s st (r : Ast.require) =
   in
   with_scope st
     { st.env.scope with aliases; refers = List.map refer r.refer @ st.env.scope.refers }
+
+(* A module that never runs where the one requiring it does is refused. *)
+and meets st (r : Ast.require) on =
+  let here = st.env.scope.runs_on in
+  if not (List.exists (fun p -> List.mem p on) here) then
+    let on = String.concat ", " on and here = String.concat ", " here in
+    Diagnostic.fail
+      (Diagnostic.make ~why:"modules" Name r.at
+         (Printf.sprintf "the module %s runs only on %s, not on %s" r.module_ on here))
 
 (* A module comes from the standard library, or from a file under the
    program's directory: the module a.b-c is a/b-c.vas. *)
@@ -1358,28 +1445,32 @@ and load s st (r : Ast.require) =
               |> Diagnostic.note ("looked in the standard library and for " ^ path)))
   in
   let outer = st.env.scope in
-  let st =
-    {
-      (with_scope st { module_ = Some r.module_; aliases = []; refers = [] }) with
-      loaded = r.module_ :: st.loaded;
-    }
-  in
   let in_file (d : Diagnostic.t) =
     if d.file = None then { d with file = Some (origin, source) } else d
   in
-  (* A module for another platform is refused at the require, before it runs. *)
-  (match Reader.read_all source with
-  | Ok (first :: _) -> (
-      match Analyze.analyze_top ~trusted:true first with
-      | Ns { targets; _ } when targets <> [] && not (List.mem s.platform targets) ->
-          Diagnostic.fail
-            (Diagnostic.make ~why:"modules" Name r.at
-               (Printf.sprintf "the module %s runs only on %s, not on %s" r.module_
-                  (String.concat ", " targets) s.platform))
-      | _ -> ()
-      | exception Diagnostic.Error _ -> ())
-  | _ -> ());
+  let runs_on =
+    match Reader.read_all source with
+    | Ok (first :: _) -> (
+        match Analyze.analyze_top ~trusted:true first with
+        | Ns { targets = _ :: _ as targets; _ } -> targets
+        | _ | (exception Diagnostic.Error _) -> Infer.platforms)
+    | _ -> Infer.platforms
+  in
+  meets st r runs_on;
+  let st =
+    {
+      (with_scope st
+         { module_ = Some r.module_; runs_on; aliases = []; refers = [] })
+      with
+      loaded = r.module_ :: st.loaded;
+      only =
+        (if List.length runs_on = 1 then Env.add (r.module_ ^ "/") runs_on st.only
+         else st.only);
+    }
+  in
   let was_trusted = s.trusted and was_file = s.file and was_source = s.source in
+  let was_aside = s.aside in
+  s.aside <- not (List.mem s.platform runs_on);
   s.trusted <- Option.is_some (Stdlib_sources.find r.module_);
   s.loading <- r.module_ :: s.loading;
   s.file <- Some (origin, source);
@@ -1393,12 +1484,14 @@ and load s st (r : Ast.require) =
           fst (run_nodes s st source nodes)
     with Diagnostic.Error d ->
       s.trusted <- was_trusted;
+      s.aside <- was_aside;
       s.loading <- List.tl s.loading;
       s.file <- was_file;
       s.source <- was_source;
       raise (Diagnostic.Error (in_file d))
   in
   s.trusted <- was_trusted;
+  s.aside <- was_aside;
   s.loading <- List.tl s.loading;
   s.file <- was_file;
   s.source <- was_source;
@@ -1469,14 +1562,14 @@ let rec restore s st =
       let value =
         match top with
         | Def ({ name; value = { kind = Fn _; _ } as e; _ } as d) ->
+            s.aside <- not (List.mem s.platform (found_on st x.name));
             note_copies ~from:(Env.find x.name st.defs) s st top;
             let e = running st st e in
             let top =
               Ast.Def { d with name = { name with name = key st x.name }; value = e }
             in
-            Option.iter
-              (fun t -> s.trace <- Some ((top, Declared "", false) :: t))
-              s.trace;
+            traced s (top, Declared "", false);
+            s.aside <- false;
             Eval.eval_def (evaluator s x.cause_span) x.name e
         | _ -> !(Env.find (key st x.name) st.values)
       in
@@ -1677,6 +1770,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?file s source =
   Eval.source := None;
   s.file <- Option.map (fun f -> (f, source)) file;
   s.source <- source;
+  s.aside <- false;
   let state = s.state and expressions = s.expressions in
   s.expressions <- [];
   s.changed <- [];
@@ -1771,6 +1865,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       suspended = [];
       macros = Env.empty;
       loaded = [];
+      only = Env.empty;
       changers = Env.empty;
       handled = [];
       ahead = [];
@@ -1807,6 +1902,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       why = None;
       results = [];
       loading = [];
+      aside = false;
       width = None;
       worked = Hashtbl.create 64;
       copies = [];

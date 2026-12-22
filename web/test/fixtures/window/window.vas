@@ -1,1 +1,1 @@
-(ns app (:require [vastra.window :as window]))
+(ns app (:target :js) (:require [vastra.window :as window]))

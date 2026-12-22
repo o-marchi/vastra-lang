@@ -19,9 +19,14 @@ type typedef = {
   holds_itself : bool; (* a named map that holds itself is kept as its name (D85) *)
 }
 
-(* The module being defined, and the names it brought in with :require. *)
+(* The platforms code runs on, unless it says otherwise. *)
+let platforms = [ "native"; "js" ]
+
+(* The module being defined, the platforms it runs on, and the names it brought in
+   with :require. *)
 type scope = {
   module_ : string option;
+  runs_on : string list;
   aliases : (string * string) list;
   refers : (string * string) list;
 }
@@ -112,7 +117,7 @@ let empty_env =
         ]);
     ctors = Env.empty;
     suspended = Env.empty;
-    scope = { module_ = None; aliases = []; refers = [] };
+    scope = { module_ = None; runs_on = platforms; aliases = []; refers = [] };
     type_versions = Env.empty;
     unknowns = Ints.empty;
     changing = Env.empty;
@@ -2906,12 +2911,12 @@ and infer_kind c expected (e : Ast.expr) =
       later c (fun () ->
           e.kind <- chosen.kind;
           e.span <- chosen.span;
+          e.origin <- chosen.origin;
           e.typed <- chosen.typed);
       let first, second = if only = Some "native" then (js, native) else (native, js) in
       let t = infer ?expected c first in
       unify_at c t (infer ?expected c second) second.span (Platforms only);
       t
-          e.origin <- chosen.origin;
   | Pass -> fresh c
   | Match { scrutinee; clauses } ->
       let all = List.map (fun (p, body) -> (meaning c p, body)) clauses in
