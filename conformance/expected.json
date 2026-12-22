@@ -1439,6 +1439,12 @@
     "stderr": "",
     "stdout": "low-byte : (-> integer integer)\nchannel : (-> {:rgb Int} Int Int)\n52 : Int\n255 : Int\n0 : Int\n209 : Int\n256 : Int\n2 : Int\n"
   },
+  "an-ocaml-expression-is-called-whole": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "add : (-> Int Int Int)\n5 : Int\n"
+  },
   "an-ocaml-value-of-another-type-is-refused": {
     "exit": 1,
     "mode": "file",

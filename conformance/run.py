@@ -188,6 +188,7 @@ NATIVE_ONLY = {
     "an-exception-in-ocaml-stops-the-program",
     "an-ocaml-value-of-another-type-is-refused",
     "a-type-that-cannot-cross-to-ocaml-is-refused",
+    "an-ocaml-expression-is-called-whole",
     "a-project-stops-without-a-library-its-program-opens",  # JavaScript opens none
 }
 

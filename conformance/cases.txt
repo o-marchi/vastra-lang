@@ -4840,6 +4840,10 @@ pi
 (map cube-root [8.0 1000.0])
 cube-root
 
+;;; file: an-ocaml-expression-is-called-whole
+(ocaml add (-> Int Int Int) "fun a b -> a + b")
+(add 2 3)
+
 ;;; run: an-exception-in-ocaml-stops-the-program
 read.vas
 ;;;; file: read.vas

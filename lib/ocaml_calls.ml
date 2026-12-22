@@ -57,7 +57,7 @@ let value name path (ps, r, fn) =
   else
     let args = List.mapi (fun i _ -> p "a%d" i) ps in
     let call =
-      p "(%s %s)" path
+      p "((%s) %s)" path
         (if ps = [] then "()" else String.concat " " (List.map2 to_ocaml ps args))
     in
     p

@@ -4941,7 +4941,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               List.map (fun (a, k) -> p "(%s : %s)" a (ocaml_type (rep k))) args
             in
             let call =
-              p "(%s %s)" path (params (List.map (fun (a, k) -> into k a) args))
+              p "((%s) %s)" path (params (List.map (fun (a, k) -> into k a) args))
             in
             Hashtbl.replace reps name.name (f, RFn (List.map rep ps, rep r));
             Hashtbl.replace values name.name g;
