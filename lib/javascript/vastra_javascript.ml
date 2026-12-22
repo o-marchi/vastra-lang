@@ -955,7 +955,12 @@ let program ~show ?(typed = []) ?entry path source =
   in
   let members keys = String.concat "" (List.map (function Key (k, _) -> member k | At _ -> "") keys) in
   (* A body's value is returned; unit needs none, and nothing at the end. *)
-  let returns v = if v = "undefined" then [ "return;" ] else [ p "return %s;" v ] in
+  let returns v =
+    if v = "undefined" then [ "return;" ]
+    else if String.starts_with ~prefix:"yield " v then
+      [ p "return %s(%s);" (native "tail") (String.sub v 6 (String.length v - 6)) ]
+    else [ p "return %s;" v ]
+  in
   let ending lines = match List.rev lines with "return;" :: rest -> List.rev rest | _ -> lines in
 
   (* The program's functions defined once, by name. *)
