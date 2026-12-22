@@ -1698,18 +1698,24 @@ let program ~show ?(typed = []) ?entry path source =
       | Some (Types.Con ("Dict", [ k; v ])) ->
           p "(d) => \"{\" + d.entries.map((e) => %s + \" \" + %s).join(\", \") + \"}\"" (apply (with_quotes k) "e[0]")
             (apply (with_quotes v) "e[1]")
-      | Some (Types.Record row) ->
-          p "(r) => %s(r, { %s })" (native "show-record")
-            (String.concat ", " (List.map (fun (k, t) -> p "%s: %s" (key k) (with_quotes t)) (Types.fields row)))
-      | Some (Types.Con (k, args) as t) when (match Infer.Env.find_opt k s.state.env.types with Some d -> d.ctors <> [] | None -> false) ->
-          constructed k args t
+      | Some (Types.Record row) -> "(r) => " ^ record row "r"
+      | Some (Types.Con (k, args) as t)
+        when match Infer.Env.find_opt k s.state.env.types with
+             | Some d -> d.ctors <> [] || d.holds_itself
+             | None -> false ->
+          helper k args t
       (* A value of a type nothing fixed is never made: an empty vector's, None's. *)
       | Some (Types.Var _ | Types.Gen _ | Types.Unknown _) -> "String"
       | Some t -> fail ("printing a " ^ Types.show_with (Types.namer ()) t)
       | None -> fail "printing a value of a type the printer does not know"
     and with_quotes t = match t with Types.Con ("String", []) -> native "quote" | t -> show (Some t)
-    (* A constructed value: (Some "Ana"), None. *)
-    and constructed k args t =
+    and record row v =
+      let field (k, t) = p "%s: %s" (key k) (with_quotes t) in
+      let fields = String.concat ", " (List.map field (Types.fields row)) in
+      p "%s(%s, { %s })" (native "show-record") v fields
+    (* A value that may hold more of its type: a constructed one, as (Some "Ana") or
+       None, or a named map that holds itself. *)
+    and helper k args t =
       let id = (names, Types.show_with (Types.namer ()) t) in
       match Hashtbl.find_opt show_helpers id with
       | Some js -> js
@@ -1730,7 +1736,12 @@ let program ~show ?(typed = []) ?entry path source =
           let inside = !mine in
           mine := true;
           (* Made before it is added: making it can add the helpers it calls. *)
-          let code = p "function %s(v) {\n%s\n}" js (block (List.map case d.ctors)) in
+          let lines =
+            match Option.map (given args) d.shape with
+            | Some (Types.Record row) -> [ p "return %s;" (record row "v") ]
+            | _ -> List.map case d.ctors
+          in
+          let code = p "function %s(v) {\n%s\n}" js (block lines) in
           helper_code := code :: !helper_code;
           mine := inside;
           js

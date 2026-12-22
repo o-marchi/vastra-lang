@@ -839,6 +839,12 @@
     "stderr": "",
     "stdout": "after {:n 2}\ngot {:n 1}\n"
   },
+  "a-map-that-holds-itself-prints": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type (Tree a)\noak : (Tree String)\n{:value \"oak\", :children [{:value \"acorn\", :children []}]} : (Tree String)\n\"[{:value \\\"oak\\\", :children [{:value \\\"acorn\\\", :children []}]}]\" : String\ntype (Swap a b)\nswap : (Swap Float String)\n{:swap {:one 1.0, :two \"a\", :next (Some {:one \"b\", :two 2.0, :next None})}} : {:swap (Swap Float String)}\n"
+  },
   "a-map-written-in-place-is-read-in-the-order-written": {
     "exit": 0,
     "mode": "file",

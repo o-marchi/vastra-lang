@@ -4012,6 +4012,15 @@ unless
 (type (Drawer item) {:item item :folder (Option (Folder item))}) (type (Folder of) {:drawers [(Drawer {:tag of})]})
 (type (Folder of) {:tree (Tree [of])})
 
+;;; file: a-map-that-holds-itself-prints
+(type (Tree a) {:value a :children [(Tree a)]})
+(let oak::(Tree _) {:value "oak" :children [{:value "acorn" :children []}]})
+oak
+(str [oak])
+(type (Swap a b) {:one a :two b :next (Option (Swap b a))})
+(let swap::(Swap _ _) {:one 1.0 :two "a" :next (Some {:one "b" :two 2.0 :next None})})
+{:swap swap}
+
 ;;; file: written-type-disagrees-with-the-value
 (let count::Int "three")
 
