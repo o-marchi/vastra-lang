@@ -1257,14 +1257,14 @@ let unify_at c expected found span site =
       (match walked with Some d -> d | None -> explain c e expected found span site)
 
 (* A name that begins a group of names (task for task/map) lists the group. *)
-let unknown env phase what name span candidates =
+let unknown ?(otherwise = Fun.id) env phase what name span candidates =
   let name = shown env name and candidates = List.map (shown env) candidates in
   let d = Diagnostic.make ~why:"unknown-name" phase span
             (Printf.sprintf "unknown %s `%s`" what name) in
   let d =
     match Diagnostic.suggest name candidates with
     | Some s -> Diagnostic.fix (Edit (span, Diagnostic.rename name s)) d
-    | None -> d
+    | None -> otherwise d
   in
   let group = List.filter (String.starts_with ~prefix:(name ^ "/")) candidates in
   let shown = List.filteri (fun i _ -> i < 8) group in
@@ -1611,16 +1611,27 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) env var
            tail)
   | _ -> fail "expected a type here"
 
-(* A written type: each lowercase name in it is a variable, which
-   inference fills in and number or the like constrains, and each _ one of its
-   own. *)
-let written_type c w =
+(* A written type: each _ in it is a type of its own, which inference finds,
+   and number or the like one type of those that can do what it says. *)
+let written_type c (w : Reader.node) =
   let vars = Hashtbl.create 2 in
-  let var v _ =
-    match Hashtbl.find_opt vars v with
-    | Some t when v <> "_" -> t
-    | _ ->
-        let t = fresh ?constr:(List.assoc_opt v constraints) c in
+  let missing v span =
+    let otherwise d =
+      let part = String.length v = 1 && w.span <> span in
+      (if part then Diagnostic.fix (Edit (span, fun _ -> Some "_")) d else d)
+      |> Diagnostic.note
+           "a type is written with types that exist, and _ for a part left open"
+    in
+    unknown ~otherwise c.env Name "type" v span
+      (List.map fst constraints @ List.map fst (Env.bindings c.env.types))
+  in
+  let var v span =
+    match (Hashtbl.find_opt vars v, List.assoc_opt v constraints) with
+    | Some t, _ -> t
+    | None, None when v = "_" -> fresh c
+    | None, None when v <> "->?" -> missing v span
+    | None, constr ->
+        let t = fresh ?constr c in
         Hashtbl.add vars v t;
         t
   in
@@ -1671,8 +1682,8 @@ let describe c (w : Reader.node) ty : Shape.t =
     fail
       (Printf.sprintf "`%s` is not fully known, so JSON can't be decoded to it"
          (Reader.to_source w))
-      "a lowercase name, or | r in a map, could be anything: there is nothing to check \
-       the data against"
+      "_ and words like number leave the type open: there is nothing to check the data \
+       against"
   in
   let around = ref [] in
   let rec go ty : Shape.t =
@@ -1763,7 +1774,7 @@ let written c name (w : Reader.node option) ty span =
             e.typed <- Told_type (describe c w d);
             c.telling <- List.filter (( != ) native) c.telling)
           else
-            (* Fixed only in part, as [{:name String | r}], or to any number:
+            (* Fixed only in part, as [{:name String | _}], or to any number:
                nothing to check the data against, which describe says. *)
             match resolve c d with
             | Var v when can_be c v otherwise -> ()
@@ -2259,8 +2270,8 @@ let as_open c subject types result ({ p; t; _ }, vars) =
       (Printf.sprintf "this clause must take every %s, and it takes only %s"
          (Reader.to_source (Option.get p.written))
          (snd (shown ())))
-      "each _ or name in it is any type, as the clauses after take the values this one \
-       doesn't: write here the type it needs"
+      "a _ or a word in it takes every type it can be, as the clauses after take the \
+       values this one doesn't: write here the type it needs"
   else if not (still vars || one_type ()) then
     let only, shown = shown () in
     matching p.pat_span

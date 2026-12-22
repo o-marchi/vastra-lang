@@ -1306,7 +1306,7 @@ seen
 (match None [(Some x) (match x [s::String s] [n::Int "n"])] [None "none"])
 ;; Nor what a clause that takes nothing here would tell another function.
 (fn same [v]
-  (let is (fn [u] (match u [p::{:a w :b w} "same"] [_ "not"])))
+  (let is (fn [u] (match u [p::{:a comparable :b comparable} "same"] [_ "not"])))
   (str (is v) " " (is "")))
 (fn pair [v] (match v [w::{:a String | _} "words"] [p::{:a _ :b _} (same p)] [_ "no pair"]))
 (pair "a")
@@ -1342,7 +1342,10 @@ seen
 (who {:name "Ana"})
 (who {:name 7})
 (who "hello")
-(fn pair [v] (match v [p::{:a w :b w} (str "same " p)] [p::{:a _ :b _} (str "two " p)]))
+(fn pair [v]
+  (match v
+    [p::{:a comparable :b comparable} (str "same " p)]
+    [p::{:a _ :b _}                   (str "two " p)]))
 (pair {:a 1 :b 2})
 (pair {:a 1 :b true})
 
@@ -1388,7 +1391,7 @@ seen
 (named {:name "Acme" :industry "Steel"})
 (named {:name 7 :age 42})
 (map named [{:name "Bo" :age true}])
-(fn same [v] (match v [p::{:a w :b w} "same"] [_ "not"]))
+(fn same [v] (match v [p::{:a comparable :b comparable} "same"] [_ "not"]))
 (fn both [v] (str (:a v) (same v)))
 (both {:a 1 :b 2})
 (both {:a 1 :b true})
@@ -1867,7 +1870,7 @@ seen
 (match {:name "Ana" :age 42} [c::Company 1] [_ 2])
 (match true [n::Int n] [s::String 0])
 (fn misspelt [v] (match v [s::Strin s] [n::Int "n"]))
-(fn any [v] (match v [x::a "any"] [n::Int "n"]))
+(fn any [v] (match v [x::_ "any"] [n::Int "n"]))
 (fn sum [v] (match v [n::Int n] [xs::[_] (reduce + 0 (map sum xs))]))
 
 ;;; repl: match-on-types-and-a-map-that-can-be-two
@@ -3926,7 +3929,7 @@ unless
 (parse "12")
 (fn twice [f::(-> Int Int) x] (f (f x)))
 (twice inc 1)
-(let named::{:name String | r} {:name "Ada" :born 1815})
+(let named::{:name String | _} {:name "Ada" :born 1815})
 (par/let [a::Int 1 b::Int 2] (+ a b))
 '(fn shout [p::{:name String}] p)
 
@@ -4031,6 +4034,20 @@ unless
 (let ages::(Dict _ _) (dict/insert "Ana" 42 dict/empty))
 (let read::(Result _ _) (Err "missing"))
 
+;;; repl: written-type-names-types-that-exist
+(type (Tree a) {:value a :children [(Tree a)]})
+(fn size [tree::(Tree _)] (count (:children tree)))
+(fn hello [p::{:name String | _}] (str "Hello, " (:name p)))
+(hello {:name "Ana" :age 42})
+(fn double [x::a] (* x 2))
+(let age::int 3)
+(let words::[string] [1 2])
+(let age::numbr 3)
+(fn size [tree::(Tree a)] (count (:children tree)))
+(fn hello [p::{:name String | r}] (:name p))
+(match (Some 3) [(Some n::item) n] [None 0])
+(type (Pair a) {:first a :second b})
+
 ;;; file: written-type-of-a-pattern-name
 (fn parse [s] (match (string/to-int s) [(Some n::Float) n] [None 0.0]))
 
@@ -4095,7 +4112,7 @@ unless
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]
-  (with [(Ok people::[{:name String | r}]) (json/decode data)]
+  (with [(Ok people::[{:name String | _}]) (json/decode data)]
     (map :name people)
     [(Err why) []]))
 
