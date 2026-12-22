@@ -6,6 +6,8 @@ exactly the recorded output, errors and exit codes.
 - `cases.txt` — small programs, each run as a file (`;;; file:`) or piped
   into the REPL (`;;; repl:`). Covers the reader, macros, analysis, type
   errors, runtime errors and REPL behaviour.
+  A case whose program prints something else in JavaScript, by a `platform`,
+  holds that in a file of its own named `in-javascript`.
 - `expected.json` — the recorded stdout, stderr and exit code of every case.
 - `run.py` — runs the cases.
 

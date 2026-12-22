@@ -803,6 +803,18 @@
     "stderr": "type error: a macro cannot change the file's names\n --> a-macro-cannot-change-names.vas:1:18\n  |\n1 | (macro reset [x] (set! score 0) x)\n  |                  ^^^^^^^^^^^^^^\n  = a macro runs while code is read, before the program does\n",
     "stdout": ""
   },
+  "a-macro-gives-a-platform": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "macro natively\n3 : Int\n"
+  },
+  "a-macro-runs-on-no-platform": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: a macro runs while the program is built, on neither platform\n --> a-macro-runs-on-no-platform.vas:1:15\n  |\n1 | (macro one [] (platform [:native `1] [:js `2]))\n  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = platform goes in the code the macro gives, after its `\n",
+    "stdout": ""
+  },
   "a-map-a-call-or-a-let-makes-or-names-at-an-end-is-worked-into-variables": {
     "exit": 0,
     "mode": "file",
@@ -935,6 +947,12 @@
     "stderr": "type error: `result/or` takes an Int, and this is an (Option _)\n4 |   (let other::Bool (result/or got None))\n  |                               --- ^^^^ an (Option _)\n  |                               an Int\n  = in argument 2 of `result/or`\ntype error: expected json/Json, found number\n  | (fn longer [data] (let got (json/decode data)) (inc (result/or got 1)))\n  |                             ^^^^^^^^^^^\n  = what `json/decode` gives is decoded by the type written on its name\n",
     "stdout": "vastra> vastra> vastra> module app\nvastra> size : (-> json/Json Int)\nvastra> [1 3] : [Int]\nvastra>   ...>   ...>   ...>   ...> vastra> vastra> vastra> \n"
   },
+  "a-name-is-wrong-in-either-clause": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: unknown name `widht`\n --> a-name-is-wrong-in-either-clause.vas:1:21\n  |\n1 | (platform [:native (widht 1)] [:js 1])\n  |                     ^^^^^\n",
+    "stdout": ""
+  },
   "a-name-no-use-fixes": {
     "exit": 0,
     "mode": "file",
@@ -1043,6 +1061,78 @@
     "stderr": "type error: `scores/total` changes in `add!`, line 3: take it as a parameter\n --> a-plain-function-does-not-read-a-modules-changing-name.vas:2:19\n  |\n2 | (fn shown [] (str scores/total))\n  |                   ^^^^^^^^^^^^\n  = `shown` is a plain function, which sees no change; ! functions and handlers read the names that change\n",
     "stdout": ""
   },
+  "a-platform-gives-what-its-own-clause-does": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "greeting : (-> a String)\n\"Hi Ana, from a terminal\" : String\nstep : Int\n[2 3 4] : [Int]\n1 : Int\n"
+  },
+  "a-platform-is-native-or-js": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: a platform is :native or :js\n --> a-platform-is-native-or-js.vas:1:24\n  |\n1 | (platform [:native 1] [:web 2])\n  |                        ^^^^\n  = for example: (platform [:native \"desktop\"] [:js \"browser\"])\n",
+    "stdout": ""
+  },
+  "a-platform-is-written-once": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: the platform `:js` appears twice\n --> a-platform-is-written-once.vas:1:20\n  |\n1 | (platform [:js 1] [:js 2])\n  |                    ^^^\n",
+    "stdout": ""
+  },
+  "a-platform-left-out-gives-unit": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this gives a String in JavaScript, and nothing natively\n --> a-platform-left-out-gives-unit.vas:1:29\n  |\n1 | (fn title [] (platform [:js \"a page\"]))\n  |                             ^^^^^^^^\n  = a platform left out gives unit: write the :native clause too, or end this one with unit\n",
+    "stdout": ""
+  },
+  "a-platform-left-out-gives-unit-in-javascript-too": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this gives a String natively, and nothing in JavaScript\n --> a-platform-left-out-gives-unit-in-javascript-too.vas:1:33\n  |\n1 | (fn title [] (platform [:native \"a terminal\"]))\n  |                                 ^^^^^^^^^^^^\n  = a platform left out gives unit: write the :js clause too, or end this one with unit\n",
+    "stdout": ""
+  },
+  "a-platform-line-changes-names": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "sizes : (-> number [number])\n[10 0] : [Int]\nnatively-more : (-> number number)\n2 : Int\n"
+  },
+  "a-platform-line-that-only-computes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-platform-line-that-only-computes.vas:1:30\n  |\n1 | (fn f [n] (platform [:native (inc n)] [:js (dec n)]) n)\n  |                              ^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stdout": ""
+  },
+  "a-platform-needs-a-clause": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: platform needs a clause\n --> a-platform-needs-a-clause.vas:1:1\n  |\n1 | (platform)\n  | ^^^^^^^^^^\n  = for example: (platform [:native \"desktop\"] [:js \"browser\"])\n",
+    "stdout": ""
+  },
+  "a-platforms-clause-needs-a-line": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: a clause of platform needs a platform and its lines: [platform line ...]\n --> a-platforms-clause-needs-a-line.vas:1:23\n  |\n1 | (platform [:native 1] [:js])\n  |                       ^^^^^\n",
+    "stdout": ""
+  },
+  "a-platforms-clauses-fail-with-the-same-error": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this clause gives a (Result number String), and the :native one a (Result number number)\n --> a-platforms-clauses-fail-with-the-same-error.vas:1:63\n  |\n1 | (fn size [ok] (platform [:native (if ok (Ok 1) (Err 2))] [:js (Err \"no\")]))\n  |                                                               ^^^^^^^^^^\n  = number does not match String\n",
+    "stdout": ""
+  },
+  "a-platforms-clauses-give-the-same-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this clause gives a String, and the :native one a number\n --> a-platforms-clauses-give-the-same-type.vas:1:40\n  |\n1 | (fn size [] (platform [:native 1] [:js \"one\"]))\n  |                                        ^^^^^\n",
+    "stdout": ""
+  },
+  "a-platforms-clauses-go-in-brackets": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: a clause of platform goes in brackets: [platform line ...]\n --> a-platforms-clauses-go-in-brackets.vas:1:11\n  |\n1 | (platform :native 1 :js 2)\n  |           ^^^^^^^^^\n  try: (platform [:native 1] [:js 2])\n",
+    "stdout": ""
+  },
   "a-program-calls-ocaml-values-it-names": {
     "exit": 0,
     "mode": "file",
@@ -1132,6 +1222,12 @@
     "mode": "repl",
     "stderr": "type error: `+` expects 2 arguments, but was given 3\n  | (+ 2 3 4)\n  | ^^^^^^^^^\n",
     "stdout": "vastra> + : (-> number number number)\nvastra> 6 : Int\nvastra> vastra> vastra> \n"
+  },
+  "a-redefinition-checks-the-other-platforms-clause": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: redefining `width` breaks `margin`\n  | (fn width [] \"80\")\n  | ^^^^^^^^^^^^^^^^^^\n  = in `margin`: `/` takes a Float, and this is a String\n  = redefine `margin` in the same submission to change both\n",
+    "stdout": "vastra> width : (-> number)\nvastra> margin : (-> Float)\nvastra> half : Float\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "a-rejected-submission-fixes-no-type": {
     "exit": 0,
@@ -1264,6 +1360,12 @@
     "mode": "file",
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
+  },
+  "a-task-on-one-platform-is-a-task-on-both": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "in a terminal\nbye\n"
   },
   "a-task-run-twice-gives-each-run-its-value": {
     "exit": 0,
@@ -1786,6 +1888,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "shl : (-> integer Int integer)\nshr : (-> integer Int integer)\nchannel : (-> integer integer)\n4611686018427387904 : Int\n13835058055282163712 : Int\n-4611686018427387904 : Int\n5902958103587056517120 : Int\n1024 : Int\n-4 : Int\n112 : Int\n171 : Int\n1180591620717411303432 : Int\n"
+  },
+  "both-clauses-of-a-platform-are-checked": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `+` takes a number, and this is a String\n --> both-clauses-of-a-platform-are-checked.vas:1:33\n  |\n1 | (platform [:native 1] [:js (+ 1 \"one\")])\n  |                               - ^^^^^ a String\n  |                               a number\n  = in argument 2 of `+`\n",
+    "stdout": ""
   },
   "buffer-copies-what-something-else-holds": {
     "exit": 0,

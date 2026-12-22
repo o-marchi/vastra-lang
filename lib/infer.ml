@@ -169,6 +169,7 @@ type site =
   | Element
   | Pattern
   | Clauses of string option (* the macro that wrote the match *)
+  | Platforms of string option (* the platform of the one clause written *)
   | Recursion of string
   | Unquoted
   | Message (* the file's messages *)
@@ -192,6 +193,7 @@ type call = {
 }
 
 type checker = {
+  platform : string option; (* the one checked for; none in a macro *)
   env : env;
   mutable locals : (string * scheme) list;
   table : var_state Dynarray.t;
@@ -235,8 +237,9 @@ type checker = {
   errors : (int, scheme) Hashtbl.t; (* see [with_all_errors] *)
 }
 
-let checker ?(errors = Hashtbl.create 1) env =
+let checker ?(errors = Hashtbl.create 1) ?platform env =
   {
+    platform;
     env;
     locals = [];
     table = Dynarray.create ();
@@ -973,6 +976,13 @@ let explain c error expected found span site =
         (Printf.sprintf "this branch gives %s, and the other %s" got want, true)
     | _, (Branches (Some "cond") | Clauses (None | Some "later")) ->
         (Printf.sprintf "this result is %s, and the one before %s" got want, true)
+    | _, Platforms None ->
+        (Printf.sprintf "this clause gives %s, and the :native one %s" got want, true)
+    | _, Platforms (Some p) ->
+        let here, there =
+          if p = "js" then ("in JavaScript", "natively") else ("natively", "in JavaScript")
+        in
+        (Printf.sprintf "this gives %s %s, and nothing %s" got here there, false)
     | _, Element ->
         (Printf.sprintf "this element is %s, and the one before %s" got want, true)
     | _, Pattern ->
@@ -1156,6 +1166,12 @@ let explain c error expected found span site =
         Printf.sprintf "in this use of `%s`" (f m)
     | Condition None -> "the condition of an if must be a Bool"
     | Branches None -> "both branches of an if must have the same type"
+    | Platforms None -> "both clauses of a platform must have the same type"
+    | Platforms (Some p) ->
+        Printf.sprintf
+          "a platform left out gives unit: write the :%s clause too, or end this one \
+           with unit"
+          (if p = "js" then "native" else "js")
     | Key_access k -> Printf.sprintf "(:%s m) needs a map with the key :%s" k k
     | Changed_key k -> Printf.sprintf "this path goes through :%s, so the map needs it" k
     | Path_step ->
@@ -1200,7 +1216,7 @@ let explain c error expected found span site =
            &&
            match site with
            | Argument { func = Some _; origin = None; _ }
-           | Branches _ | Clauses _ | Element ->
+           | Branches _ | Clauses _ | Platforms None | Element ->
                true
            | _ -> false ->
         d |> Diagnostic.mark s want |> Diagnostic.caption got
@@ -1258,6 +1274,7 @@ let explain c error expected found span site =
     | _, Message -> "messages"
     | _, (View_html | View_pixels) -> "views"
     | _, Pattern -> "patterns"
+    | _, Platforms _ -> "platform"
     | _ when numbers -> "number-types"
     | _ when acting -> "bang"
     | _ -> "one-type")
@@ -2874,6 +2891,27 @@ and infer_kind c expected (e : Ast.expr) =
       unify_at c bool (infer c condition) condition.span (Condition e.origin);
       let branch b = (b, fun () -> infer ?expected c b) in
       joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
+  | Platform { native; js; only } ->
+      let chosen =
+        match c.platform with
+        | Some p -> if p = "js" then js else native
+        | None ->
+            Diagnostic.fail
+              (Diagnostic.make ~why:"platform" Type e.span
+                 "a macro runs while the program is built, on neither platform"
+              |> Diagnostic.note
+                   "platform goes in the code the macro gives, after its `")
+      in
+      (* Noted before the clauses are checked, so done after their own notes. *)
+      later c (fun () ->
+          e.kind <- chosen.kind;
+          e.span <- chosen.span;
+          e.typed <- chosen.typed);
+      let first, second = if only = Some "native" then (js, native) else (native, js) in
+      let t = infer ?expected c first in
+      unify_at c t (infer ?expected c second) second.span (Platforms only);
+      t
+          e.origin <- chosen.origin;
   | Pass -> fresh c
   | Match { scrutinee; clauses } ->
       let all = List.map (fun (p, body) -> (meaning c p, body)) clauses in
@@ -4202,7 +4240,7 @@ let rec with_all_errors ?(errors = Hashtbl.create 1) code check =
    running it. [use]: how an error names this check, if it fixes a name's
    unknown, and [disputed], the unknowns a file fixes otherwise. Also gives
    the environment with what it fixed. *)
-let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
+let rec check_expr ?(general = false) ?(disputed = []) ?opened ~platform ~use env top =
   let code =
     match top with
     | Ast.Def { value; _ } | Expr value | On { handler = value; _ } -> [ value ]
@@ -4211,7 +4249,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
   in
   let named = ref (Hashtbl.create 1) in
   let checked errors =
-    let c = { (checker ~errors env) with opened } in
+    let c = { (checker ~errors ~platform env) with opened } in
     named := c.named;
     check ~general ~use ~disputed c top
   in
@@ -4228,7 +4266,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~use env top =
         !named []
     in
     let over (u, _, _) =
-      match check_expr ~general ~disputed ~opened:u ~use env top with
+      match check_expr ~general ~disputed ~opened:u ~platform ~use env top with
       | _ -> true
       | exception Diagnostic.Error _ -> false
     in

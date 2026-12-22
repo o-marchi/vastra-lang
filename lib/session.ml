@@ -304,7 +304,8 @@ let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
   let scheme, env =
-    Infer.check_expr ~disputed:s.disputed ~use:(use st top text at) st.env top
+    Infer.check_expr ~disputed:s.disputed ~platform:s.platform
+      ~use:(use st top text at) st.env top
   in
   own_changes s st top;
   note_copies s { st with env } top;
@@ -784,12 +785,12 @@ let dropped s st (scheme : Types.scheme) (span : Reader.span) ~runs =
         "a line that only computes does nothing here: name its value with let, or run a \
          task with @"
 
-(* A function as written: checking it fills in what a type supplies, which a
-   type defined again may no longer do, so its next check starts from here. *)
+(* A definition as written: checking it fills in what a type supplies, which a
+   type defined again may no longer do, and drops the other platform's code, so its
+   next check starts from here. *)
 let as_new (top : Ast.top) =
   match top with
-  | Def ({ value = { kind = Fn _; _ } as value; _ } as d) ->
-      Ast.Def { d with value = Ast.rename Fun.id ~unseen:true value }
+  | Def d -> Ast.Def { d with value = Ast.rename Fun.id ~unseen:true d.value }
   | top -> top
 
 let exprs = function
@@ -1452,7 +1453,7 @@ let rec restore s st =
     let top = as_new def.top in
     try
       let use = use st top def.text def.at in
-      let scheme, env = Infer.check_expr ~use st.env top in
+      let scheme, env = Infer.check_expr ~platform:s.platform ~use st.env top in
       (x, Ok (scheme, env, top))
     with Diagnostic.Error d -> (x, Error d)
   in
@@ -1837,7 +1838,8 @@ let type_of_source s source =
             Ok
               (show s.state ?width:s.width ~col:2
                  (fst
-                    (Infer.check_expr ~general:true ~use:"" s.state.env top)))
+                    (Infer.check_expr ~general:true ~platform:s.platform ~use:""
+                       s.state.env top)))
         | _ -> Error (Diagnostic.make ~why:"form" Syntax node.span
                         ":type takes an expression"))
     | Ok _ -> Error (Diagnostic.make ~why:"form" Syntax whole

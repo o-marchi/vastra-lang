@@ -3656,6 +3656,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Task_of x -> (want env RValue x, RValue)
     (* Lift puts Run only at a definition's top, which [statement] compiles. *)
     | Run _ -> raise (Unsupported ("a task run inside a value", e.span))
+    | Platform _ -> raise (Unsupported ("a platform with both its clauses", e.span))
   and test env condition =
     match within_test condition with
     | Some xs -> within_code (want env) xs

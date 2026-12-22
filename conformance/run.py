@@ -20,7 +20,8 @@ line holds the arguments of `vastra run`). A case can hold extra files (such
 as modules it requires): each starts at a line `;;;; file: PATH`.
 Each case is run as a file (`vastra NAME.vas`) or piped into the REPL
 (`vastra < NAME.vas`), in a temporary directory, so paths in error messages are
-stable. stdout, stderr and the exit code must match byte for byte. The REPL
+stable. stdout, stderr and the exit code must match byte for byte. A case that
+prints something else in JavaScript holds it in a file named `in-javascript`. The REPL
 banner (the first line of a REPL session), which names the implementation, is
 excluded.
 
@@ -228,6 +229,10 @@ def main():
             if command.startswith("compiled"):
                 want = {k: expected[name][k] for k in ("exit", "stdout", "stderr")}
                 got = run_compiled(binaries[0], mode, name, source, workdir, js=command == "compiled-js")
+                in_javascript = os.path.join(workdir, name.replace("/", "_"), "in-javascript")
+                if command == "compiled-js" and os.path.exists(in_javascript):
+                    with open(in_javascript, encoding="utf-8") as f:
+                        want["stdout"] = f.read().rstrip("\n") + "\n"
                 labels = ("expected", "compiled")
                 if command == "compiled-js" and got == want:
                     # The readable form is the same program laid out for reading: it behaves the same.

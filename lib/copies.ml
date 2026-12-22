@@ -921,6 +921,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
         in
         (template st q, make ())
     | Await x | Task_of x | Run x | Copy { value = x; _ } -> walk scope st x
+    | Platform _ -> assert false (* the checker chose *)
   and walk_all scope st es =
     let st, vs =
       List.fold_left

@@ -76,7 +76,7 @@ let rec anf (e : expr) =
       (binds, rebuild (Call { func = List.hd parts; args = List.tl parts }))
   | Fn l -> ([], rebuild (Fn { l with body = fst (lifted l.body) }))
   (* Branches are boundaries: if one awaits, the others become tasks too, and
-     the if or match is a task, awaited where it is. *)
+     the if, match or platform is a task, awaited where it is. *)
   | If { condition; then_branch; else_branch } ->
       let binds, condition = anf condition in
       let t = lifted then_branch in
@@ -90,6 +90,12 @@ let rec anf (e : expr) =
       let task = List.exists snd bodies in
       let clause (p, body) b = (p, with_lines body (branch task b)) in
       awaited e binds task (Match { scrutinee; clauses = List.map2 clause clauses bodies })
+  | Platform p ->
+      let native = lifted p.native in
+      let js = lifted p.js in
+      let task = snd native || snd js in
+      let native = branch task native and js = branch task js in
+      awaited e [] task (Platform { p with native; js })
   | Let { bindings; body; how } -> let_ e how bindings body
   | Par_let { bindings; body } ->
       let value (b, v) =

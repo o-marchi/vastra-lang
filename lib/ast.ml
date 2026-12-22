@@ -37,11 +37,12 @@ and pat =
    vector or a map before writing it, once the checker has worked that out;
    code it hasn't is copied at each write, as nothing says what sees it. The
    copies of it made to run share it, as a form checked later may add to it. *)
-(* The checker selects the clauses of a with and supplies Option fields. *)
+(* The checker selects the clauses of a with, and of a platform, and supplies Option
+   fields. *)
 type expr = {
   mutable kind : kind;
-  span : span;
-  origin : string option;
+  mutable span : span;
+  mutable origin : string option;
   mutable typed : typed;
   copies : copy list option ref;
 }
@@ -101,6 +102,9 @@ and kind =
     (* the bindings run together: none uses another or waits for a task *)
   | If of { condition : expr; then_branch : expr; else_branch : expr }
   | Match of { scrutinee : expr; clauses : (pattern * expr) list }
+  | Platform of { native : expr; js : expr; only : string option }
+    (* what runs on each platform, of which the checker leaves this one's. [only]: the
+       platform of the one clause written, the other's being unit *)
   | Pass (* in a clause of a match on types: the clauses after it take the value *)
   | Call of { func : expr; args : expr list }
   | Quote of Reader.node
@@ -197,6 +201,7 @@ let children e =
       List.map snd bindings @ [ body ]
   | If { condition; then_branch; else_branch } -> [ condition; then_branch; else_branch ]
   | Match { scrutinee; clauses } -> scrutinee :: List.map snd clauses
+  | Platform { native; js; _ } -> [ native; js ]
   | Call { func; args } -> func :: args
   | Quasi q ->
       let rec holes = function
@@ -367,6 +372,9 @@ let references e =
     | Match { scrutinee; clauses } ->
         go' scrutinee;
         List.iter (fun (p, body) -> go (pat_names p @ bound) body) clauses
+    | Platform { native; js; _ } ->
+        go' native;
+        go' js
     | Call { func; args } ->
         go' func;
         List.iter go' args
@@ -456,6 +464,7 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
               clauses =
                 List.map (fun (p, body) -> (pat p, go (names p @ bound) body)) clauses;
             }
+      | Platform p -> Platform { p with native = go' p.native; js = go' p.js }
       | Call { func; args } -> (
           match func.kind with
           (* A ! added to a call of a local function. *)

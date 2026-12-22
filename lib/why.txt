@@ -665,6 +665,22 @@ keywords.
 null is None. undefined is what isn't there: a map's key with an Option's
 type gives None for both, and None goes out as null.
 
+## platform
+Code runs natively and in JavaScript. A platform holds what differs between
+the two, in a clause for each. Every build checks both clauses and keeps its
+own, so they give the same type, and one left out gives unit.
+
+  (fn greeting []
+    (platform
+      [:native "hello from a terminal"]
+      [:js     "hello from a page"]))
+  (platform [:js @(storage/write "seen" "yes")])
+  (platform [:native 1] [:js "one"])    ; refused: a number and a String
+  (platform [:js "one"])                ; refused: natively it gives unit
+
+A macro runs while the program is built, on neither platform, so platform
+goes in the code the macro gives.
+
 ## parallel
 par/let runs its bindings together, and ^name is the parallel version of
 name. Bindings that run together can't use each other or wait for a

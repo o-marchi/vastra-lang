@@ -4,8 +4,8 @@
 type cls = Space | Bracket | Str | Comment | Keyword | Number | Form | Name
 
 let block_forms =
-  [ "let"; "fn"; "macro"; "par/let"; "^let"; "if"; "when"; "match"; "do"; "later";
-    "on"; "view"; "for"; "type"; "ns" ]
+  [ "let"; "fn"; "macro"; "par/let"; "^let"; "if"; "when"; "match"; "platform"; "do";
+    "later"; "on"; "view"; "for"; "type"; "ns" ]
 
 let delimiter c = String.contains " \t\n,()[]{}\";" c
 let opening c = c = '(' || c = '[' || c = '{'

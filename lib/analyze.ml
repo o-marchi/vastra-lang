@@ -10,6 +10,7 @@ let special_forms =
     "if";
     "match";
     "cond";
+    "platform";
     "type";
     "native";
     "ocaml";
@@ -355,6 +356,10 @@ let rec analyze (node : Reader.node) : expr =
   | List ({ form = Symbol "if"; _ } :: rest) -> make (if_ node.span rest)
   | List ({ form = Symbol "match"; _ } :: rest) -> make (match_ node.span rest)
   | List ({ form = Symbol "cond"; _ } :: rest) -> analyze (cond node rest)
+  | List ({ form = Symbol "platform"; _ } :: rest) ->
+      let body span = expression_body span "clause" [] in
+      let native, js, only = platform_parts node rest body in
+      make (Platform { native; js; only })
   | List [ { form = Symbol "quote"; _ }; x ] -> make (Quote x)
   | List [ { form = Symbol "quasiquote"; _ }; x ] -> make (Quasi (quasi x))
   | List ({ form = Symbol (("quote" | "quasiquote") as q); _ } :: _) ->
@@ -578,7 +583,8 @@ and line own (form : Reader.node) =
         (Printf.sprintf "%s as a line changes a name: (%s name ...)" op op)
         (Printf.sprintf "for example: (%s count %s)" op
            (if op = "set" then "0" else "inc"))
-  | List ({ form = Symbol ("if" | "cond" | "match" | "do"); _ } :: _) -> branch_line form
+  | List ({ form = Symbol ("if" | "cond" | "match" | "platform" | "do"); _ } :: _) ->
+      branch_line form
   (* A line that changes the file's names: a set!, or a call that shows a !, which
      infer checks does; or one that runs a task and goes on when it ends; or a with,
      whose steps may. *)
@@ -672,7 +678,7 @@ and later (node : Reader.node) rest =
       fail_usage ~why:"later" node.span "later needs a task, and clauses for how it ends"
         "for example: @(later (http/get-text url) [(Ok text) ...] [(Err e) ...])"
 
-(* An if, cond, match or do line: a set in a branch changes the name for the
+(* An if, cond, match, platform or do line: a set in a branch changes the name for the
    rest of the body. A branch is lines, or unit for none. *)
 and branch_line (form : Reader.node) =
   let branch own (forms : Reader.node list) =
@@ -696,6 +702,11 @@ and branch_line (form : Reader.node) =
       join form (List.map (fun (_, _, lines) -> lines) clauses) (fun value ->
           let clause (p, test, (wrap, _)) = tested (p, test, wrap (value ())) in
           Match { scrutinee; clauses = List.map clause clauses })
+  | List ({ form = Symbol "platform"; _ } :: rest) ->
+      let native, js, only = platform_parts form rest (fun _ -> branch []) in
+      join form [ native; js ] (fun value ->
+          let native = fst native (value ()) in
+          Platform { native; js = fst js (value ()); only })
   | List ({ form = Symbol "do"; _ } :: forms) ->
       if forms = [] then fail form.span "do needs a body";
       let b = lines [] forms in
@@ -829,6 +840,34 @@ and match_parts :
       in
       (scrutinee, Util.map_in_order clause clauses)
 
+(* What each platform's clause gives, by [result], from its span and lines. *)
+and platform_parts :
+      'a.
+      Reader.node ->
+      Reader.node list ->
+      (span -> Reader.node list -> 'a) ->
+      'a * 'a * string option =
+ fun node rest result ->
+  let usage = "for example: (platform [:native \"desktop\"] [:js \"browser\"])" in
+  let named ((c : Reader.node), (p : Reader.node), lines) =
+    match p.form with
+    | Keyword (("native" | "js") as k) -> ((k, p.span), (c.span, lines))
+    | _ -> fail_usage ~why:"platform" p.span "a platform is :native or :js" usage
+  in
+  let clauses = List.map named (clauses_of "platform" rest) in
+  unique "platform" (List.map (fun ((k, span), _) -> (":" ^ k, span)) clauses);
+  let part k =
+    match List.find_opt (fun ((k', _), _) -> k' = k) clauses with
+    | Some (_, (span, lines)) -> result span lines
+    | None -> result node.span [ { node with form = Symbol "unit" } ]
+  in
+  let native = part "native" in
+  let js = part "js" in
+  match clauses with
+  | [] -> fail_usage ~why:"platform" node.span "platform needs a clause" usage
+  | [ ((k, _), _) ] -> (native, js, Some k)
+  | _ -> (native, js, None)
+
 and condition (node : Reader.node) =
   let e = analyze node in
   if acts e then
@@ -838,11 +877,13 @@ and condition (node : Reader.node) =
        clause's lines"
   else e
 
-(* The clauses of a match, cond, let or later, each [pattern line ...]:
+(* The clauses of a match, cond, platform, with or later, each [pattern line ...]:
    the clause, its pattern and its lines. A flat pair's fix is the pair in
    brackets. *)
 and clauses_of what (forms : Reader.node list) =
-  let head = if what = "cond" then "test" else "pattern" in
+  let head =
+    match what with "cond" -> "test" | "platform" -> "platform" | _ -> "pattern"
+  in
   let rec go = function
     | [] -> []
     | ({ form = Vector (p :: (_ :: _ as lines)); _ } as c : Reader.node) :: rest ->

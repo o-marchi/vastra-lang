@@ -291,6 +291,7 @@ and run ev (e : Ast.expr) locals =
       in
       first clauses
   | Pass -> internal e.span "a clause that passes, on its own"
+  | Platform _ -> internal e.span "a platform the checker did not choose for"
   | Quote n -> Form (at_site n)
   | Quasi q ->
       let fresh = Hashtbl.create 4 in

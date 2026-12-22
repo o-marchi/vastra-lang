@@ -5671,6 +5671,113 @@ par/reduce
 (^(fn [x] x) [1])
 
 ;; ---------------------------------------------------------------------------
+;; What differs natively and in JavaScript
+;; ---------------------------------------------------------------------------
+
+;;; file: a-platform-gives-what-its-own-clause-does
+(fn greeting [name]
+  (platform
+    [:native (let from "a terminal")
+             (str "Hi " name ", from " from)]
+    [:js     (str "Hi " name ", from a page")]))
+(greeting "Ana")
+(let step (platform [:js 10] [:native 1]))
+(map (fn [n] (+ n step)) [1 2 3])
+(match (platform [:native (Some 1)] [:js None]) [(Some n) n] [None 0])
+;;;; file: in-javascript
+greeting : (-> a String)
+"Hi Ana, from a page" : String
+step : Int
+[11 12 13] : [Int]
+0 : Int
+
+;;; file: a-platform-line-changes-names
+(fn sizes [n]
+  (let width n)
+  (platform
+    [:native (set width (* width 2)) (set n 0)]
+    [:js     (let border 1) (set width (+ width border))])
+  [width n])
+(sizes 5)
+(fn natively-more [n]
+  (platform [:native (set n (inc n))])
+  n)
+(natively-more 1)
+;;;; file: in-javascript
+sizes : (-> number [number])
+[6 5] : [Int]
+natively-more : (-> number number)
+1 : Int
+
+;;; run: a-task-on-one-platform-is-a-task-on-both
+app.vas
+;;;; file: app.vas
+(ns app (:require [vastra.console :as console]))
+(fn place []
+  (platform
+    [:native (let found @(task/succeed "a terminal")) (str "in " found)]
+    [:js     "in a page"]))
+@(console/print @(place))
+(platform [:native @(console/print "bye")])
+(platform [:js @(console/print "bye, page")])
+;;;; file: in-javascript
+in a page
+bye, page
+
+;;; file: a-macro-gives-a-platform
+(macro natively [form]
+  `(platform [:native ~form] [:js 0]))
+(natively (+ 1 2))
+;;;; file: in-javascript
+macro natively
+0 : Int
+
+;;; file: a-platforms-clauses-give-the-same-type
+(fn size [] (platform [:native 1] [:js "one"]))
+
+;;; file: a-platforms-clauses-fail-with-the-same-error
+(fn size [ok] (platform [:native (if ok (Ok 1) (Err 2))] [:js (Err "no")]))
+
+;;; file: a-platform-left-out-gives-unit
+(fn title [] (platform [:js "a page"]))
+
+;;; file: a-platform-left-out-gives-unit-in-javascript-too
+(fn title [] (platform [:native "a terminal"]))
+
+;;; file: both-clauses-of-a-platform-are-checked
+(platform [:native 1] [:js (+ 1 "one")])
+
+;;; file: a-name-is-wrong-in-either-clause
+(platform [:native (widht 1)] [:js 1])
+
+;;; file: a-platform-is-native-or-js
+(platform [:native 1] [:web 2])
+
+;;; file: a-platform-is-written-once
+(platform [:js 1] [:js 2])
+
+;;; file: a-platform-needs-a-clause
+(platform)
+
+;;; file: a-platforms-clauses-go-in-brackets
+(platform :native 1 :js 2)
+
+;;; file: a-platforms-clause-needs-a-line
+(platform [:native 1] [:js])
+
+;;; file: a-platform-line-that-only-computes
+(fn f [n] (platform [:native (inc n)] [:js (dec n)]) n)
+
+;;; file: a-macro-runs-on-no-platform
+(macro one [] (platform [:native `1] [:js `2]))
+
+;;; repl: a-redefinition-checks-the-other-platforms-clause
+(fn width [] 80)
+(fn margin [] (platform [:native 1] [:js (/ (width) 2)]))
+(let half (platform [:native 1] [:js (/ (width) 2)]))
+(fn width [] "80")
+
+;; ---------------------------------------------------------------------------
 ;; The browser (what can be checked natively; the rest is
 ;; `dune build @browser`)
 ;; ---------------------------------------------------------------------------
