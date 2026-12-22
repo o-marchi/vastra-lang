@@ -2825,6 +2825,12 @@
     "stderr": "type error: `inc` takes a number, and this is a String\n --> match-on-types-checks-each-clause-where-it-is-written.vas:1:43\n  |\n1 | (fn describe [v] (match v [s::String (inc s)] [n::Int n]))\n  |                                           ^\n  = in argument 1 of `inc`\n",
     "stdout": ""
   },
+  "match-on-types-counts-with-a-whole-number": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "b : U8\nmore : (-> a String)\n\"300\" : String\n\"44\" : String\n\"Ana\" : String\nleft : (-> a String)\n\"300 (Some 4)\" : String\n\"44 (Some 4)\" : String\n\"no\" : String\n"
+  },
   "match-on-types-gives-one-type": {
     "exit": 1,
     "mode": "file",

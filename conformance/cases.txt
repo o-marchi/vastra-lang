@@ -1561,6 +1561,18 @@ seen
 (at {:x 0 :y b})
 (at {:x b :y b})
 
+;;; file: match-on-types-counts-with-a-whole-number
+;; What a clause for a whole number adds to it is of the number's own type.
+(let b::U8 200)
+(fn more [v] (match v [200 (str (+ v 100))] [String v] [_ "no"]))
+(more 200)
+(more b)
+(more "Ana")
+(fn left [v] (match v [{:n 200 | _} (str (+ (:n v) 100) " " (mod (:n v) 7))] [_ "no"]))
+(left {:n 200})
+(left {:n b :of "bytes"})
+(left {:n 1})
+
 ;;; file: match-on-types-changes-names
 (let seen [])
 (fn note! [v]

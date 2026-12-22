@@ -1970,7 +1970,7 @@ let rows_for c types t =
   List.filter_map (fun a -> if covers c a t then Some a.row else None) types
 
 (* A literal is a whole number of any type: [integer] of it, in what a clause
-   takes, where the clause's code goes by nothing else. *)
+   takes. *)
 let any_integer c t =
   let any = function
     | Var v as a when snd (state c v) = Some Integer -> integer a
@@ -1979,14 +1979,6 @@ let any_integer c t =
   let whole = deep c t in
   let t' = map_type any whole in
   if t' = whole then t else t'
-
-let loosen c t =
-  let loose v =
-    match state c v with
-    | level, Some Integer -> Dynarray.set c.table v (Unbound (level, None))
-    | _ -> ()
-  in
-  List.iter loose (variables c t)
 
 (* The type each clause of a match on types takes, but a last one for the rest. *)
 let taken_types c clauses =
@@ -1999,9 +1991,7 @@ let taken_types c clauses =
   let clause p row =
     let t = infer_pattern c (ref []) p in
     written_in c p;
-    let t = any_integer c t in
-    loosen c t;
-    { p; t; row }
+    { p; t = any_integer c t; row }
   in
   let types = List.map2 clause patterns (Exhaustive.rows patterns) in
   let types = List.filter (fun t -> not (for_rest t.p)) types in
@@ -2076,18 +2066,17 @@ let known_parts c subject { t; _ } =
     List.iter (fun (v, part) -> unify c (Var v) part) own
 
 (* A clause takes every value of its type: a _ written in it is any type still,
-   once its body is checked. *)
+   once its body is checked, and a whole number one of any integer type. *)
 let as_open c ({ p; t; _ }, vars) =
-  loosen c t;
-  let any v =
+  let any (v, constr) =
     match resolve c (Var v) with
     | Var u when level_of c u > c.level ->
         let k, asks = asks (snd (state c u)) in
-        k = None && List.for_all (fun a -> a.rest) asks
+        k = constr && List.for_all (fun a -> a.rest) asks
     | _ -> false
   in
   let count vs = List.length (List.sort_uniq compare vs) in
-  let left = List.concat_map (fun v -> variables c (Var v)) vars in
+  let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
   if not (List.for_all any vars && count left = count vars) then
     matching p.pat_span
       (Printf.sprintf "this clause must take every %s, and it takes only %s"
@@ -2394,7 +2383,10 @@ and by_types c expected (e : Ast.expr) (scrutinee : Ast.expr) clauses =
   let others = List.filter (fun t -> not (List.memq t closed)) types in
   List.iter (known_parts c subject) others;
   let its = variables c subject in
-  let own t = List.filter (fun v -> not (List.mem v its)) (variables c t.t) in
+  let own t =
+    List.filter (fun v -> not (List.mem v its)) (variables c t.t)
+    |> List.map (fun v -> (v, snd (state c v)))
+  in
   let left = List.map (fun t -> (t, own t)) others in
   c.level <- level + 1;
   let result = ref None in
