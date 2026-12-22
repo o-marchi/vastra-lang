@@ -65,10 +65,16 @@
     "stderr": "",
     "stdout": "spread : (-> {:x [number] | r} Int {:x [number] | r})\n{:x [6 6 6]} : {:x [Int]}\n"
   },
+  "a-call-given-a-function-that-acts-shows-one-!": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: what it is given shows the ! already: write `map`\n --> a-call-given-a-function-that-acts-shows-one-!.vas:2:1\n  |\n2 | (map! (fn [points] (set! score (+ score points))) [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows one !\n  try: (map (fn [points] (set! score (+ score points))) [1 2 3])\n",
+    "stdout": ""
+  },
   "a-call-given-an-action-shows-a-!": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `map` acts here because the function given does: write `map!`\n --> a-call-given-an-action-shows-a-!.vas:2:1\n  |\n2 | (map (fn [points] (set! score (+ score points))) [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! (fn [points] (set! score (+ score points))) [1 2 3])\n",
+    "stderr": "type error: `map` acts here because what it is given does: write `map!`\n --> a-call-given-an-action-shows-a-!.vas:4:1\n  |\n4 | (map (:press button) [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! (:press button) [1 2 3])\n",
     "stdout": ""
   },
   "a-call-of-an-unnamed-action": {
@@ -77,10 +83,16 @@
     "stderr": "type error: this call changes the file's names, but shows no !\n --> a-call-of-an-unnamed-action.vas:4:1\n  |\n4 | ((:jump moves) 2)\n  | ^^^^^^^^^^^^^^^^^\n  = name the function first, with a !: (let jump! (:jump moves))\n",
     "stdout": ""
   },
+  "a-call-shows-one-!": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `hit!` shows the ! already: write `map`\n --> a-call-shows-one-!.vas:3:1\n  |\n3 | (map! hit! [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows one !\n  try: (map hit! [1 2 3])\n",
+    "stdout": ""
+  },
   "a-call-that-acts-shows-a-!": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `map` acts here because `hit!` does: write `map!`\n --> a-call-that-acts-shows-a-!.vas:3:1\n  |\n3 | (map hit! [1 2 3])\n  | ^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! hit! [1 2 3])\n",
+    "stderr": "type error: `press` acts here because `button` does: write `press!`\n --> a-call-that-acts-shows-a-!.vas:5:1\n  |\n5 | (press button)\n  | ^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (press! button)\n",
     "stdout": ""
   },
   "a-call-through-a-parameter-needs-no-!": {
@@ -446,7 +458,7 @@
   "a-function-that-writes-a-!-call-ends-in-!": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `hit-all` changes the file's names: name it `hit-all!`\n --> a-function-that-writes-a-!-call-ends-in-!.vas:3:22\n  |\n3 | (fn hit-all [points] (map! hit! points))\n  |                      ^^^^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
+    "stderr": "type error: `hit-all` changes the file's names: name it `hit-all!`\n --> a-function-that-writes-a-!-call-ends-in-!.vas:3:22\n  |\n3 | (fn hit-all [points] (map hit! points))\n  |                      ^^^^^^^^^^^^^^^^^\n  = what changes the program's state is marked with !\n",
     "stdout": ""
   },
   "a-function-that-writes-is-given-a-copy-of-what-is-read-after": {
@@ -616,6 +628,12 @@
     "mode": "file",
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-line-that-does-nothing.vas:1:9\n  |\n1 | (fn [x] 1 2)\n  |         ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
     "stdout": ""
+  },
+  "a-line-that-only-names-an-action-does-nothing": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "syntax error: this line does nothing: its value is not used\n  | (fn two! [] (map hit! [1 2]) (first [hit!]) (hit! 3))\n  |                              ^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stdout": "vastra> score : Int\nvastra> hit! : (->! Int Unit)\nvastra> vastra> two! : (->! Unit)\nvastra> unit : Unit\nvastra> 6 : Int\nvastra> vastra> \n"
   },
   "a-line-that-runs-may-drop-a-value-holding-no-result": {
     "exit": 0,
@@ -932,7 +950,7 @@
   "a-parameter-given-to-par/map-takes-no-action": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `each` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> a-parameter-given-to-par_map-takes-no-action.vas:4:8\n  |\n4 | (each! hit! [1 2])\n  |        ^^^^\n  = in argument 1 of `each`\n  = a function that acts can't go where a plain one, ->, is taken\n",
+    "stderr": "type error: `each` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> a-parameter-given-to-par_map-takes-no-action.vas:4:7\n  |\n4 | (each hit! [1 2])\n  |       ^^^^\n  = in argument 1 of `each`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
   "a-parameter-passed-on-unchanged-by-some-calls-to-itself-keeps-its-bound": {
@@ -1334,7 +1352,7 @@
   "a-view-makes-no-call-that-acts": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: a view only reads: it cannot change the file's names\n --> a-view-makes-no-call-that-acts.vas:5:10\n  |\n5 |   (let _ (map! count! [1 2]))\n  |          ^^^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
+    "stderr": "type error: a view only reads: it cannot change the file's names\n --> a-view-makes-no-call-that-acts.vas:5:10\n  |\n5 |   (let _ (map count! [1 2]))\n  |          ^^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
     "stdout": ""
   },
   "a-view-names-its-place": {
@@ -1395,7 +1413,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "score : Int\nlast : Int\nhit! : (->! Int Unit)\napply-to : (->? (->? a b) a b)\nunit : Unit\n4 : Int\n[unit unit unit] : [Unit]\n[unit unit unit] : [Unit]\n[15 3] : [Int]\ntwice : (-> (->? a a) (->? a a))\njump! : (->! Int Int)\njump-twice! : (->! Int Int)\n1 : Int\n17 : Int\nmoves : {:jump (->! Int Int)}\nmove! : (->! Int Int)\n2 : Int\n19 : Int\n"
+    "stdout": "score : Int\nlast : Int\nhit! : (->! Int Unit)\napply-to : (->? (->? a b) a b)\nunit : Unit\n4 : Int\n[unit unit unit] : [Unit]\n[unit unit unit] : [Unit]\n[15 3] : [Int]\ntwice : (-> (->? a a) (->? a a))\njump! : (->! Int Int)\njump-twice! : (->! Int Int)\n1 : Int\n17 : Int\nmoves : {:jump (->! Int Int)}\nmove! : (->! Int Int)\n2 : Int\nrun : (->? {:jump (->? number a) | r} a)\n3 : Int\n[1 2] : [Int]\n3 : Int\n28 : Int\n"
   },
   "adt-define-and-match": {
     "exit": 0,
@@ -2670,10 +2688,10 @@
     "stdout": ""
   },
   "map-given-stop!-shows-a-!": {
-    "exit": 1,
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: `map` acts here because `stop!` does: write `map!`\n --> map-given-stop!-shows-a-!.vas:1:1\n  |\n1 | (map stop! [task/ended])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\n  = a call that changes the file's names shows a !\n  try: (map! stop! [task/ended])\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "[unit] : [Unit]\n"
   },
   "map-key-on-non-map": {
     "exit": 1,
@@ -3458,7 +3476,7 @@
   "par/map-takes-no-action": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `par/map` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> par_map-takes-no-action.vas:3:11\n  |\n3 | (par/map! hit! [1 2 3])\n  |           ^^^^\n  = in argument 1 of `par/map`\n  = a function that acts can't go where a plain one, ->, is taken\n",
+    "stderr": "type error: `par/map` takes a function (-> Int Unit), and this is a function (->! Int Unit)\n --> par_map-takes-no-action.vas:3:10\n  |\n3 | (par/map hit! [1 2 3])\n  |          ^^^^\n  = in argument 1 of `par/map`\n  = a function that acts can't go where a plain one, ->, is taken\n",
     "stdout": ""
   },
   "part-of-a-map-given-to-a-function-that-reads-it": {

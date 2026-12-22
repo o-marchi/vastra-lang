@@ -187,6 +187,7 @@ type call = {
   passes : bool; (* it is given a parameter, and acts when that does *)
   callee : string option;
   given : (Ast.expr * Types.t) list; (* its arguments, and what it takes for each *)
+  mutable line : bool; (* a line of a body, whose value nothing uses *)
 }
 
 type checker = {
@@ -1290,8 +1291,6 @@ let unknown ?(otherwise = Fun.id) env phase what name span candidates =
             (if more > 0 then Printf.sprintf ", and %d more" more else ""))
          d)
 
-let bang name = String.ends_with ~suffix:"!" name
-
 (* The file's messages, which [message] must be; the first that is fully
    known fixes them. *)
 let messages c message span =
@@ -1319,12 +1318,21 @@ let parameter c n =
 (* Whether [ty] is a function that acts. *)
 let acting c ty = match resolve c ty with Fun (_, _, e) -> resolve c e = acts | _ -> false
 
+(* Whether [ty] has one in it, as a button's :press. *)
+let rec has_acting c ty =
+  match resolve c ty with
+  | Fun (ps, r, _) as t -> acting c t || List.exists (has_acting c) (r :: ps)
+  | Con (_, ts) -> List.exists (has_acting c) ts
+  | Record r -> has_acting c r
+  | Row_extend (_, t, r) -> has_acting c t || has_acting c r
+  | _ -> false
+
 (* A name holding a function that acts ends in !. One written as a
    function says so itself. *)
 let holds_action c (name : Ast.binding) (value : Ast.expr) ty =
   match value.kind with
   | Fn _ -> ()
-  | _ when acting c ty && not (bang name.name) ->
+  | _ when acting c ty && not (Ast.bang name.name) ->
       let n = shown c.env name.name in
       Diagnostic.fail
         (Diagnostic.make Type name.name_span
@@ -1347,7 +1355,7 @@ let read_only c span =
       fail "views" "a view only reads: it cannot change the file's names"
         "it is drawn after every change, so a change in it would set itself off again; \
          a button in it sends a message, and a handler makes the change"
-  | In_fn { name = Some n; _ } when not (bang n) ->
+  | In_fn { name = Some n; _ } when not (Ast.bang n) ->
       let n = shown c.env n in
       Diagnostic.fail
         (Diagnostic.make Type span
@@ -1361,8 +1369,12 @@ let changes_names c span =
   read_only c span;
   unify c c.acts acts
 
-(* A call shows a ! if and only if it acts. *)
+(* A call that acts shows one !: its function's own, that of what it is given, or one
+   added to it. *)
 let shown_right c (k : call) =
+  let given =
+    List.find_opt (fun (a, t) -> has_acting c t && Ast.shows_bang a) k.given
+  in
   let f = Option.fold ~none:"" ~some:(shown c.env) k.callee in
   (* The fix adds or drops the ! at the call. *)
   let fail message note =
@@ -1375,9 +1387,16 @@ let shown_right c (k : call) =
        else Diagnostic.fix (Edit (k.at, Diagnostic.rename written fixed)) d)
   in
   let shows = "a call that changes the file's names shows a !" in
-  match (resolve c k.action = acts, k.shows) with
-  | true, false -> (
-      match (k.callee, List.find_opt (fun (_, t) -> acting c t) k.given) with
+  match (resolve c k.action = acts, k.shows, given) with
+  | true, true, Some (g, _) when k.added ->
+      let shown =
+        match g.kind with Var g -> "`" ^ shown c.env g ^ "`" | _ -> "what it is given"
+      in
+      fail
+        (Printf.sprintf "%s shows the ! already: write `%s`" shown f)
+        "a call that changes the file's names shows one !"
+  | true, false, None -> (
+      match (k.callee, List.find_opt (fun (_, t) -> has_acting c t) k.given) with
       | None, _ ->
           fail "this call changes the file's names, but shows no !"
             "name the function first, with a !: (let jump! (:jump moves))"
@@ -1388,10 +1407,11 @@ let shown_right c (k : call) =
       | Some _, Some _ ->
           fail
             (Printf.sprintf
-               "`%s` acts here because the function given does: write `%s!`" f f)
+               "`%s` acts here because what it is given does: write `%s!`" f f)
             shows
       | Some _, None -> fail (Printf.sprintf "`%s` acts: write `%s!`" f f) shows)
-  | false, true when k.added ->
+  | false, false, _ when k.line -> Analyze.nothing k.at k.callee
+  | false, true, _ when k.added ->
       fail
         (Printf.sprintf "`%s!` changes nothing here: write `%s`" f f)
         (if k.passes then
@@ -2723,6 +2743,9 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
         | Names -> binding_value c b value
       in
       if b.name = Analyze.ran then dropped c value.span ty "this line";
+      (match (value.kind, c.calls) with
+      | Call _, call :: _ when b.name = Analyze.ran -> call.line <- true
+      | _ -> ());
       ignore (written c (shown c.env b.name ^ "::") b.written ty value.span);
       holds_action c b value ty;
       let made = c.making in
@@ -2930,7 +2953,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
       c.place <- In_fn { name; waiting = false };
       (* Calling a parameter needs no !: the call that gives it shows one. *)
       c.params <- schemes @ c.params;
-      Option.iter (fun n -> c.plain <- (if bang n then None else Some n)) name);
+      Option.iter (fun n -> c.plain <- (if Ast.bang n then None else Some n)) name);
   c.origin <- origin;
   let wanted =
     match (l.gives, expected) with
@@ -2979,13 +3002,14 @@ and infer_call c expected (func : Ast.expr) args span =
       let shows =
         match name with
         (* Calling a parameter needs no !: the call that gives it shows one. *)
-        | Some n -> bang n || added || parameter c n
+        | Some n -> Ast.bang n || added || parameter c n
         | None -> false
       in
       let passes = List.exists given args in
       let given = List.combine args params in
-      let call = { action; at = span; shows; added; passes; callee = name; given } in
-      c.calls <- call :: c.calls
+      c.calls <-
+        { action; at = span; shows; added; passes; callee = name; given; line = false }
+        :: c.calls
   | _ -> ());
   ret
 
@@ -3441,13 +3465,14 @@ let named_right c (name : Ast.binding) (value : Ast.expr) ty =
     match resolve c t with Fun (ps, _, _) -> List.exists fn ps | _ -> false
   in
   let n = name.name in
-  let plain, other = if bang n then (Ast.unbang n, n) else (n, n ^ "!") in
+  let bang = Ast.bang n in
+  let plain, other = if bang then (Ast.unbang n, n) else (n, n ^ "!") in
   let plain_ty =
-    if bang n then Option.map (fun (s : scheme) -> s.ty) (Env.find_opt plain c.env.vars)
+    if bang then Option.map (fun (s : scheme) -> s.ty) (Env.find_opt plain c.env.vars)
     else Some ty
   in
   match plain_ty with
-  | Some t when takes_functions t && Env.mem (if bang n then plain else other) c.env.vars
+  | Some t when takes_functions t && Env.mem (if bang then plain else other) c.env.vars
     ->
       let plain = shown c.env plain and other = shown c.env other in
       Diagnostic.fail

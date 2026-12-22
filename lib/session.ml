@@ -323,7 +323,7 @@ let operator st (call : Ast.expr) =
       | _ -> Analyze.operator op call)
   (* A ! added to a call of a function that acts through what it is given. *)
   | Call ({ func = { kind = Var n; _ } as func; _ } as c)
-    when Infer.bang n && (not (defined st n)) && defined st (resolve st (Ast.unbang n)) ->
+    when Ast.bang n && (not (defined st n)) && defined st (resolve st (Ast.unbang n)) ->
       let plain = resolve st (Ast.unbang n) in
       let func = { func with kind = Var plain; origin = Some "!" } in
       { call with kind = Call { c with func } }

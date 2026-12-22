@@ -478,15 +478,15 @@ score
   (hit! points))
 
 ;;; file: actions-passed-as-values
-; The ! goes where the action runs: in the name called, or added to a call.
+; One ! shows on each: the action's own, or one added to the call.
 (let score 0)
 (let last 0)
 (fn hit! [points] (set! score (+ score points)))
 (fn apply-to [f x] (f x))
-(apply-to! hit! 3)
+(apply-to hit! 3)
 (apply-to inc 3)
-(map! hit! [1 2 3])
-(map! (fn [n] (hit! n) (set! last n)) [1 2 3])
+(map hit! [1 2 3])
+(map (fn [n] (hit! n) (set! last n)) [1 2 3])
 [score last]
 (fn twice [f] (fn [x] (f (f x))))
 (fn jump! [x] (set! score (+ score x)) x)
@@ -496,6 +496,10 @@ score
 (let moves {:jump jump!})
 (let move! (:jump moves))
 (move! 2)
+(fn run [move] ((:jump move) 3))
+(run! moves)
+(map! (:jump moves) [1 2])
+(run {:jump jump!})
 score
 
 ;;; file: what-a-function-promises-about-the-functions-it-takes
@@ -509,11 +513,32 @@ stop!
 ;;; file: a-call-that-acts-shows-a-!
 (let score 0)
 (fn hit! [points] (set! score (+ score points)))
-(map hit! [1 2 3])
+(let button {:label "Hit" :press hit!})
+(fn press [b] ((:press b) 1))
+(press button)
 
 ;;; file: a-call-given-an-action-shows-a-!
 (let score 0)
-(map (fn [points] (set! score (+ score points))) [1 2 3])
+(fn hit! [points] (set! score (+ score points)))
+(let button {:label "Hit" :press hit!})
+(map (:press button) [1 2 3])
+
+;;; file: a-call-shows-one-!
+(let score 0)
+(fn hit! [points] (set! score (+ score points)))
+(map! hit! [1 2 3])
+
+;;; file: a-call-given-a-function-that-acts-shows-one-!
+(let score 0)
+(map! (fn [points] (set! score (+ score points))) [1 2 3])
+
+;;; repl: a-line-that-only-names-an-action-does-nothing
+(let score 0)
+(fn hit! [points] (set! score (+ score points)))
+(fn two! [] (map hit! [1 2]) (first [hit!]) (hit! 3))
+(fn two! [] (map hit! [1 2]) (hit! 3))
+(two!)
+score
 
 ;;; file: a-!-added-to-a-call-that-cannot-act
 (map! inc [1 2 3])
@@ -525,7 +550,7 @@ stop!
 ;;; file: a-function-that-writes-a-!-call-ends-in-!
 (let score 0)
 (fn hit! [points] (set! score (+ score points)))
-(fn hit-all [points] (map! hit! points))
+(fn hit-all [points] (map hit! points))
 
 ;;; file: a-name-holding-an-action-ends-in-!
 (let score 0)
@@ -542,7 +567,7 @@ stop!
 ;;; file: par/map-takes-no-action
 (let score 0)
 (fn hit! [points] (set! score (+ score points)))
-(par/map! hit! [1 2 3])
+(par/map hit! [1 2 3])
 
 ;;; file: sort-by-takes-no-action
 (let score 0)
@@ -552,7 +577,7 @@ stop!
 (let score 0)
 (fn hit! [points] (set! score (+ score points)))
 (fn each [f xs] (par/map f xs))
-(each! hit! [1 2])
+(each hit! [1 2])
 
 ;;; file: a-function-taking-functions-shares-no-name-with-its-!
 (fn apply-to [f x] (f x))
@@ -791,7 +816,7 @@ messages.vas
 (let shown 0)
 (fn count! [n] (set! shown (+ shown n)))
 (view "#app"
-  (let _ (map! count! [1 2]))
+  (let _ (map count! [1 2]))
   (html [:p (html/text (str shown))]))
 
 ;;; file: a-view-cannot-wait

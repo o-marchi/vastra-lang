@@ -248,21 +248,31 @@ let no_clauses (form : Reader.node) =
     "a value that may fail is unwrapped with match, or with with for several steps: \
      (match (parse-age text) [(Ok age) age] [(Err why) 0])"
 
-(* A call on a line is most often a task that needs its @. *)
-let nothing (form : Reader.node) =
+(* A call on a line, of [called], is most often a task that needs its @. *)
+let nothing span called =
   let d =
-    syntax ~why:"body-lines" form.span "this line does nothing: its value is not used"
+    syntax ~why:"body-lines" span "this line does nothing: its value is not used"
     |> Diagnostic.note
          "a body's last form gives its value; the lines before it name values with let, \
           and change them with set"
   in
   Diagnostic.fail
-    (match form.form with
-    | List ({ form = Symbol f; _ } :: _)
-      when f = "later" || not (List.mem f special_forms) ->
+    (match called with
+    | Some f when f = "later" || not (List.mem f special_forms) ->
         Diagnostic.note
           "a task on a line runs with @ before it: @(console/print \"hi\")" d
     | _ -> d)
+
+let head (form : Reader.node) =
+  match form.form with List ({ form = Symbol f; _ } :: _) -> Some f | _ -> None
+
+(* Whether [node] has a ! in it, as a function that acts does. *)
+let rec has_bang (node : Reader.node) =
+  match node.form with
+  | Symbol s -> bang s
+  | List items | Vector items -> List.exists has_bang items
+  | Map entries -> List.exists (fun (_, v) -> has_bang v) entries
+  | _ -> false
 
 (* A change that no later line reads does nothing. Infer checks a set line's,
    after what a function holds of it. *)
@@ -525,14 +535,15 @@ and line own (form : Reader.node) =
         (Printf.sprintf "for example: (%s count %s)" op
            (if op = "set" then "0" else "inc"))
   | List ({ form = Symbol ("if" | "cond" | "match" | "do"); _ } :: _) -> branch_line form
-  (* A line that changes the file's names: a set!, or a call of a !
-     function; or one that runs a task and goes on when it ends; or a with,
+  (* A line that changes the file's names: a set!, or a call that shows a !, which
+     infer checks does; or one that runs a task and goes on when it ends; or a with,
      whose steps may. *)
   | List [ { form = Symbol "await"; _ }; _ ] | List ({ form = Symbol "with"; _ } :: _) ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
-  | List ({ form = Symbol f; _ } :: _) when String.ends_with ~suffix:"!" f ->
+  | List ({ form = Symbol f; _ } :: args)
+    when bang f || ((not (List.mem f special_forms)) && List.exists has_bang args) ->
       (named (name_at ran form.span) (analyze form), [], [ ran ])
-  | _ -> nothing form
+  | _ -> nothing form.span (head form)
 
 (* The new value a change gives the name [n]: set's, from a value, or
    update's, from a function of the old one, with or without a path. *)
@@ -645,7 +656,7 @@ and branch_line (form : Reader.node) =
       if forms = [] then fail form.span "do needs a body";
       let b = lines [] forms in
       join form [ b ] (fun value -> (fst b (value ())).kind)
-  | _ -> nothing form
+  | _ -> nothing form.span (head form)
 
 (* The names the branches of a line change: each branch gives them as its
    [value], one name as itself and more in a map, and they are named again
@@ -654,7 +665,7 @@ and join (form : Reader.node) branches build =
   let names = List.fold_left (fun names (_, more) -> merge names more) [] branches in
   let acts = List.mem ran names in
   let names = List.filter (( <> ) ran) names in
-  if names = [] && not acts then nothing form;
+  if names = [] && not acts then nothing form.span (head form);
   let made kind = fresh ?origin:form.origin form.span kind in
   let var n = made (Var n) in
   let value () =

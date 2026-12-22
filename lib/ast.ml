@@ -1,6 +1,7 @@
 type span = Reader.span
 
 (* [name] without the ! at its end. *)
+let bang name = String.ends_with ~suffix:"!" name
 let unbang name = String.sub name 0 (String.length name - 1)
 
 (* [written]: the type written on a name, name::Type, as the checker reads it. *)
@@ -225,12 +226,20 @@ let with_lines body e =
 let rec value_of e =
   match e.kind with Let { body; _ } | Par_let { body; _ } -> value_of body | _ -> e
 
+(* Whether [e] has a ! in it: a set!, a send!, a name that acts, or one added to a
+   call. *)
+let rec shows_bang e =
+  match e.kind with
+  | Var n -> bang n
+  | Send _ | Change _ | Call { func = { origin = Some "!"; _ }; _ } -> true
+  | _ -> List.exists shows_bang (children e)
+
 (* Whether [e] waits, or may change something, as it runs: a set!, a send!, a call of
-   a ! function. *)
+   a ! function or one given a function with a ! in it. *)
 let rec acts e =
   match e.kind with
   | Await _ | Send _ | Change _ -> true
-  | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f -> true
+  | Call _ when shows_bang e -> true
   | Fn _ -> false
   | _ -> List.exists acts (children e)
 
@@ -249,8 +258,7 @@ let rec before_waiting e =
   let own =
     match e.kind with
     | Send { kind = Var c | Call { func = { kind = Var c; _ }; _ }; _ } -> [ `Sends c ]
-    | Call { func = { kind = Var f; _ }; _ } when String.ends_with ~suffix:"!" f ->
-        [ `Calls f ]
+    | Call { func = { kind = Var f; _ }; _ } when bang f -> [ `Calls f ]
     | _ -> []
   in
   match e.kind with Fn _ -> [] | _ -> own @ List.concat_map before_waiting (children e)
@@ -451,9 +459,7 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
           match func.kind with
           (* A ! added to a call of a local function. *)
           | Var n
-            when String.ends_with ~suffix:"!" n
-                 && (not (List.mem n bound))
-                 && List.mem (unbang n) bound ->
+            when bang n && (not (List.mem n bound)) && List.mem (unbang n) bound ->
               let func = { func with kind = Var (unbang n); origin = Some "!" } in
               Call { func; args = List.map go' args }
           | Var n when not (List.mem n bound) ->

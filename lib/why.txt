@@ -12,10 +12,14 @@ change to it where it happens, without opening the functions it calls.
   (fn hit! [points] (set! score (+ score points)))   ; named with its !
 
 A function that acts only through a function it is given keeps its plain
-name, and a call that gives it one that acts shows the !:
+name. A call of it shows one !: in what it is given, or added to the call
+when nothing it is given shows one.
 
-  (map hit! [1 2 3])                                 ; refused
-  (map! hit! [1 2 3])
+  (map hit! [1 2 3])
+  (map! hit! [1 2 3])                                ; refused: shown twice
+  (let button {:label "Hit" :press hit!})
+  (press button)                                     ; refused: shown nowhere
+  (press! button)
 
 ## buffers
 A vector is copied when something can still see its old value, and the build
