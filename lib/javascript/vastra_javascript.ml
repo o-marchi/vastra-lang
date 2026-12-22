@@ -154,7 +154,7 @@ let rec is_task (n : Reader.node) =
 
 and gives_task (n : Reader.node) =
   match n.form with
-  | List ({ form = Symbol ("->" | "->?"); _ } :: rest) -> (
+  | List ({ form = Symbol ("->" | "->!" | "->?"); _ } :: rest) -> (
       match List.rev rest with last :: _ -> is_task last | [] -> false)
   | _ -> false
 

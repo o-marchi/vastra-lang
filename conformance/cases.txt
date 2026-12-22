@@ -6661,6 +6661,31 @@ b
 (fn unused [n::Int] (walk 0 n 0))
 (fn used [i n total] (if (>= i n) total (used (+ i 1) n (+ total i))))
 @(console/print (str (used 0 4 0)))
+;;; run: a-task-function-taken-from-a-map-gives-its-task
+screens.vas
+;;;; file: screens.vas
+; A ! function a map holds, read from a let, a set! name or a vector of maps,
+; gives a task, and so does a function that waits for it, at its end or before.
+(ns app (:require [vastra.console :as console]))
+(fn hello! [m] @(console/print m))
+(fn sum! [a b c] @(console/print (str "sum " (+ a b c))) (+ a b c))
+(type Screen {:log (->! String (Task Unit)) :add (->! Int Int Int (Task Int))})
+(let loud::Screen {:log hello! :add sum!})
+(let quiet::Screen {:log (fn [m] (task/succeed unit)) :add (fn [a b c] (task/succeed 0))})
+(fn log! [m] (let f! (:log loud)) @(f! m))
+(fn log-then! [m] (let f! (:log loud)) (do @(f! m) unit))
+(fn add! [s::Screen a b c] (let f! (:add s)) @(f! a b c))
+(let curr::Screen quiet)
+(fn curr-log! [m] (let f! (:log curr)) @(f! m))
+(let screens::[Screen] [quiet loud])
+(fn last-log! [m] (let f! (:log (option/or (get screens 1) quiet))) @(f! m))
+@(log! "at the end")
+@(log-then! "before the end")
+@(console/print (str "added " @(add! loud 1 2 3) " " @(add! quiet 1 2 3)))
+@(curr-log! "not shown")
+(set! curr loud)
+@(curr-log! "from a set! name")
+@(last-log! "from a vector")
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet
 ;;;; file: vastra.toml

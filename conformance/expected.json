@@ -1127,6 +1127,12 @@
     "stderr": "",
     "stdout": "clamped : (-> integer integer1 Int)\nbig : Int\n10 : Int\n4 : Int\n"
   },
+  "a-task-function-taken-from-a-map-gives-its-task": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "at the end\nbefore the end\nsum 6\nadded 6 0\nfrom a set! name\nfrom a vector\n"
+  },
   "a-task-function-takes-an-action": {
     "exit": 0,
     "mode": "file",
