@@ -1290,10 +1290,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     match pass ~direct range_of entries with
     | Some (written, copies) ->
+        (* A copy is used where its function is: one made at a call in code
+           nothing uses would be printed, calling what isn't. *)
         List.iter
           (fun (copy, f) ->
             Hashtbl.replace how copy (Hashtbl.find how f);
-            Hashtbl.replace needed copy ())
+            if Hashtbl.mem needed f then Hashtbl.replace needed copy ())
           copies;
         (written, analyse written)
     | None -> (entries, found)

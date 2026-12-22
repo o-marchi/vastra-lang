@@ -185,6 +185,12 @@
     "stderr": "",
     "stdout": "base : {:x Float, :y Float, :n Int}\nlate : (-> Int Int)\nearly : (-> Int Int)\n31 : Int\n"
   },
+  "a-counting-function-nothing-uses-builds-without-what-it-calls": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\nweight : (-> String Int Int)\nwalk : (-> Int Int Int Int)\nunused : (-> Int Int)\nused : (-> number number number number)\n#<task> : (Task Unit)\n"
+  },
   "a-cycle-of-messages-without-a-wait": {
     "exit": 1,
     "mode": "file",

@@ -6651,6 +6651,16 @@ b
 (set! energy 0.25)
 (fill 0 energy 0)
 
+;;; file: a-counting-function-nothing-uses-builds-without-what-it-calls
+; walk counts up to a bound only unused passes it; a native build writes it a
+; copy for small bounds, which must go with walk rather than call a dropped weight.
+(ns app (:require [vastra.console :as console]))
+(fn weight [s::String i::Int] (if (<= i 0) (string/length s) (+ 3 (weight s (- i 1)))))
+(fn walk [i::Int n::Int total::Int]
+  (if (>= i n) total (walk (+ i 1) n (+ total (weight "ab" i)))))
+(fn unused [n::Int] (walk 0 n 0))
+(fn used [i n total] (if (>= i n) total (used (+ i 1) n (+ total i))))
+@(console/print (str (used 0 4 0)))
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet
 ;;;; file: vastra.toml
