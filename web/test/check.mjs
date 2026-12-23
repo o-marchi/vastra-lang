@@ -639,6 +639,11 @@ check("renaming one leaves only the new name",
 since = rewrite(namesVas, "(let level 1)", "(ns names)\n(let level 1)");
 check("adding an ns keeps the page running", await heard("names.vas: reloaded, state kept", since), true);
 check(":dir shows no stale name", (await listed()).split("level : Int").length - 1, 1);
+await heard("spare : ", ask("(let spare 3)"));
+since = rewrite(namesVas, "(let level 1)",
+  "(fn sum [v] (match v [[level spare] (+ level spare)] [_ 0]))");
+check("a pattern may name a part as a name the save removes, or the prompt has",
+  await heard("names.vas: reloaded", since), true);
 
 // JavaScript from a page: ES modules load before the program runs, and
 // a callback runs as a handler does, given what its handover writes.

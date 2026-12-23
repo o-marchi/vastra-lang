@@ -41,6 +41,20 @@ let is_macro : (string -> bool) ref = ref (fun _ -> false)
 
 (* And which are types. *)
 let is_type : (string -> bool) ref = ref (fun _ -> false)
+
+(* And which names the file gives a value. *)
+let is_given : (string -> bool) ref = ref (fun _ -> false)
+
+(* The names the function gives, where the code being analyzed is. *)
+let scope : string list ref = ref []
+let gives names = scope := names @ !scope
+
+let scoped f =
+  let outer = !scope in
+  let result = f () in
+  scope := outer;
+  result
+
 let top_level_only =
   [ "type"; "enum"; "native"; "ocaml"; "macro"; "ns"; "on"; "view" ]
 (* [why]: the rule's key in why.txt; most syntax errors are a form's shape. *)
@@ -236,6 +250,10 @@ let rec pattern (node : Reader.node) =
          {:name n | _}, and vectors like [a b]; a clause of a match may start with a \
          condition like (> v 3)"
 
+(* A clause's name alone, which compares with what the name holds. *)
+let is_name (node : Reader.node) =
+  match node.form with Symbol n -> n <> "_" && not (is_upper n) | _ -> false
+
 (* A clause of a match that starts with an operation, as (> v 3): a condition,
    whose clause takes the values it is true of. *)
 let is_condition (node : Reader.node) =
@@ -268,6 +286,47 @@ let rec pattern_vars p =
   | PCtor (_, args) | PVector args -> List.concat_map pattern_vars args
   | PMap { parts; _ } -> List.concat_map (fun (_, p) -> pattern_vars p) parts
   | _ -> []
+
+(* A name in a pattern is new: one that has a value would read as a comparison.
+   [value]: the name matched, if a match's value is one. *)
+let new_names ?value (node : Reader.node) p =
+  let names = pattern_vars p in
+  unique "name" names;
+  let given n = List.mem n !scope || !is_given n in
+  let rec compares p =
+    match p.pat with
+    | PVar n -> p.written = None && given n
+    | PCtor (_, ps) | PVector ps -> List.for_all compares ps
+    | PWild | PMap _ -> false
+    | _ -> true
+  in
+  let taken (n, span) =
+    let error note =
+      "`" ^ n ^ "` already has a value, and a name in a pattern is a new one"
+      |> syntax ~why:"patterns" span
+      |> Diagnostic.note ("use another name here" ^ note)
+    in
+    Diagnostic.fail
+      (match (value, p) with
+      | Some v, { pat = PVar _; written = Some t; _ } when v = n && List.mem v !scope ->
+          let t = Reader.to_source t in
+          let d = error (Printf.sprintf ", or just the type, which `%s` then has" v) in
+          if String.contains t '_' then d
+          else Diagnostic.fix (Edit (span, fun _ -> Some t)) d
+      | Some v, _ when compares p ->
+          let whole = Reader.to_source node in
+          error (Printf.sprintf ", or compare with it: [(= %s %s) ...]" v whole)
+      | _ -> error "")
+  in
+  Option.iter taken (List.find_opt (fun (n, _) -> given n) names)
+
+(* A clause of [what] takes no conditions, so no name alone. *)
+let no_comparison what (node : Reader.node) =
+  if is_name node then
+    fail_usage ~why:"patterns" node.span
+      (Printf.sprintf "a name alone compares, and a clause of %s takes a pattern" what)
+      (Printf.sprintf "[_ ...] takes whatever is left, and [%s::Type ...] names it"
+         (Reader.to_source node))
 
 (* A let names a value: what may fail is unwrapped by a form that chooses. *)
 let no_clauses (form : Reader.node) =
@@ -356,7 +415,8 @@ let rec analyze (node : Reader.node) : expr =
   | List [ { form = Symbol "send!"; _ }; message ] -> make (Send (analyze message))
   | List ({ form = Symbol "send!"; _ } :: _) ->
       fail_usage node.span "send! takes one message" "for example: (send! (Tick now))"
-  | List ({ form = Symbol "par/let"; _ } :: rest) -> make (par_let node.span rest)
+  | List ({ form = Symbol "par/let"; _ } :: rest) ->
+      make (scoped (fun () -> par_let node.span rest))
   | List ({ form = Symbol "if"; _ } :: rest) -> make (if_ node.span rest)
   | List ({ form = Symbol "match"; _ } :: rest) -> make (match_ node.span rest)
   | List ({ form = Symbol "cond"; _ } :: rest) -> analyze (cond node rest)
@@ -516,6 +576,8 @@ and body_of ?(last = Fun.id) span what own forms =
   match List.rev forms with
   | [] -> fail span (Printf.sprintf "%s needs a body" what)
   | value :: before ->
+      scoped @@ fun () ->
+      gives own;
       let wrap, changed = lines own (List.rev before) in
       (wrap (last (analyze value)), List.filter (( <> ) ran) changed)
 
@@ -539,6 +601,7 @@ and lines own = function
   | [] -> (Fun.id, [])
   | form :: more ->
       let wrap, defined, changed = line own form in
+      gives defined;
       let changed = List.filter (fun n -> not (List.mem n own)) changed in
       let rest, later = lines (defined @ changed @ own) more in
       ((fun body -> wrap (rest body)), merge changed later)
@@ -576,6 +639,7 @@ and line own (form : Reader.node) =
       :: rest) ->
       let b = local n in
       fresh b;
+      gives [ b.name ];
       (named ~how:Recursive b (made (Fn (snd (named_fn form.span rest)))), [ b.name ], [])
   | List
       ({ form = Symbol (("set" | "update") as op); _ }
@@ -637,8 +701,10 @@ and with_ (node : Reader.node) rest =
       let steps = pairs steps in
       let names = List.concat_map (fun (p, _) -> List.map fst (pattern_vars p)) steps in
       let clause ((c : Reader.node), p, lines) =
-        let p = pattern p in
-        (p, expression_body c.span "clause" (List.map fst (pattern_vars p)) lines)
+        no_comparison "with" p;
+        let taken = pattern p in
+        new_names p taken;
+        (taken, expression_body c.span "clause" (List.map fst (pattern_vars taken)) lines)
       in
       let rec chain first = function
         | [] -> expression_body node.span "with" names body
@@ -664,7 +730,8 @@ and later (node : Reader.node) rest =
   | [ task ] -> l [ s "macro/later-dropping"; task ]
   | task :: (_ :: _ as clauses) ->
       (* Checked here, so that an error names later, not the match it makes. *)
-      ignore (clauses_of "later" clauses);
+      let clauses' = clauses_of "later" clauses in
+      List.iter (fun (_, p, _) -> no_comparison "later" p) clauses';
       (* No program can write this name: it has a space. The @ line makes the
          clauses a task, whether they wait or not. *)
       let outcome = s "later outcome" in
@@ -689,6 +756,8 @@ and branch_line (form : Reader.node) =
     match forms with
     | [ { form = Symbol "unit"; _ } ] -> (Fun.id, [])
     | [ { form = List ({ form = Symbol "do"; _ } :: (_ :: _ as forms)); _ } ] | forms ->
+        scoped @@ fun () ->
+        gives own;
         lines own forms
   in
   match form.form with
@@ -699,13 +768,13 @@ and branch_line (form : Reader.node) =
           If { condition; then_branch; else_branch = fst e (value ()) })
   | List ({ form = Symbol "cond"; _ } :: rest) -> branch_line (cond form rest)
   | List ({ form = Symbol "match"; _ } :: rest) ->
-      let scrutinee, clauses =
-        match_parts "match" form.span rest (fun _ p ->
+      let matching, clauses =
+        match_parts form.span rest (fun _ p ->
             branch (List.map fst (pattern_vars p)))
       in
       join form (List.map (fun (_, _, lines) -> lines) clauses) (fun value ->
           let clause (p, test, (wrap, _)) = tested (p, test, wrap (value ())) in
-          Match { scrutinee; clauses = List.map clause clauses })
+          matching (List.map clause clauses))
   | List ({ form = Symbol "platform"; _ } :: rest) ->
       let native, js, only = platform_parts form rest (fun _ -> branch []) in
       join form [ native; js ] (fun value ->
@@ -770,6 +839,7 @@ and par_let span rest =
           | _ -> []
         in
         let bindings = pairs parts in
+        gives (List.map (fun (b, _) -> b.name) bindings);
         (bindings, single_body span "par/let" body)
     | v :: _ ->
         fail_usage ~why:"parallel" v.span
@@ -812,37 +882,64 @@ and if_parts : 'a. span -> Reader.node list -> (Reader.node -> 'a) -> expr * 'a 
         "for example: (if condition then else)"
 
 and match_ span rest =
-  let scrutinee, clauses =
-    match_parts "match" span rest (fun span p lines ->
+  let matching, clauses =
+    match_parts span rest (fun span p lines ->
         expression_body span "clause" (List.map fst (pattern_vars p)) lines)
   in
-  Match { scrutinee; clauses = List.map tested clauses }
+  matching (List.map tested clauses)
 
-(* The value matched, and each clause's pattern, with its condition if it is one,
-   and its [result], from the clause's span, pattern and lines. [what]: the form
-   written. *)
+(* What makes the match of its clauses, and each clause's pattern, with its condition
+   if it is one, and its [result], from the clause's span, pattern and lines. *)
 and match_parts :
       'a.
-      string ->
       span ->
       Reader.node list ->
       (span -> pattern -> Reader.node list -> 'a) ->
-      expr * (pattern * expr option * 'a) list =
- fun what span rest result ->
+      ((pattern * expr) list -> kind) * (pattern * expr option * 'a) list =
+ fun span rest result ->
   match rest with
   | [] | [ _ ] ->
       fail_usage span "match needs a value and at least one clause"
         "for example: (match shape [(Circle r) (* r r)] [Square 1])"
-  | scrutinee :: clauses ->
-      let clauses = clauses_of what clauses in
-      let scrutinee = analyze scrutinee in
-      let clause ((c : Reader.node), (p : Reader.node), lines) =
-        let test = if is_condition p then Some (condition p) else None in
-        let p = pattern (if test = None then p else { p with form = Symbol "_" }) in
-        unique "name" (pattern_vars p);
-        (p, test, result c.span p lines)
+  | value :: clauses ->
+      let clauses = clauses_of "match" clauses in
+      let matched = analyze value in
+      let names = List.exists (fun (_, p, _) -> is_name p) clauses in
+      let is_var = match matched.kind with Var _ -> true | _ -> false in
+      (* What a name is compared with needs one. No program can write this. *)
+      let b = name_at "match value" value.span in
+      let named = names && not is_var in
+      let scrutinee = if named then fresh value.span (Var b.name) else matched in
+      let matching clauses =
+        let kind = Match { scrutinee; clauses } in
+        if named then
+          Let { bindings = [ (b, matched) ]; body = fresh span kind; how = Names }
+        else kind
       in
-      (scrutinee, Util.map_in_order clause clauses)
+      let equals (p : Reader.node) =
+        no_dot p.span (Reader.to_source p);
+        if p.form = value.form then
+          Diagnostic.fail
+            (syntax ~why:"patterns" p.span
+               "a name alone compares, and this is the value matched"
+            |> Diagnostic.note "_ takes whatever is left"
+            |> Diagnostic.fix (Edit (p.span, fun _ -> Some "_")));
+        let name = { (analyze p) with origin = Some "match" } in
+        let args = [ fresh value.span scrutinee.kind; name ] in
+        fresh p.span (Call { func = fresh p.span (Var "="); args })
+      in
+      let value = match value.form with Symbol v -> Some v | _ -> None in
+      let clause ((c : Reader.node), (p : Reader.node), lines) =
+        let test =
+          if is_name p then Some (equals p)
+          else if is_condition p then Some (condition p)
+          else None
+        in
+        let taken = pattern (if test = None then p else { p with form = Symbol "_" }) in
+        new_names ?value p taken;
+        (taken, test, result c.span taken lines)
+      in
+      (matching, Util.map_in_order clause clauses)
 
 (* What each platform's clause gives, by [result], from its span and lines. *)
 and platform_parts :
@@ -1149,7 +1246,7 @@ let macro ~trusted (node : Reader.node) (rest : Reader.node list) =
    Code made here says it comes from on: the body is top-level code. *)
 let handler (node : Reader.node) (pattern_node : Reader.node) body =
   let p = pattern pattern_node in
-  unique "name" (pattern_vars p);
+  new_names pattern_node p;
   let made kind = fresh ~origin:"on" node.span kind in
   let run = fst (body_of node.span "on" (List.map fst (pattern_vars p)) body) in
   let thunk = made (Fn { params = []; gives = None; body = run }) in
@@ -1242,6 +1339,7 @@ let ns (node : Reader.node) (rest : Reader.node list) =
   Ns { name; requires; targets; imports }
 
 let analyze_top ~trusted (node : Reader.node) =
+  scope := [];
   match node.form with
   | List ({ form = Symbol "let"; _ } :: rest) -> (
       let def name doc value =

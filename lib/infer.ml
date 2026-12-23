@@ -1611,8 +1611,15 @@ let lookup c (e : Ast.expr) name =
                (Printf.sprintf "`%s` has no parallel version"
                   (String.sub name 1 (String.length name - 1))))
       | None ->
-          unknown c.env Name "name" name span
-            (List.map fst c.locals @ List.map fst (Env.bindings c.env.vars)))
+          let names = List.map fst c.locals @ List.map fst (Env.bindings c.env.vars) in
+          let compared = e.origin = Some "match" in
+          try unknown c.env Name "name" name span names
+          with Diagnostic.Error d when compared ->
+            Diagnostic.fail
+              (Diagnostic.note
+                 "a name alone compares with what it holds: _ takes whatever is left, \
+                  and a let before the match names the value"
+                 d))
 
 let with_locals c bindings f =
   let saved = c.locals in
@@ -2496,7 +2503,7 @@ let taken_types c subject need clauses =
         matching p.pat_span
           (Printf.sprintf "`%s` stands for any type, so this clause takes every value"
              (Reader.to_source w))
-          "write the name alone, in the last clause"
+          "write _, in the last clause"
     | _ -> ()
   in
   List.iter one types;

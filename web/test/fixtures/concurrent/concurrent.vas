@@ -28,6 +28,6 @@
 
 (let _
   @(later (task/concurrent (map fetch! urls))
-    [answers (set! results (map describe answers))]))
+    [answers::[(Result String http/Error)] (set! results (map describe answers))]))
 
 (view "#app" (html [:div (items "waiting" waiting) (items "results" results)]))

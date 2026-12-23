@@ -35,6 +35,6 @@
 (let _
   @(later (task/all [(people "users.json") (people "wrong.json") (people "hello.txt")
                     (people "missing.json") (answer "hello.txt")])
-    [loaded (set! lines loaded)]))
+    [loaded::[String] (set! lines loaded)]))
 
 (view "#app" (html/element "ul" [] (map (fn [line] (html [:li (html/text line)])) lines)))

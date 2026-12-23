@@ -754,6 +754,20 @@ let rec use_of name (e : Ast.expr) =
   | Var n when n = name -> Some e.span
   | _ -> List.find_map (use_of name) (Ast.children e)
 
+(* Whether the code being analyzed is in a file, or a submission, that gives [name] a
+   value. A file saved again is read without what it gave before, and without what was
+   typed at the prompt. *)
+let gives s st name =
+  let q = resolve st name in
+  (List.mem q st.ahead && not s.trusted)
+  || Env.mem q st.only
+  ||
+  match Env.find_opt q st.defs with
+  | Some { user = true; at; _ } ->
+      let from = Option.map fst at and here = Option.map fst s.file in
+      here = None || (from <> None && from <> here)
+  | _ -> false
+
 (* A top-level form, expanded, analyzed and with its names resolved. *)
 let analyze s st node =
   let macro name =
@@ -762,6 +776,7 @@ let analyze s st node =
   in
   (Analyze.is_macro := fun n -> Env.mem (resolve st n) st.macros);
   (Analyze.is_type := fun n -> Env.mem (resolve st n) st.env.types);
+  Analyze.is_given := gives s st;
   Lift.top
     (resolve_top st (Analyze.analyze_top ~trusted:s.trusted (Expand.expand ~macro node)))
 

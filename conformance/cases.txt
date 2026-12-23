@@ -1278,6 +1278,133 @@ Circle
 (fn near [x] (fn [y] (one {:a x :b y})))
 ((near 1) 2)
 
+;; A name alone in a match compares, and one inside a shape is new.
+
+;;; file: a-name-alone-in-a-match-compares
+(let limit 10)
+(fn say [v]
+  (match v
+    [3     "three"]
+    [limit "at the limit"]
+    [_     "something else"]))
+(map say [3 10 7])
+(fn matches [v wanted] (match v [wanted true] [_ false]))
+[(matches 1 2) (matches "a" "a") (matches (Some [1]) (Some [1]))]
+;; A constructor's own clause is still needed.
+(enum Color Red Green Blue)
+(let best Blue)
+(fn rank [color] (match color [best 1] [Red 2] [Green 3] [Blue 4]))
+(map rank [Red Green Blue])
+;; The first that fits wins.
+(let small 3)
+(match 3 [3 "first"] [small "second"] [_ "neither"])
+;; What is matched is worked out once, and may be no name.
+(fn after [n] (match (+ n 1) [limit "at the limit"] [n "the same"] [_ "after"]))
+(map after [9 10])
+(let score 10)
+(match score [limit "at the limit"] [_ "not there"])
+;; A whole Float is compared as = does.
+(let half 0.5)
+(match (/ 1.0 2.0) [half "half"] [_ "not half"])
+(let missing::(Option Int) None)
+(fn has [v] (match v [missing "nothing"] [_ "something"]))
+[(has None) (has (Some 1))]
+;; In a line, the clause may change a name.
+(fn count-up [v]
+  (let count 0)
+  (match (dec v)
+    [limit (set count 1)]
+    [_     (set count (+ v 1))])
+  count)
+[(count-up 11) (count-up 1)]
+
+;;; file: a-name-of-another-module-compares-too
+(ns shop (:require [shop.cart :as cart :refer [limit]]))
+(fn full [n] (match n [cart/limit "full"] [cart/half "half"] [_ "room"]))
+(map full [10 5 1])
+(match 10 [limit "full"] [_ "room"])
+;;;; file: shop/cart.vas
+(ns shop.cart)
+(let limit 10)
+(let half 5)
+
+;;; file: a-name-inside-a-shape-is-new
+(fn or-zero [v] (match v [(Some x) x] [None 0]))
+(or-zero (Some 3))
+;; Vastra's own names are free, and so is one another function gives.
+(fn name-of [person] (match person [(Some name) name] [None "no name"]))
+(name-of (Some "Ana"))
+(fn total [pair] (match pair [[first last] (+ first last)] [_ 0]))
+(total [1 2])
+(fn twice [v] (match v [(Some x) (* 2 x)] [None (do (let x 1) x)]))
+[(twice (Some 4)) (twice None)]
+;; What compares inside a shape is a condition.
+(let limit 10)
+(fn at [v] (match v [(= v (Some limit)) "at the limit"] [(Some n) (str n)] [None "nothing"]))
+(map at [(Some 10) (Some 7) None])
+
+;;; run: a-name-alone-compares-what-a-task-gives
+main.vas
+;;;; file: main.vas
+(ns main (:require [vastra.console :as console]))
+(let wanted "text")
+(fn look [text]
+  (match @(task/succeed text)
+    [wanted @(console/print "found")]
+    [_      @(console/print "not found")]))
+@(look "text")
+@(look "other")
+@(later (task/succeed "later") [text::String @(console/print text)])
+
+;;; repl: a-name-alone-in-a-match-refusals
+(let limit 10)
+(fn say [v] (match v [3 "three"] [limit "at the limit"]))
+(enum Color Red Green Blue)
+(let best Blue)
+(fn rank [color] (match color [Red 1] [best 2] [Green 3]))
+(fn say [v] (match v [0 "zero"] [other (str other)]))
+(fn say [v] (match v [0 "zero"] [limi "limit"] [_ "more"]))
+(fn say [v] (match v [0 "zero"] [v (str v)]))
+(let name "ten")
+(let score 3)
+(match score [name "at"] [_ "not"])
+(match inc [limit "at"] [_ "not"])
+(fn double [n] (* 2 n))
+(match score [double "at"] [_ "not"])
+(match score [str "at"] [_ "not"])
+:why
+
+;;; repl: a-name-inside-a-shape-is-new-refusals
+(let limit 10)
+(fn at [v] (match v [(Some limit) "at the limit"] [None "nothing"]))
+:why
+(fn at [v] (match v [[_ (Some limit)] "at the limit"] [_ "nothing"]))
+(fn at [v] (match v [{:size limit | _} "at the limit"] [_ "nothing"]))
+(fn at [v x] (match v [(Some x) x] [None 0]))
+(fn at [v] (let x 3) (match (inc v) [[x 3] x] [_ 0]))
+(fn at [v] (match v [(Some n) (match n [(Ok n) n] [_ 0])] [None 0]))
+(fn at [v] (match v [v::String v] [v::Int (str v)]))
+(fn at [v] (match v [limit::String limit] [_ "nothing"]))
+(fn at [v] (match v [(Some n) (map (fn [n] (match v [(Some n) n] [None 0])) [1])] [None []]))
+(on (Some limit) (set! limit 3))
+(on limit (set! limit 3))
+
+;;; file: a-name-inside-a-shape-that-the-file-gives-below
+(fn at [v] (match v [(Some limit) "at the limit"] [None "nothing"]))
+(let limit 10)
+
+;;; file: a-name-inside-a-shape-that-another-module-gives
+(ns shop (:require [shop.cart :refer [limit]]))
+(fn at [v] (match v [(Some limit) "at the limit"] [None "nothing"]))
+;;;; file: shop/cart.vas
+(ns shop.cart)
+(let limit 10)
+
+;;; repl: a-name-alone-compares-only-in-a-match
+(ns app (:require [vastra.file :as file]))
+@(later (task/succeed "text") [text unit])
+(with [(Ok text) (Err 1)] text [other 0])
+
 ;;; file: match-on-types
 (fn describe [v]
   (match v
@@ -1286,8 +1413,8 @@ Circle
 (describe "Ana")
 (describe 42)
 (map describe [1 2])
-;; Each clause may give the value's own name its type.
-(fn describe-it [v] (match v [v::String (str "text " v)] [v::Int (str "number " (inc v))]))
+;; The value's own name has the type of each clause in its lines.
+(fn describe-it [v] (match v [String (str "text " v)] [Int (str "number " (inc v))]))
 (describe-it "Ana")
 (describe-it 42)
 
@@ -1307,7 +1434,7 @@ Circle
     [xs::[_] "vector"]
     [d::(Dict _ _) "dict"]
     [u::Unit "unit"]
-    [other (str "other " other)]))
+    [_ (str "other " v)]))
 (kind {:a 1})
 (kind [])
 (kind (dict/insert "a" 1 dict/empty))
@@ -1540,9 +1667,9 @@ seen
 (kind {:value 1 :children [{:value 2 :children []}]})
 (kind {:value "a" :children [{:value "b" :children []}]})
 (kind {:value 1 :children [1]})
-(let t::(Tree Int) {:value 1 :children []})
-(kind t)
-(kind [t])
+(let leaf::(Tree Int) {:value 1 :children []})
+(kind leaf)
+(kind [leaf])
 
 ;;; file: match-on-types-of-a-number-written
 (type Point {:x Float :y Float})
@@ -1734,12 +1861,12 @@ seen
 (fn pet [v] (match v [{:name n :kind Dog} (str n " barks")] [{:kind Kind | _} "purrs"]))
 
 ;;; file: match-on-types-a-constructor-before-a-type
-;; A name that is both is the constructor, and v::Celsius is the type's.
+;; A name that is both is the constructor, and c::Celsius is the type's.
 (enum Celsius (Celsius Float))
 (fn warm [v] (match v [(Celsius d) (> d 20.0)] [String false]))
 (warm (Celsius 25.0))
 (warm "hot")
-(fn known [v] (match v [v::Celsius "degrees"] [_ "?"]))
+(fn known [v] (match v [c::Celsius "degrees"] [_ "?"]))
 (known (Celsius 1.0))
 (known 1.0)
 
@@ -1979,11 +2106,11 @@ seen
 (send {:to "Ana"})
 (fn order [v] (match v [Bool "a Bool"] [_ (if (< v v) "less" "the same")]))
 [(order true) (order 1) (order "a")]
-(fn name-of [v] (match v [String v] [person (:name person)]))
+(fn name-of [v] (match v [String v] [_ (:name v)]))
 [(name-of "Ana") (name-of {:name "Bo"}) (name-of {:name "Cy" :age 3})]
 (fn size [v] (match v [String (string/length v)] [_ (count v)]))
 [(size "abc") (size [1 2]) (size ["a"]) (size [])]
-(fn size-in [m] (match (:in m) [String 0] [in (count in)]))
+(fn size-in [m] (let in (:in m)) (match in [String 0] [_ (count in)]))
 [(size-in {:in "abc"}) (size-in {:in [1 2]})]
 (fn steps [v] (match v [String 0] [_ (count (range 0 (to-int (+ v 1))))]))
 [(steps "a") (steps 3) (steps 2.5)]
@@ -2003,7 +2130,7 @@ seen
 (fn first-of [v other]
   (match v
     [String other]
-    [v::[_] (match (get v 0) [(Some x) x] [None other])]))
+    [vs::[_] (match (get vs 0) [(Some x) x] [None other])]))
 (fn first-or [v other] (match v [Bool other] [_ (first-of v other)]))
 [(first-or true 1) (first-or "a" 2) (first-or [3 4] 1)]
 (first-or [2.5] 0.5)
@@ -3776,7 +3903,7 @@ later.vas
 (fn save []
   (let _
     @(later (task/succeed "text")
-      [text @(file/write-text "out.txt" text)]))
+      [text::String @(file/write-text "out.txt" text)]))
   unit)
 
 ;;; file: later-without-clauses-takes-a-task-that-gives-unit
@@ -4406,12 +4533,12 @@ app.vas
 (fn wait [n] (if (= n 9) (Err "asleep") (go n)))
 (fn arrive [n]
   (match (wait n)
-    [(Ok n)    (if (= n 8) (Err [n]) (Ok n))]
+    [(Ok m)    (if (= m 8) (Err [m]) (Ok m))]
     [(Err why) (Err why)]))
 (map arrive [0 2 5 8 9])
 (fn say [n]
   (match (arrive n)
-    [(Ok n)              "there"]
+    [(Ok _)              "there"]
     [(Err Lost)          "lost"]
     [(Err (Late 1))      "just late"]
     [(Err why::Trouble)  (str "in trouble: " why)]
@@ -4439,7 +4566,7 @@ last
 (fn down [n]
   (if (= n 0) (Err "the end")
     (if (> n 50) (Err n)
-      (match (down (- n 1)) [(Ok n) (Ok n)] [(Err why) (Err why)]))))
+      (match (down (- n 1)) [(Ok m) (Ok m)] [(Err why) (Err why)]))))
 [(down 3) (down 60)]
 (fn sum [all]
   (fn go [i total]
@@ -4453,7 +4580,7 @@ last
   (fn go [i] (if (= i 0) (Err "end") (if (> i 5) (Err i) (go (- i 1)))))
   [(go 3) (go 6)])
 ;; One used above its definition is checked first.
-(fn say [n] (match (load n) [(Ok n) "ok"] [(Err why::Int) "a number"] [(Err why) why]))
+(fn say [n] (match (load n) [(Ok _) "ok"] [(Err why::Int) "a number"] [(Err why) why]))
 (fn load [n] (if (= n 0) (Err "zero") (if (= n 1) (Err 1) (Ok n))))
 (map say [0 1 2])
 
@@ -4468,7 +4595,7 @@ last
 (map both [1 5 10])
 (fn say [n]
   (match (both n)
-    [(Ok text)              text]
+    [(Ok said)              said]
     [(Err why::String)      why]
     [(Err {:over 10 | _})   "ten"]
     [(Err {:over over | _}) (str "over by " (- over 8))]))
@@ -4514,10 +4641,10 @@ settings
 
 ;;; repl: errors-of-several-types-refused
 (fn parse [n] (if (= n 0) (Err "zero") (if (> n 9) (Err n) (Ok n))))
-(fn say [n] (match (parse n) [(Ok n) "ok"] [(Err why::String) why]))
-(fn say [n] (match (parse n) [(Ok n) "ok"] [(Err why) (string/trim why)]))
-(fn say [n] (match (parse n) [(Ok n) "ok"] [(Err why::Bool) "no"] [_ "other"]))
-(fn say [n] (match (parse n) [(Ok n) "ok"] [(Err why) "any"] [(Err why::String) why]))
+(fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why::String) why]))
+(fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why) (string/trim why)]))
+(fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why::Bool) "no"] [_ "other"]))
+(fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why) "any"] [(Err why::String) why]))
 (match (Some (parse 0)) [(Some (Err why::String)) why] [(Some (Ok _)) "ok"] [None "none"])
 (match (parse 0) [(Err {:code c | _}) c] [_ 0])
 ;; Only a Result's error has several types.
@@ -5594,7 +5721,7 @@ search.vas
   (set! loading true)
   (set! searching
     @(later (get-text (str "/search?q=" text))
-      [body (set! results [body]) (set! loading false)])))
+      [body::String (set! results [body]) (set! loading false)])))
 
 (on ClearSearch
   (stop! searching)

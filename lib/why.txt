@@ -287,12 +287,20 @@ written.
   (match o [(Some x) x] [None 0])
 
 ## patterns
-A pattern is _, a name, a whole number, a String or a Bool, a type, a
-constructor like (Some x), a map like {:name n | _}, or a vector of an exact
-length. Floats are never matched exactly, since 0.1 + 0.2 is not 0.3: a clause
-can start with a condition instead. A match takes every case, and a clause that
-can never match is refused, since one before it already took its values.
+A pattern is _, a whole number, a String or a Bool, a type, a constructor like
+(Some x), a map like {:name n | _}, or a vector of an exact length. A name
+inside one is new, and names what is there, so it can't be one that has a value.
+A name alone is what it holds, as 3 is, and only _ takes the rest. Floats are
+never written in one, since 0.1 + 0.2 is not 0.3: a clause can start with a
+condition instead. A match takes every case, and a clause that can never match
+is refused, since one before it already took its values.
 
+  (let limit 10)
+  (match v [limit "full"] [_ "room"])
+  (match v [limit "full"])          ; refused: only 10 has a clause
+  (match v [(Some n) n] [None 0])   ; n is what is inside
+  (match v [(Some limit) 1] [_ 0])  ; refused: limit is 10
+  (match v [(= v (Some limit)) 1] [_ 0])
   (match x [0.5 "half"] [_ "other"]) ; refused: a Float
   (match x [(< x 0.5) "below"] [_ "not"])
   (match flag [true "yes"])         ; refused: false is missing
@@ -302,8 +310,8 @@ can never match is refused, since one before it already took its values.
 A clause may be a type, which takes every value of it, and the value matched
 has that type in the clause. The function takes just the types its clauses
 do: each clause is checked where it is written, and a call with another type
-is refused. A last clause may be a name or _, for the rest, and its lines ask
-only of the values that reach it.
+is refused. A last _ takes the rest, and its lines ask only of the values that
+reach it.
 
   (fn describe [v]
     (match v
@@ -603,7 +611,8 @@ uses fix; a part nothing fixes is written on its let.
 ## later
 @(later task [pattern ...] ...) starts a task without waiting for it; its
 clauses run as a handler does when it ends, matching what it gives, and
-each gives Unit. Without clauses, the task gives Unit: nothing would take
+each gives Unit. A name for a value that isn't a Result has its type, as in
+[text::String ...]. Without clauses, the task gives Unit: nothing would take
 its value.
 
   @(later (http/get-text url))                     ; refused: its Result is dropped
