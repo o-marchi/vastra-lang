@@ -20,7 +20,7 @@
   "a-branch-line-that-changes-nothing": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-branch-line-that-changes-nothing.vas:2:3\n  |\n2 |   (if (> x 1) unit unit)\n  |   ^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-branch-line-that-changes-nothing.vas:2:3\n  |\n2 |   (if (> x 1) unit unit)\n  |   ^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n",
     "stdout": ""
   },
   "a-buffer-given-while-held-is-refused": {
@@ -122,7 +122,7 @@
   "a-change-nothing-reads": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `x` is set here but never read after: this line does nothing\n --> a-change-nothing-reads.vas:2:3\n  |\n2 |   (set x 2)\n  |   ^^^^^^^^^\n  = a change is seen by the lines after it in its body\n",
+    "stderr": "syntax error: `x` is set here but never read after: this line does nothing\n --> a-change-nothing-reads.vas:2:3\n  |\n2 |   (set! x 2)\n  |   ^^^^^^^^^^\n  = a change is seen by the lines after it in its body\n",
     "stdout": ""
   },
   "a-changing-names-type-must-be-known": {
@@ -164,7 +164,7 @@
   "a-clause-that-gives-a-value-changes-only-its-own-names": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this clause changes `total`, which is not its own name\n --> a-clause-that-gives-a-value-changes-only-its-own-names.vas:4:10\n  |\n4 |          [(Some x) (set total x) total]\n  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a clause gives a value, and the change would end with it: name a new value with let instead\n",
+    "stderr": "syntax error: this clause changes `total`, which is not its own name\n --> a-clause-that-gives-a-value-changes-only-its-own-names.vas:4:10\n  |\n4 |          [(Some x) (set! total x) total]\n  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a clause gives a value, and the change would end with it: name a new value with let instead\n",
     "stdout": ""
   },
   "a-comparison-through-to-float-bounds-the-int-and-a-key-holds-only-numbers": {
@@ -548,7 +548,7 @@
   "a-function-value-holding-a-name": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `near?` holds `radius`, and would keep the old one\n --> a-function-value-holding-a-name.vas:3:3\n  |\n3 |   (set radius 20.0)\n  |   ^^^^^^^^^^^^^^^^^\n  = give `radius` to `near?` as a parameter instead\n",
+    "stderr": "type error: `near?` holds `radius`, and would keep the old one\n --> a-function-value-holding-a-name.vas:3:3\n  |\n3 |   (set! radius 20.0)\n  |   ^^^^^^^^^^^^^^^^^^\n  = give `radius` to `near?` as a parameter instead\n",
     "stdout": ""
   },
   "a-function-whose-calls-to-itself-come-last-is-a-loop": {
@@ -674,7 +674,7 @@
   "a-let-of-a-parameter": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `count` is already named in this body\n --> a-let-of-a-parameter.vas:1:20\n  |\n1 | (fn f [count] (let count 2) count)\n  |                    ^^^^^\n  = to change it, write (set count value)\n",
+    "stderr": "syntax error: `count` is already named in this body\n --> a-let-of-a-parameter.vas:1:20\n  |\n1 | (fn f [count] (let count 2) count)\n  |                    ^^^^^\n  = to change it, write (set! count value)\n",
     "stdout": ""
   },
   "a-let-of-a-read-with-a-default-one-branch-reads-is-made-in-that-branch": {
@@ -704,13 +704,13 @@
   "a-line-that-does-nothing": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-line-that-does-nothing.vas:1:9\n  |\n1 | (fn [x] 1 2)\n  |         ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-line-that-does-nothing.vas:1:9\n  |\n1 | (fn [x] 1 2)\n  |         ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n",
     "stdout": ""
   },
   "a-line-that-only-names-an-action-does-nothing": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: this line does nothing: its value is not used\n  | (fn two! [] (map hit! [1 2]) (first [hit!]) (hit! 3))\n  |                              ^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n  | (fn two! [] (map hit! [1 2]) (first [hit!]) (hit! 3))\n  |                              ^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": "vastra> score : Int\nvastra> hit! : (Fn! Int Unit)\nvastra> vastra> two! : (Fn! Unit)\nvastra> unit : Unit\nvastra> 6 : Int\nvastra> vastra> \n"
   },
   "a-line-that-runs-may-drop-a-value-holding-no-result": {
@@ -766,6 +766,18 @@
     "mode": "file",
     "stderr": "",
     "stdout": "\"123\" : String\n6 : Int\n"
+  },
+  "a-local-set!-adds-no-key": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: missing key :email\n --> a-local-set!-adds-no-key.vas:3:11\n  |\n3 |   (set! p :email \"bo@example.com\")\n  |           ^^^^^^\n  = this path goes through :email, so the map needs it\n  = expected: {:email _ ...}\n  = found:    {:name String}\n",
+    "stdout": ""
+  },
+  "a-local-set!-keeps-a-names-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: expected number, found String\n --> a-local-set!-keeps-a-names-type.vas:3:11\n  |\n3 |   (set! x \"a\")\n  |           ^^^\n  = `x` keeps its type: set! and update! cannot change it\n",
+    "stdout": ""
   },
   "a-loop-called-from-one-place-gives-its-map-into-its-callers-names": {
     "exit": 0,
@@ -958,6 +970,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "module joined\n+ : (Fn a b c String)\n\"123\" : String\n"
+  },
+  "a-name-a-function-gives-is-its-own-to-change": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `score` changes in `lost!`, line 1: take it as a parameter\n  | (fn shown [] score)\n  |              ^^^^^\n  = `shown` is a plain function, which sees no change; ! functions and handlers read the names that change\n",
+    "stdout": "vastra> score : Int\nvastra> doubled : (Fn [a] Int)\nvastra> squared : (Fn number number)\nvastra> or-one : (Fn (Option number) number)\nvastra> length : (Fn (Result Int String) Int)\nvastra> shown : (Fn Int)\nvastra> [6 81 5 8 1] : [Int]\nvastra> lost! : (Fn! (Result number a) number)\nvastra> vastra> vastra> \n"
   },
   "a-name-alone-compares-only-in-a-match": {
     "exit": 0,
@@ -1268,7 +1286,7 @@
   "a-platform-line-that-only-computes": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-platform-line-that-only-computes.vas:1:30\n  |\n1 | (fn f [n] (platform [:native (inc n)] [:js (dec n)]) n)\n  |                              ^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-platform-line-that-only-computes.vas:1:30\n  |\n1 | (fn f [n] (platform [:native (inc n)] [:js (dec n)]) n)\n  |                              ^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
   },
   "a-platform-needs-a-clause": {
@@ -1454,7 +1472,7 @@
   "a-second-let-of-a-name": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `y` is already named in this body\n --> a-second-let-of-a-name.vas:3:8\n  |\n3 |   (let y 2)\n  |        ^\n  = to change it, write (set y value)\n",
+    "stderr": "syntax error: `y` is already named in this body\n --> a-second-let-of-a-name.vas:3:8\n  |\n3 |   (let y 2)\n  |        ^\n  = to change it, write (set! y value)\n",
     "stdout": ""
   },
   "a-send-in-later-is-a-retry": {
@@ -1463,23 +1481,29 @@
     "stderr": "",
     "stdout": "type Msg\non Again\non Done\n"
   },
+  "a-set!-of-a-map-keeps-it-typed": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "tidy : (Fn {:drops [Float], :raining Int} Float)\n15.0 : Float\ncount-up : (Fn {:n Int, :xs [Int]} Int)\n42 : Int\n"
+  },
   "a-set-at-an-index-makes-its-value-once": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "put : (Fn [Float] Int Float [Float])\n[10.0 2.0] : [Float]\n[1.0 2.0 10.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\n[1.0 2.0] : [Float]\nsmall : (Fn [Int] Int [Int])\n[1 8 3] : [Int]\n[1 2 3 10] : [Int]\ngrow : (Fn Int [Float])\n[0.0 1.0 2.0 3.0] : [Float]\n"
   },
+  "a-set-line-does-nothing": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "syntax error: this line does nothing: its value is not used\n  | (fn birthday [person] (set person :age 43) person)\n  |                       ^^^^^^^^^^^^^^^^^^^^\n  = set gives a new value: set! changes what a name holds\n  try: (fn birthday [person] (set! person :age 43) person)\nsyntax error: this line does nothing: its value is not used\n  | (fn up [n] (if (> n 0) (update n inc) unit) n)\n  |                        ^^^^^^^^^^^^^^\n  = update gives a new value: update! changes what a name holds\n  try: (fn up [n] (if (> n 0) (update! n inc) unit) n)\nsyntax error: this line does nothing: its value is not used\n  | (fn reset! [] (set score 10) unit)\n  |               ^^^^^^^^^^^^^^\n  = set gives a new value: set! changes what a name holds\n  try: (fn reset! [] (set! score 10) unit)\nsyntax error: this line does nothing: its value is not used\n  | (fn f [m] (set (:a m) 2) m)\n  |           ^^^^^^^^^^^^^^\n  = set gives a new value: set! changes what a name holds\nsyntax error: set needs what to change, a path and the new value\n  | (set score 10)\n  | ^^^^^^^^^^^^^^\n  = with no step to take, the new value is 10\n  = (set! score 10) changes what `score` holds\nsyntax error: update needs what to change, a path and a function\n  | (update score inc)\n  | ^^^^^^^^^^^^^^^^^^\n  = with no step to take, the new value is (inc score)\n  = (update! score inc) changes what `score` holds\nsyntax error: set needs what to change, a path and the new value\n  | (set {:a 1} :a)\n  | ^^^^^^^^^^^^^^^\n  = for example: (set map :key value)\nsyntax error: set! changes `person` for the lines after it, and gives no value\n  | (fn birthday [person] (set! person :age 43))\n  |                       ^^^^^^^^^^^^^^^^^^^^^\n  try: (fn birthday [person] (set person :age 43))\nsyntax error: update! changes `n` for the lines after it, and gives no value\n  | (fn up [n] (+ 1 (update! n inc)))\n  |                 ^^^^^^^^^^^^^^^\nsyntax error: this line does nothing: its value is not used\n  | (older {:age 1})\n  | ^^^^^^^^^^^^^^^^\n  = set gives a new value: set! changes what a name holds\n",
+    "stdout": "vastra> score : Int\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> macro older\nvastra> vastra> vastra> \n"
+  },
   "a-set-of-the-state-reads-it-before-a-call-that-changes-it": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "type W\nws : [{:flags Int}]\nbump! : (Fn! Int {:flags Int})\nmark! : (Fn! Int Int Unit)\nunit : Unit\n[{:flags 0} {:flags 5} {:flags 0} {:flags 0}] : [{:flags Int}]\n"
-  },
-  "a-set-that-rebinds-a-map-keeps-it-typed": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "tidy : (Fn {:drops [Float], :raining Int} Float)\n15.0 : Float\ncount-up : (Fn {:n Int, :xs [Int]} Int)\n42 : Int\n"
   },
   "a-shift-right-makes-a-number-smaller-by-at-most-its-amount": {
     "exit": 0,
@@ -1562,7 +1586,7 @@
   "a-task-on-a-line-without-at-does-nothing": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> a-task-on-a-line-without-at-does-nothing.vas:3:3\n  |\n3 |   (console/print \"hello\")\n  |   ^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
   },
   "a-task-on-one-platform-is-a-task-on-both": {
@@ -2039,11 +2063,11 @@
     "stderr": "type error: this function expects 2 arguments, but was given 1\n --> arity-of-lambda.vas:1:1\n  |\n1 | ((fn [x y] x) 1)\n  | ^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
-  "assoc-is-set": {
+  "assoc-is-written-set": {
     "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "{:a 10, :b 2} : {:a Int, :b Int}\n{:users [{:name \"Bo\"}]} : {:users [{:name String}]}\n"
+    "mode": "repl",
+    "stderr": "syntax error: `assoc` is written `set`\n  | (assoc {:a 1 :b 2} :a 10)\n  |  ^^^^^\n  try: (set {:a 1 :b 2} :a 10)\n",
+    "stdout": "vastra> vastra> assoc : (Fn a a [[a]] [[a]])\nvastra> [[1 2]] : [[Int]]\nvastra> vastra> \n"
   },
   "await-at-the-top-level-binds-the-value": {
     "exit": 0,
@@ -2402,7 +2426,7 @@
   "enum-lists-new-values-only": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: enum lists new values, and this is a map\n  | (enum Person {:name String})\n  |              ^^^^^^^^^^^^^^\n  = a map is named with type\n  try: (type Person {:name String})\nsyntax error: a constructor is a name, or a list of a name and field types\n  | (enum Person {:name String} Nobody)\n  |              ^^^^^^^^^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: enum needs the new values it lists\n  | (enum Color)\n  | ^^^^^^^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: enum needs a name\n  | (enum)\n  | ^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: a type name must start with an uppercase letter\n  | (enum Color red)\n  |             ^^^\n  = for example: (type Shape ...)\nsyntax error: `enum` cannot be used as a name: it is a special form\n  | (let enum 3)\n  |      ^^^^\nsyntax error: this line does nothing: its value is not used\n  | (do (enum Color Red) 1)\n  |     ^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n",
+    "stderr": "syntax error: enum lists new values, and this is a map\n  | (enum Person {:name String})\n  |              ^^^^^^^^^^^^^^\n  = a map is named with type\n  try: (type Person {:name String})\nsyntax error: a constructor is a name, or a list of a name and field types\n  | (enum Person {:name String} Nobody)\n  |              ^^^^^^^^^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: enum needs the new values it lists\n  | (enum Color)\n  | ^^^^^^^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: enum needs a name\n  | (enum)\n  | ^^^^^^\n  = for example: (enum (Option a) None (Some a))\nsyntax error: a type name must start with an uppercase letter\n  | (enum Color red)\n  |             ^^^\n  = for example: (type Shape ...)\nsyntax error: `enum` cannot be used as a name: it is a special form\n  | (let enum 3)\n  |      ^^^^\nsyntax error: this line does nothing: its value is not used\n  | (do (enum Color Red) 1)\n  |     ^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "equality-on-functions": {
@@ -3008,7 +3032,7 @@
   "later-is-a-task-run-with-at": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: this line does nothing: its value is not used\n --> later-is-a-task-run-with-at.vas:2:3\n  |\n2 |   (later (task/succeed unit))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
+    "stderr": "syntax error: this line does nothing: its value is not used\n --> later-is-a-task-run-with-at.vas:2:3\n  |\n2 |   (later (task/succeed unit))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n  = a task on a line runs with @ before it: @(console/print \"hi\")\n",
     "stdout": ""
   },
   "later-starts-a-task-and-goes-on": {
@@ -4490,8 +4514,14 @@
   "set!-changes-along-paths": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: missing key :cuont\n  | (update! model :cuont inc)\n  |                ^^^^^^\n  = this path goes through :cuont, so the map needs it\n  = expected: {:cuont _ ...}\n  = found:    {:count Int, :ages (Dict String Int), :users [{:name String}]}\n  try: (update! model :count inc)\nsyntax error: set! changes one of the file's names: (set! name ...)\n  | (set! model)\n  | ^^^^^^^^^^^^\n  = for example: (set! count 0)\n",
+    "stderr": "type error: missing key :cuont\n  | (update! model :cuont inc)\n  |                ^^^^^^\n  = this path goes through :cuont, so the map needs it\n  = expected: {:cuont _ ...}\n  = found:    {:count Int, :ages (Dict String Int), :users [{:name String}]}\n  try: (update! model :count inc)\nsyntax error: set! changes what a name holds: (set! name ...)\n  | (set! model)\n  | ^^^^^^^^^^^^\n  = for example: (set! count 0)\n",
     "stdout": "vastra> model : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> {:count 5, :ages {\"Ana\" 23, \"Cleo\" 40}, :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> vastra> vastra> {:count 5, :ages {\"Ana\" 23, \"Cleo\" 40}, :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> vastra> \n"
+  },
+  "set!-in-a-do-that-gives-a-value": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "syntax error: this do changes `x`, which is not its own name\n --> set!-in-a-do-that-gives-a-value.vas:2:10\n  |\n2 |   (let y (do (set! x 2) (* x 3)))\n  |          ^^^^^^^^^^^^^^^^^^^^^^^\n  = a do gives a value, and the change would end with it: name a new value with let instead\n",
+    "stdout": ""
   },
   "set!-keeps-a-names-type": {
     "exit": 1,
@@ -4499,10 +4529,10 @@
     "stderr": "type error: expected Int, found String\n --> set!-keeps-a-names-type.vas:2:13\n  |\n2 | (set! score \"high\")\n  |             ^^^^^^\n  = `score` keeps its type: set! and update! cannot change it\n",
     "stdout": ""
   },
-  "set!-on-a-functions-own-name": {
+  "set!-on-a-name-of-the-function-around": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: set! changes the file's names, and `score` is this function's own\n --> set!-on-a-functions-own-name.vas:1:24\n  |\n1 | (fn hit! [score] (set! score 2) score)\n  |                        ^^^^^\n  = change it with (set score ...)\n",
+    "stderr": "type error: set! cannot change `x`: it is named outside this function\n --> set!-on-a-name-of-the-function-around.vas:2:22\n  |\n2 |   (fn inner [] (set! x 2) x)\n  |                      ^\n  = a function changes its own names, its parameters and lets, and the file's\n",
     "stdout": ""
   },
   "set!-rejects-what-would-not-compile": {
@@ -4510,12 +4540,6 @@
     "mode": "repl",
     "stderr": "type error: expected Int, found String\n  | (set! counter \"five\")\n  |               ^^^^^^\n  = `counter` keeps its type: set! and update! cannot change it\ntype error: expected Int, found String\n  | (update! counter (fn [n] (str n)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = `counter` keeps its type: set! and update! cannot change it\n",
     "stdout": "vastra> counter : Int\nvastra> vastra> vastra> 0 : Int\nvastra> vastra> \n"
-  },
-  "set-adds-no-key": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: missing key :email\n --> set-adds-no-key.vas:3:10\n  |\n3 |   (set p :email \"bo@example.com\")\n  |          ^^^^^^\n  = this path goes through :email, so the map needs it\n  = expected: {:email _ ...}\n  = found:    {:name String}\n",
-    "stdout": ""
   },
   "set-adds-the-last-step": {
     "exit": 0,
@@ -4535,35 +4559,23 @@
     "stderr": "",
     "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\nrename : (Fn [{:name a | r}] Int a [{:name a | r}])\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
   },
-  "set-as-a-line-needs-a-name": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: set as a line changes a name: (set name ...)\n --> set-as-a-line-needs-a-name.vas:2:3\n  |\n2 |   (set (:a m) 2)\n  |   ^^^^^^^^^^^^^^\n  = for example: (set count 0)\n",
-    "stdout": ""
-  },
   "set-at-the-top-level-is-an-expression": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "person : {:name String, :age Int}\n{:name \"Bo\", :age 36} : {:name String, :age Int}\n{:name \"Bo\", :age 35} : {:name String, :age Int}\n"
   },
-  "set-changes-the-functions-own-names": {
-    "exit": 1,
+  "set-gives-a-new-value-and-set!-changes-a-name": {
+    "exit": 0,
     "mode": "file",
-    "stderr": "type error: set changes this function's own names, and `width` is the file's\n --> set-changes-the-functions-own-names.vas:3:8\n  |\n3 |   (set width 20)\n  |        ^^^^^\n  = a ! function changes the file's names, with set!\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "ana : {:name String, :age Int, :pets [String]}\nolder : (Fn {:age a | r} {:age number | r})\n{:name \"Ana\", :age 43, :pets [\"Bo\"]} : {:age Int, :name String, :pets [String]}\n{:name \"Bia\", :age 43, :pets [\"Bo!\"]} : {:name String, :age Int, :pets [String]}\nbirthday : (Fn {:age number, :pets [String] | r} {:age number, :pets [String] | r})\n[{:name \"Ana\", :age 43, :pets [\"Bo\" \"Rex\"]} {:name \"Ana\", :age 42, :pets [\"Bo\"]}] : [{:age Int, :pets [String], :name String}]\ncount-up : (Fn [a] {:total Int, :longest [a]})\n{:total 3, :longest [1 2 3]} : {:total Int, :longest [Int]}\nscore : Int\nhit! : (Fn! Int Unit)\nunit : Unit\n5 : Int\n"
   },
   "set-in-a-branch": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "clamp : (Fn comparable comparable comparable comparable)\n10 : Int\n0 : Int\norder : (Fn comparable comparable [comparable])\n[2 5] : [Int]\ngrade : (Fn number String)\n[\"high\" \"middle\" \"low\"] : [String]\nfirst-or : (Fn [a] a a)\n[7 0] : [Int]\n"
-  },
-  "set-in-a-do-that-gives-a-value": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "syntax error: this do changes `x`, which is not its own name\n --> set-in-a-do-that-gives-a-value.vas:2:10\n  |\n2 |   (let y (do (set x 2) (* x 3)))\n  |          ^^^^^^^^^^^^^^^^^^^^^^\n  = a do gives a value, and the change would end with it: name a new value with let instead\n",
-    "stdout": ""
   },
   "set-in-generic-code-needs-the-key": {
     "exit": 0,
@@ -4583,12 +4595,6 @@
     "stderr": "type error: at :age: expected number, found String\n --> set-inside-a-vector-keeps-the-type.vas:1:24\n  |\n1 | (set [{:age 1}] 0 :age \"old\")\n  |                        ^^^^^\n  = a change inside a vector or a dictionary keeps its elements' type\n",
     "stdout": ""
   },
-  "set-keeps-a-names-type": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: expected number, found String\n --> set-keeps-a-names-type.vas:3:10\n  |\n3 |   (set x \"a\")\n  |          ^^^\n  = `x` keeps its type: set and update cannot change it\n",
-    "stdout": ""
-  },
   "set-misspelt-key-before-the-last-step": {
     "exit": 1,
     "mode": "file",
@@ -4605,12 +4611,6 @@
     "exit": 1,
     "mode": "file",
     "stderr": "syntax error: a map's key in a path is written as a keyword, like :name\n --> set-non-keyword.vas:1:13\n  |\n1 | (set {:a 1} \"a\" 2)\n  |             ^^^\n",
-    "stdout": ""
-  },
-  "set-on-a-name-of-the-function-around": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: set cannot change `x`: it is named outside this function\n --> set-on-a-name-of-the-function-around.vas:2:21\n  |\n2 |   (fn inner [] (set x 2) x)\n  |                     ^\n  = a function changes only its own names: its parameters and lets\n",
     "stdout": ""
   },
   "set-step-of-the-wrong-kind": {

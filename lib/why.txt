@@ -199,7 +199,7 @@ each name comes once, or the second would hide the first.
 
 ## body-lines
 A body is lines: the last gives its value, and the lines before it name
-values with let or change them with set. A line that does neither is
+values with let or change them with set!. A line that does neither is
 thrown away, so it is refused: it is a mistake, most often a task left
 without its @.
 
@@ -543,8 +543,9 @@ path keeps the type of what it changes, and goes through keys the map has.
 
   (get [1 2 3] :first)              ; refused: a vector's step is an Int
   (get [1 2 3] 0)                   ; (Some 1)
-  (set {:name "Bo"} :email "b@x")   ; refused: no :email to change
-  (assoc {:name "Bo"} :email "b@x")
+  (let bo {:name "Bo"})
+  (set! bo :email "b@x")            ; refused: bo has no :email to change
+  (set bo :email "b@x")             ; a new map, with one
 
 ## html
 html writes elements as [:tag {attributes} children...], checked before
@@ -578,16 +579,21 @@ coming back to it before any wait would never stop.
   (on Reset (set! total 0))
 
 ## set-names
-set changes a name of its own body, a let or a parameter, and nothing
-outside sees it. set! changes one of the file's names, the program's
-state, from a ! function or a handler, and only from the file that
-defines it. Each says what it changes, so a function's own names never
-change the program, and the program's change shows a !.
+set! and update! change what a name holds: one of the function's own, a let
+or a parameter, for the lines after them, or one of the file's names, the
+program's state, only from the file that defines it. The caller's value never
+changes. set and update change nothing: they give a new value, wherever they
+stand, so on a line of their own they do nothing.
 
-  (fn add! [n] (set total (+ total n)))     ; refused: total is the file's
-  (fn add! [n] (set! total (+ total n)))
-  (fn bump [n] (set! n (inc n)) n)          ; refused: n is its own
-  (fn bump [n] (set n (inc n)) n)
+  (fn birthday [person]
+    (set person :age 43)            ; refused: does nothing
+    person)
+  (fn birthday [person]
+    (set! person :age 43)
+    person)
+  (fn birthday [person] (set person :age 43))      ; or give the new value
+  (set score 10)                    ; refused: with no step, 10 is the new value
+  (set! score 10)
 
 ## plain-reads-change
 A function without a ! doesn't read a name the file's code changes.
@@ -600,7 +606,7 @@ or make it a ! function, which reads the names that change.
   (doubled score)
 
 ## changing-type
-A name that set! or set changes holds one type, which the change never
+A name that set! changes holds one type, which the change never
 alters. What its starting value leaves open, [] or None, its
 uses fix; a part nothing fixes is written on its let.
 

@@ -2843,12 +2843,6 @@ and infer_kind c expected (e : Ast.expr) =
                { index = List.length path + 1; func = Some "update"; origin = None });
           result)
   | Change { target = { kind = Var name; _ } as target; value } ->
-      if List.mem_assoc name c.locals then
-        Diagnostic.fail
-          (Diagnostic.make ~why:"set-names" Type target.span
-             (Printf.sprintf
-                "set! changes the file's names, and `%s` is this function's own" name)
-          |> Diagnostic.note (Printf.sprintf "change it with (set %s ...)" name));
       changes_names c e.span;
       (match Env.find_opt name c.env.vars with
       | Some s when Array.length s.vars > 0 ->
@@ -3363,28 +3357,18 @@ and calls_itself c (name : Ast.binding) self value =
   unify_at c self.ty ty name.name_span (Recursion name.name);
   ty
 
-(* A set or update line changes a name of its own function, keeping its
-   type, so it adds no key; and no function made since holds the name, which
-   would keep the old one. *)
+(* A set! or update! line of a function's own name keeps its type, so it adds no key;
+   and no function made since holds the name, which would keep the old one. *)
 and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
   let name = shown c.env b.name in
-  let old =
-    match List.assoc_opt b.name c.locals with
-    | Some s when not (List.exists (fun (_, o) -> o == s) c.around) -> s
-    | Some _ ->
-        Diagnostic.fail
-          (Diagnostic.make ~why:"set-names" Type b.name_span
-             (Printf.sprintf "set cannot change `%s`: it is named outside this function"
-                name)
-          |> Diagnostic.note
-               "a function changes only its own names: its parameters and lets")
-    | None ->
-        Diagnostic.fail
-          (Diagnostic.make ~why:"set-names" Type b.name_span
-             (Printf.sprintf
-                "set changes this function's own names, and `%s` is the file's" name)
-          |> Diagnostic.note "a ! function changes the file's names, with set!")
-  in
+  let old = List.assoc b.name c.locals in
+  if List.exists (fun (_, o) -> o == old) c.around then
+    Diagnostic.fail
+      (Diagnostic.make ~why:"set-names" Type b.name_span
+         (Printf.sprintf "set! cannot change `%s`: it is named outside this function"
+            name)
+      |> Diagnostic.note
+           "a function changes its own names, its parameters and lets, and the file's");
   let rec since = function
     | (n, s) :: rest when s != old -> (n, s) :: since rest
     | _ -> []
@@ -3407,7 +3391,7 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
     | _ -> infer ~expected:old.ty c value
   in
   let kept = instantiate c old in
-  goes c kept value ty value.span (Kept_type (name, "set and update"));
+  goes c kept value ty value.span (Kept_type (name, "set! and update!"));
   kept
 
 (* Whether a value of type [ty] may hold a function: a task holds what it runs. *)

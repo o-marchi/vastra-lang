@@ -294,8 +294,8 @@ width
 ;;; file: a-body-is-lines
 (fn fill [screen v]
   (let a (* v 2))
-  (set screen 0 a)
-  (update screen 1 inc)
+  (set! screen 0 a)
+  (update! screen 1 inc)
   screen)
 (fill [0 0 0] 5)
 (do (let px 1.5) (+ px 0.5))
@@ -327,51 +327,68 @@ a
   (+ x y))
 (f 1)
 
-;;; file: set-keeps-a-names-type
+;;; file: a-local-set!-keeps-a-names-type
 (fn f []
   (let x 1)
-  (set x "a")
+  (set! x "a")
   x)
 
-;;; file: set-adds-no-key
+;;; file: a-local-set!-adds-no-key
 (fn f []
   (let p {:name "Bo"})
-  (set p :email "bo@example.com")
+  (set! p :email "bo@example.com")
   p)
 
-;;; file: set-changes-the-functions-own-names
-(let width 16)
-(fn wider []
-  (set width 20)
-  width)
+;;; file: set-gives-a-new-value-and-set!-changes-a-name
+(let ana {:name "Ana" :age 42 :pets ["Bo"]})
+(fn older [person] (set person :age 43))
+(older ana)
+(-> ana (set :age 43) (update :pets 0 (fn [pet] (str pet "!"))) (set :name "Bia"))
+;; A parameter is the function's own: the caller's stays as it was.
+(fn birthday [person]
+  (set! person :age 43)
+  (update! person :pets (fn [pets] (conj pets "Rex")))
+  person)
+[(birthday ana) ana]
+(fn count-up [xs]
+  (let total 0)
+  (let longest [])
+  (update! total (fn [n] (+ n (count xs))))
+  (if (> (count xs) (count longest)) (set! longest xs) unit)
+  {:total total :longest longest})
+(count-up [1 2 3])
+(let score 0)
+(fn hit! [points] (set! score (+ score points)))
+(hit! 5)
+score
 
-;;; file: set-on-a-name-of-the-function-around
+;;; file: set!-on-a-name-of-the-function-around
 (fn outer [x]
-  (fn inner [] (set x 2) x)
+  (fn inner [] (set! x 2) x)
   (inner))
 
 ;;; file: a-function-value-holding-a-name
 (fn near-all [points at radius]
   (let near? #(< (abs (- % at)) radius))
-  (set radius 20.0)
+  (set! radius 20.0)
   (filter near? points))
 
 ;;; file: a-function-value-given-the-name
 (fn near-all [points at radius]
   (let near? #(< (abs (- %1 at)) %2))
-  (set radius 20.0)
+  (set! radius 20.0)
   (filter #(near? % radius) points))
 (near-all [1.0 15.0 40.0] 0.0 10.0)
 
 ;;; file: a-change-nothing-reads
 (fn f [x]
-  (set x 2)
+  (set! x 2)
   5)
 
 ;;; file: set-in-a-branch
 (fn clamp [x low high]
-  (if (< x low) (set x low) unit)
-  (if (> x high) (set x high) unit)
+  (if (< x low) (set! x low) unit)
+  (if (> x high) (set! x high) unit)
   x)
 (clamp 20 0 10)
 (clamp -3 0 10)
@@ -379,20 +396,20 @@ a
   (let low a)
   (let high b)
   (if (> a b)
-    (do (set low b) (set high a))
+    (do (set! low b) (set! high a))
     unit)
   [low high])
 (order 5 2)
 (fn grade [n]
   (let g "low")
-  (cond [(> n 90) (set g "high")]
-        [(> n 50) (set g "middle")]
+  (cond [(> n 90) (set! g "high")]
+        [(> n 50) (set! g "middle")]
         [_ unit])
   g)
 [(grade 95) (grade 60) (grade 1)]
 (fn first-or [xs default]
   (match (first xs)
-    [(Some x) (set default x)]
+    [(Some x) (set! default x)]
     [None unit])
   default)
 [(first-or [7] 0) (first-or [] 0)]
@@ -402,7 +419,7 @@ a
   (let cells (repeat 3 0))
   (let marks 0)
   (if (> n 0)
-    (do (set cells 0 n) (set marks 1))
+    (do (set! cells 0 n) (set! marks 1))
     unit)
   {:cells cells :marks marks})
 (mark 7)
@@ -418,15 +435,35 @@ a
   (if (> x 1) unit unit)
   x)
 
-;;; file: set-in-a-do-that-gives-a-value
+;;; file: set!-in-a-do-that-gives-a-value
 (fn f [x]
-  (let y (do (set x 2) (* x 3)))
+  (let y (do (set! x 2) (* x 3)))
   (+ x y))
 
-;;; file: set-as-a-line-needs-a-name
-(fn f [m]
-  (set (:a m) 2)
-  m)
+;;; repl: a-set-line-does-nothing
+(let score 0)
+(fn birthday [person] (set person :age 43) person)
+(fn up [n] (if (> n 0) (update n inc) unit) n)
+(fn reset! [] (set score 10) unit)
+(fn f [m] (set (:a m) 2) m)
+(set score 10)
+(update score inc)
+(set {:a 1} :a)
+(fn birthday [person] (set! person :age 43))
+(fn up [n] (+ 1 (update! n inc)))
+(macro older [p] `(do (set ~p :age 43) ~p))
+(older {:age 1})
+
+;;; repl: a-name-a-function-gives-is-its-own-to-change
+(let score 1)
+(fn doubled [xs] (let score (count xs)) (set! score (* 2 score)) score)
+(fn squared [score] (set! score (* score score)) score)
+(fn or-one [o] (match o [(Some n) (set! n (inc n)) n] [None 1]))
+(fn length [r] (with [score r] [Ok (set! score (inc score)) score] [(Err why) (set! why "no") (count [why])]))
+(fn shown [] score)
+[(doubled [1 2 3]) (squared 9) (or-one (Some 4)) (length (Ok 7)) (shown)]
+(fn lost! [r] (with [score r] [Ok score] [(Err _) (set! score 0) 0]))
+(fn shown [] score)
 
 ;;; file: set-at-the-top-level-is-an-expression
 (let person {:name "Bo" :age 35})
@@ -751,9 +788,6 @@ cart/items
 (let score 0)
 (fn doubled [] (* 2 score))
 (fn hit! [points] (set! score (+ score points)))
-
-;;; file: set!-on-a-functions-own-name
-(fn hit! [score] (set! score 2) score)
 
 ;;; file: set!-keeps-a-names-type
 (let score 0)
@@ -1230,7 +1264,7 @@ Circle
 (fn next-of [o]
   (match o
     [(Some n)
-     (set n (inc n))
+     (set! n (inc n))
      n]
     [None 0]))
 (next-of (Some 1))
@@ -1238,7 +1272,7 @@ Circle
   (let g "low")
   (let seen 0)
   (cond
-    [(> n 90) (set g "high") (set seen 1)]
+    [(> n 90) (set! g "high") (set! seen 1)]
     [_ unit])
   {:grade g :seen seen})
 (grade 95)
@@ -1254,7 +1288,7 @@ Circle
 (fn f [o]
   (let total 0)
   (inc (match o
-         [(Some x) (set total x) total]
+         [(Some x) (set! total x) total]
          [None 0])))
 
 ;;; file: match-float-pattern
@@ -1313,8 +1347,8 @@ Circle
 (fn count-up [v]
   (let count 0)
   (match (dec v)
-    [limit (set count 1)]
-    [_     (set count (+ v 1))])
+    [limit (set! count 1)]
+    [_     (set! count (+ v 1))])
   count)
 [(count-up 11) (count-up 1)]
 
@@ -1831,9 +1865,9 @@ seen
 (fn longest [v]
   (let size 0)
   (match v
-    [{:sizes [a::Int b::Int] | _} (set size (max a b))]
-    [{:sizes _ :extra e::Int}     (set size (inc e))]
-    [_                            (set size -1)])
+    [{:sizes [a::Int b::Int] | _} (set! size (max a b))]
+    [{:sizes _ :extra e::Int}     (set! size (inc e))]
+    [_                            (set! size -1)])
   size)
 (longest {:sizes [2 5]})
 (longest {:sizes [2] :extra 4})
@@ -2009,9 +2043,9 @@ seen
 (fn last-set [v]
   (let n 0)
   (match v
-    [(> v 3) (set n 1)]
-    [String  (set n 2)]
-    [_       (set n 3)])
+    [(> v 3) (set! n 1)]
+    [String  (set! n 2)]
+    [_       (set! n 3)])
   n)
 (last-set 5)
 (last-set "a")
@@ -2896,7 +2930,7 @@ cond
 ;; C's (uint32_t)x of a negative int is what to-u32 does.
 (fn hash [x y]
   (let h (+ (* (to-u32 x) 374761393) (* (to-u32 y) 668265263)))
-  (set h (* (bit/xor h (bit/shift-right h 13)) 1274126177))
+  (set! h (* (bit/xor h (bit/shift-right h 13)) 1274126177))
   (bit/xor h (bit/shift-right h 16)))
 (hash 0 0)
 (hash 1 2)
@@ -2908,8 +2942,8 @@ cond
 ;; A xorshift: from 0 to 1, and the next seed.
 (fn next-random [seed]
   (let s (bit/xor seed (bit/shift-left seed 13)))
-  (set s (bit/xor s (bit/shift-right s 17)))
-  (set s (bit/xor s (bit/shift-left s 5)))
+  (set! s (bit/xor s (bit/shift-right s 17)))
+  (set! s (bit/xor s (bit/shift-left s 5)))
   {:value (* (to-float (bit/shift-right s 8)) (/ 1.0 16777216.0)) :seed s})
 (fn randoms [n seed]
   (if (= n 0)
@@ -3145,9 +3179,10 @@ cond
 (fn [m] (set m :count 0))
 (fn [m] (update m :count (fn [n] (+ n 1))))
 
-;;; file: assoc-is-set
+;;; repl: assoc-is-written-set
 (assoc {:a 1 :b 2} :a 10)
-(assoc {:users [{:name "Ana"}]} :users 0 :name "Bo")
+(fn assoc [k v pairs] (conj pairs [k v]))
+(assoc 1 2 [])
 
 ;;; file: set-and-update-along-paths
 (let data {:users [{:name "Ana" :age 22} {:name "Bo" :age 30}]
@@ -3398,8 +3433,8 @@ ws
 ;;; file: a-vector-set-on-each-path
 (do
   (let screen (repeat 3 0))
-  (set screen 0 9)
-  (update screen 1 inc)
+  (set! screen 0 9)
+  (update! screen 1 inc)
   screen)
 (do
   (let s [1 2 3])
@@ -3433,7 +3468,7 @@ ws
 (do
   (let s [1.0 2.0 3.0])
   (let x (at s 0))
-  (set s (clear s 1))
+  (set! s (clear s 1))
   {:x x :s s})
 (fn sum-from [b i acc]
   (if (< i 3) (sum-from b (inc i) (+ acc (option/or (get b i) 0))) acc))
@@ -3551,7 +3586,7 @@ race.vas
 (set (repeat 3 [0 0]) 0 1 9)
 (do
   (let grid (repeat 2 (repeat 2 0)))
-  (set grid 1 0 5)
+  (set! grid 1 0 5)
   (set grid 0 1 7))
 
 ;;; repl: a-function-redefined-to-write-is-given-copies-by-its-callers
@@ -3637,8 +3672,8 @@ state.vas
   [m after])
 (do
   (let m {:x 0 :y 0})
-  (set m :x 9)
-  (update m :y inc)
+  (set! m :x 9)
+  (update! m :y inc)
   m)
 (do
   (let m {:x 0 :y 0})
@@ -4554,7 +4589,7 @@ app.vas
 last
 (fn latest [n]
   (let r (wait n))
-  (if (= n 9) (set r (go 1)) unit)
+  (if (= n 9) (set! r (go 1)) unit)
   r)
 [(latest 9) (latest 0)]
 (match (latest 9) [(Err why) (str why)] [(Ok _) "there"])
@@ -5970,12 +6005,12 @@ step : Int
 (fn sizes [n]
   (let width n)
   (platform
-    [:native (set width (* width 2)) (set n 0)]
-    [:js     (let border 1) (set width (+ width border))])
+    [:native (set! width (* width 2)) (set! n 0)]
+    [:js     (let border 1) (set! width (+ width border))])
   [width n])
 (sizes 5)
 (fn natively-more [n]
-  (platform [:native (set n (inc n))])
+  (platform [:native (set! n (inc n))])
   n)
 (natively-more 1)
 ;;;; file: in-javascript
@@ -6006,8 +6041,8 @@ app.vas
 (fn leave! [n]
   @(console/print "leaving")
   (platform
-    [:js     @(console/print "the page stays") (set n (+ n @(task/succeed 1)))]
-    [:native (do @(console/print "one") @(console/print "two")) (set n 0)])
+    [:js     @(console/print "the page stays") (set! n (+ n @(task/succeed 1)))]
+    [:native (do @(console/print "one") @(console/print "two")) (set! n 0)])
   (let x (do (let m @(task/succeed 2)) @(console/print "in a do") (* m n)))
   @(console/print (str "left " x)))
 @(leave! 5)
@@ -6683,7 +6718,7 @@ fact
 (fn size [text] (if (= text "") (Err "empty") (Ok (string/length text))))
 (fn twice [text]
   (with [text (size text)]
-    [Ok      (set text (* 2 text)) (str text)]
+    [Ok      (set! text (* 2 text)) (str text)]
     [(Err _) (str "[" text "]")]))
 [(twice "four") (twice "")]
 ;; A type is of what the name gets.
@@ -6930,14 +6965,14 @@ steps.vas
 (spread -3 10)
 (spread 5 70)
 
-;;; file: a-set-that-rebinds-a-map-keeps-it-typed
+;;; file: a-set!-of-a-map-keeps-it-typed
 (fn tidy [g::{:drops [Float] :raining Int}]
-  (set g :raining 3)
-  (set g :drops 0 9.5)
+  (set! g :raining 3)
+  (set! g :drops 0 9.5)
   (+ (reduce + 0.0 (get g :drops)) (to-float (get g :raining))))
 (tidy {:drops [1.0 2.5] :raining 0})
 (fn count-up [p::{:n Int :xs [Int]}]
-  (set p :n (+ (get p :n) (count (get p :xs))))
+  (set! p :n (+ (get p :n) (count (get p :xs))))
   (get p :n))
 (count-up {:n 40 :xs [1 2]})
 
@@ -7189,7 +7224,7 @@ cell.vas
 (spiral 1.0 0.0 0.25 10)
 (spiral 1.0 0.0 0.25 0)
 (fn shadowed [x n::Int]
-  (set x (+ x 1.5))
+  (set! x (+ x 1.5))
   (if (> n 0) (shadowed x (dec n)) x))
 (shadowed 0.0 4)
 (fn depth [n::Int] (if (= n 0) 0 (+ 1 (depth (dec n)))))
@@ -7388,7 +7423,7 @@ seen
 [(spot 4) (spot 300) (spot (bit/shift-left 1 70))]
 (fn moved [x::Int]
   (let small (< x 100))
-  (set x (* x 1000000000))
+  (set! x (* x 1000000000))
   (if small (* x x) 0))
 [(moved 99) (moved 5) (moved 100)]
 
@@ -7844,9 +7879,9 @@ b
 ;;; file: a-map-an-if-makes-read-only-by-its-keys-is-its-fields
 (fn shade [k x]
   (let c {:x x :y (* x 2.0) :z 1.0})
-  (set c (cond [(> k 1) (set c :z 0.5)]
-               [(> k 0) {:z (+ (:z c) 1.0) :x (:y c) :y (:x c)}]
-               [_ c]))
+  (set! c (cond [(> k 1) (set c :z 0.5)]
+                [(> k 0) {:z (+ (:z c) 1.0) :x (:y c) :y (:x c)}]
+                [_ c]))
   (+ (:x c) (* 10.0 (:y c)) (* 100.0 (:z c))))
 (shade 0 1.0)
 (shade 1 1.0)
@@ -8160,7 +8195,7 @@ b
   (let q (mark (* 0.5 (to-float i)) (- 3.0 (to-float i)) i))
   (let n (nearer p q))
   (let m (blend n q 0.25))
-  (set m (blend m away (:w n)))
+  (set! m (blend m away (:w n)))
   [(:x n) (:y n) (to-float (:tag n)) (:w n) (:x m) (:y m) (to-float (:tag m))])
 [(step (mark 1.0 2.0 0) 0) (step (mark 1.0 2.0 0) 5) (step (mark -9.0 4.0 3) 2)
  (step away 1) (step (mark 0.5 3.0 1) 1)]

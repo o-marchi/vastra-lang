@@ -128,7 +128,7 @@ and coll = CList | CVector | CMap
 (* [gives]: the type written after the parameters, of what a call gives. *)
 and lambda = { params : binding list; gives : Reader.node option; body : expr }
 
-(* How a let names: a value; a set or update line, changing a name and
+(* How a let names: a value; a set! or update! line, changing a name and
    keeping its type; or a named fn line, a function that can call itself. *)
 and how = Names | Changes | Recursive
 

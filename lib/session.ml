@@ -656,6 +656,15 @@ let module_of (nodes : Reader.node list) =
       Some m
   | _ -> None
 
+(* The names in a pattern, or in a function's parameters. *)
+let rec names_in (n : Reader.node) =
+  match n.form with
+  | Symbol x -> [ x ]
+  | List [ { form = Symbol "::"; _ }; named; _ ] -> names_in named
+  | List items | Vector items -> List.concat_map names_in items
+  | Map entries -> List.concat_map (fun (_, v) -> names_in v) entries
+  | _ -> []
+
 (* The names a file's code set!s, and where, which a plain function
    cannot read. They are found before the file runs, so a function written
    above the change is refused too. At the prompt only functions and handlers
@@ -665,31 +674,72 @@ let changing st file source (nodes : Reader.node list) =
   let qualify n =
     match module_ with Some m when not (String.contains n '/') -> m ^ "/" ^ n | _ -> n
   in
-  let target (n : Reader.node) =
-    match n.form with
-    | List ({ form = Symbol ("set!" | "update!"); _ } :: { form = Symbol x; _ } :: _) ->
-        Some x
-    | _ -> None
-  in
   let found = ref [] in
-  let rec scan where (n : Reader.node) =
+  let note where x (n : Reader.node) =
     let line = Diagnostic.line source n.span.start in
-    (match (target n, where) with
-    | Some x, Some at ->
-        found := (qualify x, Printf.sprintf "%s, line %d" at line) :: !found
-    | Some x, None when file <> None ->
+    match where with
+    | Some at -> found := (qualify x, Printf.sprintf "%s, line %d" at line) :: !found
+    | None when file <> None ->
         found := (qualify x, Printf.sprintf "at line %d" line) :: !found
-    | _ -> ());
-    match n.form with
-    | List ({ form = Symbol "fn"; _ } :: { form = Symbol f; _ } :: _ as items) ->
-        List.iter (scan (Some ("in `" ^ f ^ "`"))) items
-    | List ({ form = Symbol "on"; _ } :: _ as items) ->
-        List.iter (scan (Some "in a handler")) items
-    | List items | Vector items -> List.iter (scan where) items
-    | Map entries -> List.iter (fun (k, v) -> scan where k; scan where v) entries
-    | _ -> ()
+    | None -> ()
   in
-  List.iter (scan None) nodes;
+  let params (rest : Reader.node list) =
+    let is_params (n : Reader.node) =
+      match n.form with
+      | Vector _ | List ({ form = Symbol "::"; _ } :: _) -> true
+      | _ -> false
+    in
+    Option.fold ~none:[] ~some:names_in (List.find_opt is_params rest)
+  in
+  (* [own]: the names the function gives where [n] is, which its lines change. *)
+  let rec scan where own (n : Reader.node) =
+    match n.form with
+    | List ({ form = Symbol "fn"; _ } :: { form = Symbol f; _ } :: rest) ->
+        lines (Some ("in `" ^ f ^ "`")) (params rest @ own) rest
+    | List ({ form = Symbol ("fn" | "macro"); _ } :: rest) ->
+        lines where (params rest @ own) rest
+    | List ({ form = Symbol "on"; _ } :: pattern :: rest) ->
+        lines (Some "in a handler") (names_in pattern @ own) rest
+    | List ({ form = Symbol ("match" | "later"); _ } :: value :: clauses) ->
+        scan where own value;
+        List.iter (clause where own) clauses
+    | List ({ form = Symbol (("with" | "par/let") as word); _ }
+        :: { form = Vector steps; _ } :: rest) ->
+        let given = steps_ where own steps in
+        let of_error c = word = "with" && not (Analyze.is_ok c) in
+        List.iter (fun c -> clause where (if of_error c then own else given) c) rest
+    | List ({ form = Symbol "do"; _ } :: items) | Vector items -> lines where own items
+    | List items ->
+        (match items with
+        | { form = Symbol ("set!" | "update!"); _ } :: { form = Symbol x; _ } :: _
+          when not (List.mem x own) ->
+            note where x n
+        | _ -> ());
+        List.iter (scan where own) items
+    | Map entries -> List.iter (fun (_, v) -> scan where own v) entries
+    | _ -> ()
+  and lines where own = function
+    | [] -> ()
+    | line :: more ->
+        scan where own line;
+        let named =
+          match line.form with
+          | List ({ form = Symbol ("let" | "fn"); _ } :: n :: _) -> names_in n
+          | _ -> []
+        in
+        lines where (named @ own) more
+  and steps_ where own = function
+    | name :: value :: more ->
+        scan where own value;
+        steps_ where (names_in name @ own) more
+    | _ -> own
+  and clause where own (c : Reader.node) =
+    match c.form with
+    | Vector (p :: rest) when not (Analyze.is_condition p || Analyze.is_name p) ->
+        lines where (names_in p @ own) rest
+    | _ -> scan where own c
+  in
+  List.iter (scan None []) nodes;
   (* A file's set replaces what it found before; the prompt's adds up. *)
   let before =
     Option.value (Option.bind file (fun f -> Env.find_opt f st.changers)) ~default:[]

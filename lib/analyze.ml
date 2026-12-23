@@ -17,7 +17,6 @@ let special_forms =
     "ocaml";
     "get";
     "set";
-    "assoc";
     "update";
     "macro";
     "do";
@@ -75,6 +74,11 @@ let edited (first : Reader.node) (last : Reader.node) edits =
     String.sub text 0 start ^ mark ^ String.sub text stop (String.length text - stop)
   in
   Diagnostic.Edit (span, fun text -> Some (List.fold_left edit text (List.rev edits)))
+
+(* The fix that writes the word [node] is as [word], where the program wrote it. *)
+let respelled (node : Reader.node) word =
+  let edit text = if node.form = Symbol text then Some word else None in
+  Diagnostic.fix (Edit (node.span, edit))
 
 (* The fix for clauses from [forms] on, flat ones among them: each
    pattern and the form after it in brackets, the clauses in brackets left as
@@ -347,7 +351,7 @@ let nothing span called =
     syntax ~why:"body-lines" span "this line does nothing: its value is not used"
     |> Diagnostic.note
          "a body's last form gives its value; the lines before it name values with let, \
-          and change them with set"
+          and change them with set!"
   in
   Diagnostic.fail
     (match called with
@@ -367,7 +371,7 @@ let rec has_bang (node : Reader.node) =
   | Map entries -> List.exists (fun (_, v) -> has_bang v) entries
   | _ -> false
 
-(* A change that no later line reads does nothing. Infer checks a set line's,
+(* A change that no later line reads does nothing. Infer checks a set! line's,
    after what a function holds of it. *)
 let unread name span body =
   if not (List.mem name (Ast.references body)) then
@@ -452,16 +456,25 @@ let rec analyze (node : Reader.node) : expr =
       | [] ->
           fail_usage ~why:"paths" node.span "get needs what to read and a path"
             "for example: (get map :key 0)")
-  | List ({ form = Symbol (("set" | "assoc" | "update") as op); _ } :: rest) ->
-      change node op rest
-  | List ({ form = Symbol (("set!" | "update!") as op); _ } :: rest) -> (
+  | List ({ form = Symbol (("set" | "update") as op); _ } :: rest) -> change node op rest
+  | List (({ form = Symbol "assoc"; _ } as head) :: _)
+    when not (List.mem "assoc" !scope || !is_given "assoc") ->
+      syntax ~why:"paths" head.span "`assoc` is written `set`"
+      |> respelled head "set" |> Diagnostic.fail
+  | List (({ form = Symbol (("set!" | "update!") as op); _ } as head) :: rest) -> (
       match rest with
+      | { form = Symbol n; _ } :: _ :: path when List.mem n !scope ->
+          let d =
+            syntax ~why:"set-names" node.span
+              (Printf.sprintf "%s changes `%s` for the lines after it, and gives no value"
+                 op n)
+          in
+          Diagnostic.fail (if path = [] then d else respelled head (unbang op) d)
       | ({ form = Symbol _; _ } as n) :: (_ :: _ as more) ->
-          let value = new_value node (if op = "set!" then "set" else "update") n more in
-          make (Change { target = analyze n; value })
+          make (Change { target = analyze n; value = new_value node op n more })
       | _ ->
           fail_usage ~why:"set-names" node.span
-            (Printf.sprintf "%s changes one of the file's names: (%s name ...)" op op)
+            (Printf.sprintf "%s changes what a name holds: (%s name ...)" op op)
             (Printf.sprintf "for example: (%s count %s)" op
                (if op = "set!" then "0" else "inc")))
   | List [ { form = Symbol "await"; _ }; x ] -> make (Await (analyze x))
@@ -519,7 +532,7 @@ and path steps =
     steps
 
 (* (set value step ... new) and (update value step ... f): the last argument is
-   the new value or the function, the others a path. assoc is set. *)
+   the new value or the function, the others a path. *)
 and change node op rest =
   let last = if op = "update" then "a function" else "the new value" in
   match rest with
@@ -534,10 +547,24 @@ and change node op rest =
       in
       fresh ?origin:node.origin node.span kind
   | _ ->
-      fail_usage ~why:"paths" node.span
-        (Printf.sprintf "%s needs what to change, a path and %s" op last)
-        (Printf.sprintf "for example: (%s map :key %s)" op
-           (if op = "update" then "f" else "value"))
+      let d =
+        syntax ~why:"paths" node.span
+          (Printf.sprintf "%s needs what to change, a path and %s" op last)
+      in
+      Diagnostic.fail
+        (match rest with
+        | [ _; { form = Keyword _; _ } ] | [] | [ _ ] | _ :: _ :: _ :: _ ->
+            let given = if op = "update" then "f" else "value" in
+            Diagnostic.note (Printf.sprintf "for example: (%s map :key %s)" op given) d
+        | [ target; last ] ->
+            let t = Reader.to_source target and last = Reader.to_source last in
+            let value = if op = "update" then Printf.sprintf "(%s %s)" last t else last in
+            let said = "with no step to take, the new value is " ^ value in
+            let d = Diagnostic.note said d in
+            if is_name target then
+              Diagnostic.note
+                (Printf.sprintf "(%s! %s %s) changes what `%s` holds" op t last t) d
+            else d)
 
 and fn span rest =
   let usage = "for example: (fn [params] body)" in
@@ -629,7 +656,7 @@ and line own (form : Reader.node) =
     if List.mem b.name own && b.name <> "_" then
       fail_usage ~why:"body-lines" b.name_span
         (Printf.sprintf "`%s` is already named in this body" b.name)
-        (Printf.sprintf "to change it, write (set %s value)" b.name)
+        (Printf.sprintf "to change it, write (set! %s value)" b.name)
   in
   match form.form with
   | List ({ form = Symbol "let"; _ } :: rest) -> (
@@ -650,15 +677,21 @@ and line own (form : Reader.node) =
       gives [ b.name ];
       (named ~how:Recursive b (made (Fn (snd (named_fn form.span rest)))), [ b.name ], [])
   | List
-      ({ form = Symbol (("set" | "update") as op); _ }
-      :: ({ form = Symbol _; _ } as n) :: (_ :: _ as rest)) ->
+      ({ form = Symbol (("set!" | "update!") as op); _ }
+      :: ({ form = Symbol name; _ } as n) :: (_ :: _ as rest))
+    when List.mem name !scope ->
       let b = local n in
       (named ~how:Changes b (new_value form op n rest), [], [ b.name ])
-  | List ({ form = Symbol (("set" | "update") as op); _ } :: _) ->
-      fail_usage ~why:"set-names" form.span
-        (Printf.sprintf "%s as a line changes a name: (%s name ...)" op op)
-        (Printf.sprintf "for example: (%s count %s)" op
-           (if op = "set" then "0" else "inc"))
+  | List (({ form = Symbol (("set" | "update") as op); _ } as head) :: rest) ->
+      let d =
+        syntax ~why:"set-names" form.span "this line does nothing: its value is not used"
+        |> Diagnostic.note
+             (Printf.sprintf "%s gives a new value: %s! changes what a name holds" op op)
+      in
+      Diagnostic.fail
+        (match rest with
+        | { form = Symbol _; _ } :: _ :: _ -> respelled head (op ^ "!") d
+        | _ -> d)
   | List ({ form = Symbol ("if" | "cond" | "match" | "platform" | "do"); _ } :: _) ->
       branch_line form
   (* A line that changes the file's names: a set!, or a call that shows a !, which
@@ -671,15 +704,15 @@ and line own (form : Reader.node) =
       (named (name_at ran form.span) (analyze form), [], [ ran ])
   | _ -> nothing form.span (head form)
 
-(* The new value a change gives the name [n]: set's, from a value, or
-   update's, from a function of the old one, with or without a path. *)
+(* The new value a change gives the name [n]: set!'s, from a value, or
+   update!'s, from a function of the old one, with or without a path. *)
 and new_value (form : Reader.node) op (n : Reader.node) rest =
   match rest with
-  | [ value ] when op = "set" -> analyze value
+  | [ value ] when op = "set!" -> analyze value
   | [ f ] ->
       let call = Call { func = analyze f; args = [ analyze n ] } in
       fresh ?origin:form.origin form.span call
-  | _ -> change form op (n :: rest)
+  | _ -> change form (unbang op) (n :: rest)
 
 (* (with [name value ...] [Ok line ...] [(Err pattern) line ...] ...): each value
    in turn is matched with (Ok name), whose lines are the steps after it and then
@@ -827,7 +860,7 @@ and later (node : Reader.node) rest =
       fail_usage ~why:"later" node.span "later needs a task, and clauses for how it ends"
         "for example: @(later (http/get-text url) [(Ok text) ...] [(Err e) ...])"
 
-(* An if, cond, match, platform or do line: a set in a branch changes the name for the
+(* An if, cond, match, platform or do line: a set! in a branch changes the name for the
    rest of the body. A branch is lines, or unit for none. *)
 and branch_line (form : Reader.node) =
   let branch own (forms : Reader.node list) =
@@ -1197,10 +1230,6 @@ let type_named (node : Reader.node) =
   unique "type parameter" (List.map (fun b -> (b.name, b.name_span)) params);
   (name, params)
 
-(* The fix for a definition that starts with the other word of type and enum. *)
-let start_with word (head : Reader.node) =
-  Diagnostic.fix (Edit (head.span, fun _ -> Some word))
-
 (* (type Person {...}) names a map, and (type Never) a type whose values only natives
    give. *)
 let type_def (node : Reader.node) head : Reader.node list -> top = function
@@ -1234,7 +1263,7 @@ let type_def (node : Reader.node) head : Reader.node list -> top = function
             error
         else
           let d = Diagnostic.note "new values are listed with enum" error in
-          if List.exists map things then d else start_with "enum" head d
+          if List.exists map things then d else respelled head "enum" d
       in
       Diagnostic.fail d
 
@@ -1250,7 +1279,7 @@ let enum_def (node : Reader.node) head (rest : Reader.node list) =
         Diagnostic.fail
           (syntax ~why:"types" shape.span "enum lists new values, and this is a map"
           |> Diagnostic.note "a map is named with type"
-          |> start_with "type" head)
+          |> respelled head "type")
     | name :: ctors -> (type_named name, ctors)
   in
   let ctor (c : Reader.node) =
