@@ -1817,6 +1817,12 @@
     "stderr": "",
     "stdout": "text : (Fn number (Result String String))\nsmall : (Fn number (Result number {:over number}))\nboth : (Fn number (Result String String|{:over number}))\n[(Err \"too small\") (Ok \"5 and 5\") (Err {:over 10})] : [(Result String String|{:over Int})]\nsay : (Fn number String)\n[\"too small\" \"5 and 5\" \"ten\" \"over by 3\"] : [String]\nshared : (Fn Int String)\n[\"too small\" \"5 and 5\" \"10 is over\"] : [String]\n"
   },
+  "a-written-type-is-only-for-its-own-value": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\nanswer : (Fn String String (Task String))\n#<task> : (Task String)\n"
+  },
   "actions-passed-as-values": {
     "exit": 0,
     "mode": "file",

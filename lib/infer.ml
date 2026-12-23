@@ -1967,19 +1967,25 @@ let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) 
       let may_fix (d, _, _) =
         (not (known c d)) || List.exists (fun v -> List.mem v its) (shared c d)
       in
-      let waiting = List.filter may_fix c.telling in
+      let so_far ((d, _, _) as native) = (native, deep c d) in
+      let waiting = List.map so_far (List.filter may_fix c.telling) in
       unify_at c t ty span (site (name ^ Reader.to_source w));
       List.iter
-        (fun ((d, otherwise, (e : Ast.expr)) as native) ->
+        (fun (((d, otherwise, (e : Ast.expr)) as native), before) ->
           if known c d then (
             e.typed <- Told_type (describe ~javascript:(from_javascript e) c w d);
             c.telling <- List.filter (( != ) native) c.telling)
           else
             (* Fixed only in part, as [{:name String | _}], or to any number:
-               nothing to check the data against, which describe says. *)
-            match resolve c d with
-            | Var v when can_be c v otherwise -> ()
-            | _ -> ignore (describe ~javascript:(from_javascript e) c w d))
+               nothing to check the data against, which describe says. What the
+               lines around fixed so far is no doing of this type. *)
+            let as_it_was =
+              match resolve c d with
+              | Var v -> can_be c v otherwise
+              | _ -> deep c d = before
+            in
+            if not as_it_was then
+              ignore (describe ~javascript:(from_javascript e) c w d))
         waiting;
       match resolve c t with Con (n, _) as t when itself c n -> t | _ -> ty)
 

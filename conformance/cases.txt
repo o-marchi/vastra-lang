@@ -4801,6 +4801,17 @@ settings
   (let ages::[Int] data)
   ages)
 
+;;; file: a-written-type-is-only-for-its-own-value
+(ns d (:require [vastra.http :as http]))
+(fn answer [url header]
+  (match @(http/get url)
+    [(Ok got)
+     (let value (dict/get header (:headers got)))
+     (let sign::String ": ")
+     (str (:status got) sign value)]
+    [(Err why::http/Error) (http/describe-error why)]))
+@(answer "http://localhost:1/" "etag")
+
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]
