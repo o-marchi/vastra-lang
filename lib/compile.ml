@@ -129,6 +129,8 @@ let[@inline] z_shift_right a k =
 let[@inline] z_shift_left a k =
   if z_small a && k < 63 && (z_int a lsl k) asr k = z_int a then z_of (z_int a lsl k)
   else Z.shift_left a k
+(* A division whose numbers may both be 0. *)
+let[@inline] divide a b = if b = 0. && a = 0. then 0. else a /. b
 (* Float.max_num and min_num call C for the signs of equal floats: here equal
    zeros are added instead, negated for min, and only a NaN calls them. *)
 let[@inline] max_num (x : float) y =
@@ -2545,7 +2547,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         both (fun a b -> (p "(%s %s. %s)" a n b, RFloat))
     | ("+" | "-" | "*"), [ RFixed f; RFixed _ ] ->
         both (fun a b -> (wrap f (p "(%s %s %s)" a n b), RFixed f))
-    | "/", [ RFloat; RFloat ] -> both (fun a b -> (p "(%s /. %s)" a b, RFloat))
+    | "/", [ RFloat; RFloat ] ->
+        let sure = ranges <> [] && not (List.for_all Ranges.maybe_zero ranges) in
+        both (fun a b ->
+            ((if sure then p "(%s /. %s)" a b else p "(divide %s %s)" a b), RFloat))
     | "macro/negate", [ r ] -> (
         let a = fst (List.hd xs) in
         match r with

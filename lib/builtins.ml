@@ -37,9 +37,15 @@ let whole name = function Int n -> n | Fixed (f, x) -> Num.to_z f x | _ -> wrong
    conversions differ between native code and JavaScript. *)
 let truncated x = if Float.is_finite x then Z.of_float x else Z.zero
 
+(* 0 divided by 0 is 0, for every number: the average of no scores is 0. *)
+let divide a b = if b = 0. && a = 0. then 0. else a /. b
+
+(* The quot and the mod of [a] by 0. *)
+let by_zero a = if Z.equal (whole "by zero" a) Z.zero then some a else none
+
 let int_div name op =
   fn name (function
-    | [ _; b ] when Z.equal (whole name b) Z.zero -> none
+    | [ a; b ] when Z.equal (whole name b) Z.zero -> by_zero a
     | [ Int a; Int b ] -> some (Int (op a b))
     | [ Fixed (f, a); b ] ->
         some (Fixed (f, Num.of_z f (op (Num.to_z f a) (whole name b))))
@@ -334,7 +340,7 @@ let all =
     arith "+" Z.add ( +. ) Int32.add;
     arith "-" Z.sub ( -. ) Int32.sub;
     arith "*" Z.mul ( *. ) Int32.mul;
-    fn "/" (function [ Float a; Float b ] -> Float (a /. b) | _ -> wrong "/");
+    fn "/" (function [ Float a; Float b ] -> Float (divide a b) | _ -> wrong "/");
     fn "macro/negate" (function
       | [ Int n ] -> Int (Z.neg n)
       | [ Float x ] -> Float (Float.neg x)

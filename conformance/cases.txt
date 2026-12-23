@@ -2649,6 +2649,23 @@ two
 (fn sign [n] (match n [-1 "minus one"] [0 "zero"] [_ "other"]))
 (sign -1)
 
+;;; file: zero-divided-by-zero-is-zero
+(quot 0 0)
+(mod 0 0)
+(quot 9 0)
+(mod 9 0)
+(quot (to-u8 0) 0)
+(mod (to-i32 0) 0)
+(quot (to-i8 -1) 0)
+[(/ 0.0 0.0) (/ -0.0 0.0) (/ 0.0 -0.0)]
+[(/ 9.0 0.0) (/ -9.0 0.0) (/ (sqrt -1.0) 0.0) (/ (/ 1.0 0.0) (/ 1.0 0.0))]
+(fn average [scores] (/ (sum scores) (to-float (count scores))))
+[(average []) (average [7.0 9.0])]
+(map (fn [n] (/ 0.0 n)) [0.0 2.0 (sqrt -1.0)])
+(reduce / 0.0 [2.0 0.0])
+(fn left [bytes speed] (option/or (quot bytes speed) 99))
+[(left 0 0) (left 100 0) (left 100 7)]
+
 ;;; file: quot-times-the-divisor-plus-the-mod-is-the-number
 (quot -5 10)
 (mod -5 10)
@@ -2727,7 +2744,7 @@ two
 (to-i8 -128.9)
 (to-i8 -129.0)
 (to-i32 3000000000.0)
-(to-i32 (/ 0.0 0.0))
+(to-i32 (sqrt -1.0))
 (to-u16 (/ 1.0 0.0))
 (to-i16 (/ -1.0 0.0))
 
@@ -2767,7 +2784,7 @@ values
 (floor -2.5)
 (ceil -0.5)
 (truncate -0.5)
-(floor (/ 0.0 0.0))
+(floor (sqrt -1.0))
 (ceil (/ -1.0 0.0))
 
 ;;; file: rounding-takes-a-float
@@ -2784,7 +2801,7 @@ values
 (abs -3)
 (abs -2.5)
 (abs -0.0)
-(abs (/ 0.0 0.0))
+(abs (sqrt -1.0))
 (abs -123456789012345678901234567890)
 (abs (to-i8 -5))
 (abs (to-i8 -128))
@@ -2809,7 +2826,7 @@ values
 (float/single (/ 1.0 3.0))
 (float/single 1000000000000000000000000000000000000000.0)
 (float/single -0.0)
-(float/single (/ 0.0 0.0))
+(float/single (sqrt -1.0))
 
 ;;; file: a-float-rounded-to-32-bits-keeps-its-range
 ;; A Float rounded to 32 bits stays in its range, rounded the same way: a sum
@@ -2828,22 +2845,22 @@ values
 (both -0.0 -0.0)
 (both 2.0 2.0)
 (both -3.0 5.0)
-(both (/ 0.0 0.0) 1.0)
-(both (/ 0.0 0.0) (/ 0.0 0.0))
+(both (sqrt -1.0) 1.0)
+(both (sqrt -1.0) (sqrt -1.0))
 
 ;;; file: min-and-max-ignore-nan
-(min (/ 0.0 0.0) 1.0)
-(min 1.0 (/ 0.0 0.0))
-(max (/ 0.0 0.0) 1.0)
-(max 1.0 (/ 0.0 0.0))
-(min (/ 0.0 0.0) (/ 0.0 0.0))
-(max (/ 0.0 0.0) (/ 0.0 0.0))
+(min (sqrt -1.0) 1.0)
+(min 1.0 (sqrt -1.0))
+(max (sqrt -1.0) 1.0)
+(max 1.0 (sqrt -1.0))
+(min (sqrt -1.0) (sqrt -1.0))
+(max (sqrt -1.0) (sqrt -1.0))
 (min -0.0 0.0)
 (min 0.0 -0.0)
 (max -0.0 0.0)
 (max 0.0 -0.0)
-(max (/ -1.0 0.0) (/ 0.0 0.0))
-(reduce max (/ 0.0 0.0) [3.0 1.0 2.0])
+(max (/ -1.0 0.0) (sqrt -1.0))
+(reduce max (sqrt -1.0) [3.0 1.0 2.0])
 (max 2 3)
 (min "b" "a")
 
@@ -2878,7 +2895,7 @@ values
 (+ 0.1 0.2 0.3)
 (+ 0.1 (+ 0.2 0.3))
 (min 3 1 2)
-(max 2.5 (/ 0.0 0.0) 1.0)
+(max 2.5 (sqrt -1.0) 1.0)
 (+ (to-u8 250) 3 4)
 (+ 123456789012345678901234567890 1 1)
 (reduce + 0 [1 2 3])
@@ -2892,7 +2909,7 @@ values
 (- -123456789012345678901234567890)
 (- (to-i8 -128))
 (- (to-u8 1))
-(- (/ 0.0 0.0))
+(- (sqrt -1.0))
 (- (/ 1.0 0.0))
 (map #(- %) [1 2 3])
 (fn negated [x] (- x))
@@ -3007,7 +3024,7 @@ cond
 (fn power [base n] (reduce (fn [x _] (* x base)) 1.0 (range 0 n)))
 (to-int (power 2.0 100))
 (= (to-int (power 2.0 1000)) (bit/shift-left 1 1000))
-(to-int (/ 0.0 0.0))
+(to-int (sqrt -1.0))
 (to-int (/ 1.0 0.0))
 (to-int (/ -1.0 0.0))
 (to-int (to-u8 200))
@@ -3161,7 +3178,7 @@ cond
 (map (fn [p] (cell (:x p) (:y p)))
      [{:x 2.5 :y -3.5} {:x 2147483647.9 :y -2147483647.5} {:x 2147483648.0 :y 0.0}
       {:x 0.0 :y -2147483648.0} {:x 123456789012345678901234567890.5 :y -0.5}
-      {:x (/ 0.0 0.0) :y (/ 1.0 0.0)}])
+      {:x (sqrt -1.0) :y (/ 1.0 0.0)}])
 ;; A Float named inside the let's value is tested inside it.
 (fn shade [lit x]
   (let c (if lit 1 (do (let n (* x 3.0)) (if (> n 1.0) (to-int (* (- n 1.0) 160.0)) 0))))
@@ -3217,7 +3234,7 @@ cond
   (+ (* n 10) m))
 (map #(steps % 0.5) [1073741823.75 2147483647.5 2147483648.0 -2147483648.0 -2147483647.5 -0.0])
 (steps 1.0 2147483648.0)
-(steps (/ 0.0 0.0) 1.0)
+(steps (sqrt -1.0) 1.0)
 (steps 1.0 (/ -1.0 0.0))
 
 ;;; file: a-loop-counting-from-near-2-to-the-31-or-past-2-to-the-62-is-the-same
@@ -3251,7 +3268,7 @@ cond
 (fn cell [x] (to-int (floor x)))
 (map cell [2.5 -2.5 -0.0 -3.0 3.0 -0.5 2147483647.5 -2147483647.5])
 (cell 100000000000000000000.0)
-(cell (/ 0.0 0.0))
+(cell (sqrt -1.0))
 (fn wrapped [x] (to-int (floor (- x (* 10.0 (floor (/ x 10.0)))))))
 (map wrapped [-0.5 9.75 -10.0 123.25])
 
@@ -3299,7 +3316,7 @@ cond
 (wave 3000000000.5)
 (wave -1000000000000000000000.0)
 (wave (/ 1.0 0.0))
-(wave (/ 0.0 0.0))
+(wave (sqrt -1.0))
 (map wave [0.5 -4000000000.25])
 
 ;;; file: number-on-string
@@ -7606,7 +7623,7 @@ cell.vas
 (walk 1 1000.0)
 (walk 1 (* 1000000000000000.0 1000000000000000.0))
 (fn top [x] (to-int (min 7.0 (ceil x))))
-(top (/ 0.0 0.0))
+(top (sqrt -1.0))
 (top -100000000000000000000.0)
 (top 3.2)
 (type Sized {:size Int})
@@ -7704,7 +7721,7 @@ cell.vas
 (fn steps [a b] (min (ceil (max (abs a) (abs b))) 200.0))
 (fn line [a b] (map (fn [k] (* k 2)) (range 0 (inc (to-int (steps a b))))))
 (line 1.5 -2.2)
-(line (/ 0.0 0.0) 1.0)
+(line (sqrt -1.0) 1.0)
 (count (line -100000000000000000000.0 3.0))
 (fn far [x::Int] (+ (abs x) 1))
 (far (- 0 (bit/shift-left 1 70)))
@@ -8452,7 +8469,7 @@ b
 (fn at [x] (if (and (>= x 0.0) (< x 5.0)) (option/or (get table (to-int x)) -1) -2))
 (fn upto [x] (if (and (> x -1.0) (<= x 5.0)) (option/or (get table (to-int x)) -1) -2))
 (fn under [x] (if (>= x 5.0) -3 (if (< x 0.0) -2 (option/or (get table (to-int x)) -1))))
-(let nan (/ 0.0 0.0))
+(let nan (sqrt -1.0))
 (map at [0.0 -0.0 4.5 4.999999999999999 5.0 nan])
 (map upto [-0.9999999999999999 -1.0 4.999999999999999 5.0 nan])
 (map under [4.999999999999999 5.0 -0.0 -0.5 3.5])
@@ -8523,7 +8540,7 @@ b
 (map #(tally -3 % 0)
      [0.5 -0.5 -0.0 2.0 -2.5 3.0 1.9999999999999998 2.0000000000000004
       -3.0000000000000004 big (- big) (* big 4.0) (* big 16.0) (- (* big 16.0))
-      (* big big) (- (* big big)) (/ 0.0 0.0) (/ 1.0 0.0) (- (/ 1.0 0.0))])
+      (* big big) (- (* big big)) (sqrt -1.0) (/ 1.0 0.0) (- (/ 1.0 0.0))])
 
 ;;; file: functions-printed-where-they-are-called-read-maps-as-variables
 (fn tri [n acc] (if (<= n 0) acc (tri (dec n) (+ acc (to-float n)))))

@@ -3945,7 +3945,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "3 : Int\n3.75 : Float\n9.5 : Float\n3.5 : Float\nInfinity : Float\nNaN : Float\n(Some 3) : (Option Int)\nNone : (Option Int)\n(Some 2) : (Option Int)\nNone : (Option Int)\n3.0 : Float\n3.0 : Float\n\"3.14\" : String\n#<fn> : (Fn number number)\n"
+    "stdout": "3 : Int\n3.75 : Float\n9.5 : Float\n3.5 : Float\nInfinity : Float\n0.0 : Float\n(Some 3) : (Option Int)\nNone : (Option Int)\n(Some 2) : (Option Int)\nNone : (Option Int)\n3.0 : Float\n3.0 : Float\n\"3.14\" : String\n#<fn> : (Fn number number)\n"
   },
   "numbers-in-hex": {
     "exit": 0,
@@ -5560,5 +5560,11 @@
     "mode": "file",
     "stderr": "",
     "stdout": "hello : (Fn String)\n\"hello\" : String\n"
+  },
+  "zero-divided-by-zero-is-zero": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "(Some 0) : (Option Int)\n(Some 0) : (Option Int)\nNone : (Option Int)\nNone : (Option Int)\n(Some 0) : (Option U8)\n(Some 0) : (Option I32)\nNone : (Option I8)\n[0.0 0.0 0.0] : [Float]\n[Infinity -Infinity NaN NaN] : [Float]\naverage : (Fn [Float] Float)\n[0.0 8.0] : [Float]\n[0.0 0.0 NaN] : [Float]\n0.0 : Float\nleft : (Fn integer integer integer)\n[0 99 14] : [Int]\n"
   }
 }

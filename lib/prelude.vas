@@ -17,6 +17,7 @@
 ; (- x), negating as C's -x does: a Float's sign flips, a fixed width wraps.
 (native macro/negate (Fn number number))
 ; b times (quot a b), plus (mod a b), is a, and the mod is never negative.
+; By 0 both are None, but 0 divided by 0 is 0, and so is (/ 0.0 0.0).
 (native quot (Fn integer integer (Option integer)))
 (native mod (Fn integer integer (Option integer)))
 (native to-float (Fn integer Float))

@@ -28,6 +28,7 @@ let widened old r =
 
 (* Every value is a safe integer: an Int that is a JavaScript number. *)
 let safe r = (not r.nan) && r.lo >= -9007199254740991. && r.hi <= 9007199254740991.
+let maybe_zero r = not (r.lo > 0. || r.hi < 0.)
 let int32 r = r.lo > -2147483648. && r.hi < 2147483648.
 
 (* Interval arithmetic. Where infinities meet, or one meets 0, NaN may come. *)
@@ -48,7 +49,7 @@ let times a b =
   bounds (a.nan || b.nan) [ a.lo *. b.lo; a.lo *. b.hi; a.hi *. b.lo; a.hi *. b.hi ]
 
 let divide a b =
-  if b.lo <= 0. && b.hi >= 0. then any
+  if maybe_zero b then any
   else bounds (a.nan || b.nan) [ a.lo /. b.lo; a.lo /. b.hi; a.hi /. b.lo; a.hi /. b.hi ]
 
 (* a and b where a < b holds (a <= b, unless strict). Found from a comparison
@@ -901,7 +902,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     | "sqrt", [ a ], _ ->
         {
           lo = Float.sqrt (Float.max a.lo 0.);
-          hi = Float.sqrt a.hi;
+          hi = Float.sqrt (Float.max a.hi 0.);
           nan = a.nan || a.lo < 0.;
         }
     | ("min" | "max"), [ a; b ], _ ->

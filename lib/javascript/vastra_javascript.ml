@@ -1219,6 +1219,7 @@ let program ~show ?(typed = []) ?entry path source =
     | Var "unit" -> ("undefined", atom)
     | Var n when Hashtbl.mem generics n || Hashtbl.mem poly n -> (reach n (copy_for n e None), atom)
     | Var (("+" | "-" | "*") as n) when on_ints e -> (native (int_op n), atom)
+    | Var "/" -> (native "divide", atom)
     (* A native told the type it gives, as a value: it is given the type first,
        as where it is called. *)
     | Var n when (match e.typed with Told_type _ -> true | _ -> false) ->
@@ -1598,6 +1599,9 @@ let program ~show ?(typed = []) ?entry path source =
         let r = match n with "+" -> plus ra rb | "-" -> minus ra rb | _ -> times ra rb in
         if safe ra && safe rb && safe r then binary n (precedence n) xs
         else (p "%s(%s, %s)" (native (int_op n)) (go a) (go b), call)
+    | "/", [ a; b ]
+      when Ranges.maybe_zero (range_of a) && Ranges.maybe_zero (range_of b) ->
+        (p "%s(%s, %s)" (native "divide") (go a) (go b), call)
     | ("+" | "-" | "*" | "/" | "<" | ">" | "<=" | ">="), _ -> binary (Option.get (operator n)) (precedence n) xs
     | "string-append", [ a; b ] -> (p "%s + %s" (go ~level:add a) (go ~level:add b), add)
     | ("=" | "not="), [ a; b ]
