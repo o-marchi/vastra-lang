@@ -3791,6 +3791,12 @@
     "stderr": "type error: redefining `f` breaks `g`\n  | (fn f [x] (str x))\n  | ^^^^^^^^^^^^^^^^^^\n  = in `g`: `+` takes a number, and this is a String\n  = redefine `g` in the same submission to change both\ntype error: `g` takes a number, and this is a String\n  | (g \"a\")\n  |    ^^^\n  = in argument 1 of `g`\n",
     "stdout": "vastra> module m\nf : (Fn number number)\ng : (Fn number number)\nvastra> vastra> vastra> vastra> \n"
   },
+  "names-that-are-javascripts-own-too": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Value\nshown : (Fn Value String)\nvalues : [Value]\n[\"3\" \"bad\" \"[7 14]\" \"2.0\" \"an object\" \"no end\"] : [String]\n[(Number 3) (Error \"bad\") (Array 7) (Math 2.5) Object Infinity] : [Value]\ntype Date\nconsole : Int\nundefined : {:year Int}\nolder : (Fn {:year Int} Int {:year Int})\n[{:year 2005} {:year 1999}] : [{:year Int}]\n\"6.0\" : String\n"
+  },
   "native-modules-run-natively": {
     "exit": 0,
     "mode": "file",

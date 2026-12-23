@@ -2666,6 +2666,26 @@ two
 (to-u16 (/ 1.0 0.0))
 (to-i16 (/ -1.0 0.0))
 
+;;; file: names-that-are-javascripts-own-too
+(enum Value (Number Int) (Error String) (Array Int) (Math Float) Object Infinity)
+(fn shown [value]
+  (match value
+    [(Number n) (str n)]
+    [(Error e)  e]
+    [(Array n)  (str [n (* n 2)])]
+    [(Math x)   (str (floor x))]
+    [Object     "an object"]
+    [Infinity   "no end"]))
+(let values [(Number 3) (Error "bad") (Array 7) (Math 2.5) Object Infinity])
+(map shown values)
+values
+(type Date {:year Int})
+(let console 4)
+(let undefined {:year 1999})
+(fn older [date::Date process] {:year (+ (:year date) process console)})
+[(older undefined 2) undefined]
+(str (to-float (count values)))
+
 ;;; file: fixed-width-float-edges-in-javascript
 ; js_of_ocaml's integers have 32 bits: a U32 and an I32 from a Float.
 (to-u32 4294967295.9)

@@ -36,7 +36,15 @@ let reserved =
   [ "new"; "delete"; "default"; "class"; "function"; "var"; "let"; "const"; "in"; "do";
     "for"; "if"; "else"; "return"; "this"; "switch"; "case"; "typeof"; "void"; "with";
     "yield"; "await"; "import"; "export"; "super"; "null"; "true"; "false"; "try";
-    "catch"; "finally"; "throw"; "while"; "break"; "continue"; "enum"; "static" ]
+    "catch"; "finally"; "throw"; "while"; "break"; "continue"; "enum"; "static";
+    (* And what the code printed here and runtime.js call: (enum Value (Error String))
+       and (let console 1) would hide it from them. *)
+    "Array"; "ArrayBuffer"; "BigInt"; "Date"; "Error"; "Float64Array"; "Infinity";
+    "Int16Array"; "Int32Array"; "Int8Array"; "JSON"; "Math"; "NaN"; "Number"; "Object";
+    "Reflect"; "Set"; "String"; "Symbol"; "TextDecoder"; "TextEncoder"; "URL";
+    "Uint16Array"; "Uint32Array"; "Uint8Array"; "clearTimeout"; "console"; "crypto";
+    "document"; "fetch"; "globalThis"; "parseInt"; "performance"; "process";
+    "requestAnimationFrame"; "setTimeout"; "undefined" ]
 
 (* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, as other signs are a _.
    Signs that would leave nothing, or one sign for another, are words: f+, f*, f-
@@ -1731,7 +1739,7 @@ let program ~show ?(typed = []) ?entry path source =
       | None ->
           let does = if json then "write" else "show" in
           let named () =
-            let k = String.capitalize_ascii (camel (tag k)) in
+            let k = String.capitalize_ascii (property (tag k)) in
             p "%s%s%d" does k (Hashtbl.length show_helpers)
           in
           let js = if !compact then fresh () else named () in
