@@ -4,7 +4,7 @@
 
 (ns page (:require [vastra.html :as html :refer [html]] [parts.label :as label]))
 
-(type Msg Add)
+(enum Msg Add)
 (let total 0)
 (on Add (set! total (inc total)))
 

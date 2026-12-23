@@ -7,7 +7,7 @@
 ; arguments: the URL of the folder answers.vas is in, and of a server that
 ; answers with a header given twice.
 
-(type Gender
+(enum Gender
   Female "female"
   Male "male")
 

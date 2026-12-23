@@ -4,7 +4,7 @@
   (:require [vastra.js :as js])
   (:import localStorage))
 
-(type Error
+(enum Error
   Unavailable              ; storage is disabled (private browsing, settings)
   QuotaExceeded            ; the browser refused to store more
   (Unexpected String))     ; anything else, with the JavaScript message

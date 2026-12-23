@@ -5,7 +5,7 @@
 (ns board
   (:require [vastra.html :as html :refer [html]]))
 
-(type Msg (Play Int Int))
+(enum Msg (Play Int Int))
 
 (let rows 3)
 (let columns 3)

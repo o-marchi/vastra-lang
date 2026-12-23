@@ -10,7 +10,7 @@
 ; comes back is decoded by the type on its pattern, and each way a call fails says
 ; so.
 
-(type Mood Calm "calm" Busy "busy")
+(enum Mood Calm "calm" Busy "busy")
 
 (type Person {:name String :age Int :title? String})
 

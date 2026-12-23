@@ -21,7 +21,7 @@
 (let total @(load-total))
 (let step-text "1")
 
-(type Msg
+(enum Msg
   Increment
   Decrement
   Reset

@@ -2,7 +2,7 @@
   (:require [vastra.http :as http]
             [vastra.html :as html :refer [html]]))
 
-(type Gender
+(enum Gender
   Female "female"
   Male "male")
 

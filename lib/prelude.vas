@@ -1,11 +1,11 @@
 ; The prelude: loaded into every session. `native` gives the type of a
 ; function implemented in OCaml (lib/builtins.ml).
 
-(type (Option a) None (Some a))
-(type (Result a e) (Ok a) (Err e))
+(enum (Option a) None (Some a))
+(enum (Result a e) (Ok a) (Err e))
 ; The error of a Result that can have several types, b being the others: a
 ; program sees each as itself, with its own type.
-(type (macro/Errors a b) (macro/OneError a) (macro/AnotherError b))
+(enum (macro/Errors a b) (macro/OneError a) (macro/AnotherError b))
 
 (native unit Unit)
 
@@ -113,7 +113,7 @@
 (native dict/entries (Fn (Dict k v) [{:key k :value v}]))
 
 ;; Forms: code as data, for macros.
-(type FormView
+(enum FormView
   (IntView Int) (FloatView Float) (BoolView Bool) (StringView String)
   (SymbolView String) (KeywordView String)
   (ListView [Form]) (VectorView [Form]) (MapView [Form]))

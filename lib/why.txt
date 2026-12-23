@@ -137,10 +137,24 @@ and Fn! when it may change the file's names.
   (fn area::Int [w h] (* w h))      ; refused: area is a function, not an Int
   (fn area [w h]::Int (* w h))
   (fn read [text]::(Result Item) ...)
-  (type Msg (Shown (Result Item)))  ; refused: which error?
-  (type Msg (Shown (Result Item String)))
+  (enum Msg (Shown (Result Item)))  ; refused: which error?
+  (enum Msg (Shown (Result Item String)))
   (let f::(-> Int String) str)      ; refused: -> passes a value along
   (let f::(Fn Int String) str)
+
+## types
+type names a map, and enum lists new values, each a name alone or one that
+carries other types. A map is the same value with or without its type's name,
+and Water is an unknown word until an enum lists it. Any other type is written
+where it is used, since the key or the parameter it is for has a name already.
+A new value has a name no other type has: in a match the two would be one word.
+
+  (type Person {:name String :age Int})
+  (enum Drink Water Coffee (Juice String))
+  (type Drink Water Coffee)         ; refused: new values are listed with enum
+  (type Price Float)                ; refused: :price Float says as much
+  (enum Price (Price Float))        ; a value of its own, no other Float
+  (enum Answer String Number)       ; refused: String is a type already
 
 ## maps
 A map pairs keywords with values: {:name "Bo" :age 31}. Its keys are
@@ -234,8 +248,8 @@ their own: they say what the program is, not something to work
 out on the way. A named fn inside a body is a local function, on a line of
 its own; inside an expression, a function is written without a name.
 
-  (fn setup [] (type Shape Square))   ; refused: type inside a function
-  (type Shape Square)
+  (fn setup [] (enum Shape Square))   ; refused: enum inside a function
+  (enum Shape Square)
   (map (fn double [x] (* 2 x)) xs)    ; refused: a named fn in an expression
   (map (fn [x] (* 2 x)) xs)
 
@@ -403,8 +417,8 @@ is; changing it is the prompt's and saving's job.
 
   (let width 16)
   (let width 32)                    ; refused: width is already defined
-  (type Coin Heads Tails)
-  (type Die Heads)                  ; refused: Heads is already a constructor
+  (enum Coin Heads Tails)
+  (enum Die Heads)                  ; refused: Heads is already a constructor
 
 ## modules
 (ns app (:require [shop.cart :as cart])) finds shop/cart.vas next to the
@@ -551,7 +565,7 @@ first on that matches it, every message has one, and none can never run.
 A handler can't fail and runs to its end; one that sends a message
 coming back to it before any wait would never stop.
 
-  (type Msg Increment Reset)
+  (enum Msg Increment Reset)
   (on Increment (set! total (inc total)))   ; refused: Reset has no on
   (on Reset (set! total 0))
 
@@ -636,7 +650,7 @@ constructor decodes from the word written after it.
 
   (let ages::[Int] data)                          ; refused: data is Json
   (let ages::(Result [Int]) (json/decode data))
-  (type Gender Female "female" Male "male")       ; the words JSON has
+  (enum Gender Female "female" Male "male")       ; the words JSON has
 
 ## encoding
 json/encode writes any value that has a JSON form: Strings, numbers,
@@ -648,8 +662,8 @@ encodes a value asks the same of it, with the word encodable in its type.
   (fn save [path value] (file/write-text path (json/encode value)))
   (save "ok.json" {:label "OK" :on-press inc})    ; refused: inc is a function
   (save "ok.json" {:label "OK"})
-  (type Gender Female Male)                       ; refused: no words
-  (type Gender Female "female" Male "male")
+  (enum Gender Female Male)                       ; refused: no words
+  (enum Gender Female "female" Male "male")
 
 ## javascript
 A dot reaches into JavaScript, and nothing else has one: (a.b x y) calls a

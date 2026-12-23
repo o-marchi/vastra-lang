@@ -6,7 +6,7 @@
   (:require [vastra.html :as html :refer [html]]
             [vastra.console :as console]))
 
-(type Msg (Down Float Float Float) (Moved Float Float) (Up Float Float))
+(enum Msg (Down Float Float Float) (Moved Float Float) (Up Float Float))
 
 (let pressed false)
 (let time 0.0)

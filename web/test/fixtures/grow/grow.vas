@@ -4,8 +4,8 @@
 (ns grow
   (:require [vastra.html :as html :refer [html]]))
 
-(macro enum [name & ctors] `(type ~name ~@ctors))
-(enum Mood Calm)
+(macro kinds [name & ctors] `(enum ~name ~@ctors))
+(kinds Mood Calm)
 (let mood Calm)
 (fn calm! [] (set! mood Calm))
 

@@ -1,6 +1,6 @@
 (ns vastra.file "Reading and writing text files, as tasks.")
 
-(type Error
+(enum Error
   NotFound
   PermissionDenied
   (Other String))

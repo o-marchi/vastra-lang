@@ -5,7 +5,7 @@
   (:require [vastra.clock :as clock]
             [vastra.html :as html :refer [html]]))
 
-(type Msg Start Pause (Tick Float))
+(enum Msg Start Pause (Tick Float))
 (let shown 0.0)
 (let ticks 0)
 (let ticking task/ended)

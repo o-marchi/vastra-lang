@@ -16,7 +16,7 @@
 (let zoom 1.0)
 (let picked "")
 
-(type Msg
+(enum Msg
   (Zoomed Float)
   (Picked {:id String}))
 

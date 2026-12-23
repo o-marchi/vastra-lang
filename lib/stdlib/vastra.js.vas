@@ -8,7 +8,7 @@
 (type Value)
 
 ; What can go wrong reaching JavaScript.
-(type Error
+(enum Error
   (Thrown String String)   ; an exception: its name and message
   (Missing String)         ; no such global, property, method or constructor
   (BadArgument String)     ; a value that can't go to JavaScript

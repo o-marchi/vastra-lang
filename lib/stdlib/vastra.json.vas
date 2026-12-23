@@ -1,6 +1,6 @@
 (ns vastra.json "JSON text: read into a value to decode, and written from one.")
 
-(type Json
+(enum Json
   JNull
   (JBool Bool)
   (JNumber Float)

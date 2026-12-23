@@ -4,7 +4,7 @@
 (ns main
   (:require [shop.cart :as cart] [vastra.html :as html :refer [html]]))
 
-(type Msg Buy Empty)
+(enum Msg Buy Empty)
 (on Buy (cart/add! {:name "tea" :price 3}))
 (on Empty (cart/clear!))
 

@@ -1,6 +1,6 @@
 (ns vastra.html "HTML values for a page's views, and the html macro to write them.")
 
-(type (Attribute msg)
+(enum (Attribute msg)
   (Attribute String String)
   (Flag String Bool)
   (OnClick msg)
@@ -8,7 +8,7 @@
   (OnSubmit msg)
   (OnPointer String (Fn {:x Float, :y Float, :time Float} msg)))
 
-(type (Html msg)
+(enum (Html msg)
   (Element String [(Attribute msg)] [(Html msg)])
   (Text String)
   Nothing)

@@ -88,6 +88,11 @@ let shown env name =
         | Some (a, _) -> a ^ "/" ^ x
         | None -> name)
 
+(* What a plain [name] typed here may be, the nearest first. *)
+let spelled env name =
+  let own = Option.map (fun m -> m ^ "/" ^ name) env.scope.module_ in
+  Option.to_list own @ Option.to_list (List.assoc_opt name env.scope.refers) @ [ name ]
+
 let primitive n =
   {
     params = n;
@@ -1913,7 +1918,7 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
       | [], None ->
           fail
             (says "`%s` has no outside word, so JSON can't decode to `%s`")
-            "a constructor's word follows it: (type Gender Female \"female\" Male \
+            "a constructor's word follows it: (enum Gender Female \"female\" Male \
              \"male\")"
       | [], Some w -> (ctor, w)
     in
@@ -3816,9 +3821,23 @@ let new_types env (group : (string * definition) list) =
             (Diagnostic.make ~why:"unknown-name" Name span
                (Printf.sprintf "unknown type variable `%s`" v)
             |> Diagnostic.note
-                 (Printf.sprintf "declare it as a parameter: (type (%s ... %s) ...)"
+                 (Printf.sprintf "declare it as a parameter: (%s (%s ... %s) ...)"
+                    (if shape = None then "enum" else "type")
                     (shown env name.name) v))
     in
+    let taken span called by =
+      Diagnostic.fail
+        (Diagnostic.make ~why:"types" Type span
+           (Printf.sprintf "`%s` is the name of %s already" called by)
+        |> Diagnostic.note
+             "give this one a name of its own: a match could not tell the two apart")
+    in
+    let called = shown env name.name in
+    Option.iter
+      (fun t ->
+        if t <> key then
+          taken name.name_span called (Printf.sprintf "a value of `%s`" (shown env t)))
+      (List.find_map (fun n -> Env.find_opt n env.ctors) (spelled env called));
     let parsed =
       Util.map_in_order
         (fun (c : Ast.ctor) ->
@@ -3827,6 +3846,11 @@ let new_types env (group : (string * definition) list) =
               (Diagnostic.make ~why:"defined-once" Type c.ctor_span
                  (Printf.sprintf "the constructor `%s` is already defined"
                     (shown env c.ctor_name)));
+          let called = shown env c.ctor_name in
+          let types = List.map (type_key env) (spelled env called) in
+          Option.iter
+            (fun t -> if t <> key then taken c.ctor_span called "a type")
+            (List.find_opt (fun t -> Env.mem t env'.types) types);
           (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
         ctors
     in

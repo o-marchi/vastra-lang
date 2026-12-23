@@ -12,6 +12,7 @@ let special_forms =
     "cond";
     "platform";
     "type";
+    "enum";
     "native";
     "ocaml";
     "get";
@@ -37,8 +38,11 @@ let special_forms =
 
 (* Set by the session: which names are macros where the code is analyzed. *)
 let is_macro : (string -> bool) ref = ref (fun _ -> false)
+
+(* And which are types. *)
+let is_type : (string -> bool) ref = ref (fun _ -> false)
 let top_level_only =
-  [ "type"; "native"; "ocaml"; "macro"; "ns"; "on"; "view" ]
+  [ "type"; "enum"; "native"; "ocaml"; "macro"; "ns"; "on"; "view" ]
 (* [why]: the rule's key in why.txt; most syntax errors are a form's shape. *)
 let syntax ?(why = "form") span message =
   Diagnostic.make Syntax span message |> Diagnostic.why why
@@ -1009,19 +1013,70 @@ let type_name (node : Reader.node) =
       fail_usage node.span "a type name must start with an uppercase letter"
         "for example: (type Shape ...)"
 
-let type_def (node : Reader.node) (rest : Reader.node list) =
-  let usage = "for example: (type (Option a) None (Some a))" in
-  let name, params, ctors =
-    match rest with
-    | [] -> fail_usage node.span "type needs a name" usage
-    | { form = List (name :: params); _ } :: ctors ->
-        (type_name name, Util.map_in_order binding params, ctors)
-    | name :: ctors -> (type_name name, [], ctors)
+let type_named (node : Reader.node) =
+  let name, params =
+    match node.form with
+    | List (name :: params) -> (type_name name, Util.map_in_order binding params)
+    | _ -> (type_name node, [])
   in
   unique "type parameter" (List.map (fun b -> (b.name, b.name_span)) params);
-  (* (type Person {...}) names a map type. *)
-  let shape, ctors =
-    match ctors with [ ({ form = Map _; _ } as m) ] -> (Some m, []) | _ -> (None, ctors)
+  (name, params)
+
+(* The fix for a definition that starts with the other word of type and enum. *)
+let start_with word (head : Reader.node) =
+  Diagnostic.fix (Edit (head.span, fun _ -> Some word))
+
+(* (type Person {...}) names a map, and (type Never) a type whose values only natives
+   give. *)
+let type_def (node : Reader.node) head : Reader.node list -> top = function
+  | [] ->
+      fail_usage node.span "type needs a name" "for example: (type Person {:name String})"
+  | [ name ] ->
+      let name, params = type_named name in
+      Type { name; params; ctors = []; shape = None }
+  | [ name; ({ form = Map _; _ } as shape) ] ->
+      let name, params = type_named name in
+      Type { name; params; ctors = []; shape = Some shape }
+  | named :: things ->
+      let name, _ = type_named named in
+      let map (n : Reader.node) = match n.form with Map _ -> true | _ -> false in
+      let is_type (n : Reader.node) =
+        match n.form with
+        | Symbol n | List ({ form = Symbol n; _ } :: _) ->
+            !is_type n || List.mem n [ "Fn"; "Fn!" ] || not (is_upper n)
+        | _ -> true
+      in
+      let first, more = (List.hd things, List.tl things) in
+      let wrong = if map first then List.hd more else first in
+      let error = syntax ~why:"types" wrong.span "type names a map, and nothing else" in
+      let d =
+        if more = [] && is_type first then
+          let one = Reader.to_source first in
+          Diagnostic.note
+            (Printf.sprintf
+               "write %s where it is used, or keep the two apart: (enum %s (%s %s))" one
+               (Reader.to_source named) name.name one)
+            error
+        else
+          let d = Diagnostic.note "new values are listed with enum" error in
+          if List.exists map things then d else start_with "enum" head d
+      in
+      Diagnostic.fail d
+
+(* (enum Suit Cups (Swords Int)) lists new values. *)
+let enum_def (node : Reader.node) head (rest : Reader.node list) =
+  let usage = "for example: (enum (Option a) None (Some a))" in
+  let (name, params), ctors =
+    match rest with
+    | [] -> fail_usage node.span "enum needs a name" usage
+    | [ _ ] ->
+        fail_usage ~why:"types" node.span "enum needs the new values it lists" usage
+    | [ _; ({ form = Map _; _ } as shape) ] ->
+        Diagnostic.fail
+          (syntax ~why:"types" shape.span "enum lists new values, and this is a map"
+          |> Diagnostic.note "a map is named with type"
+          |> start_with "type" head)
+    | name :: ctors -> (type_named name, ctors)
   in
   let ctor (c : Reader.node) =
     let make head fields =
@@ -1048,7 +1103,7 @@ let type_def (node : Reader.node) (rest : Reader.node list) =
   unique "constructor" (List.map (fun c -> (c.ctor_name, c.ctor_span)) ctors);
   unique "outside word"
     (List.filter_map (fun c -> Option.map (fun w -> (w, c.ctor_span)) c.word) ctors);
-  Type { name; params; ctors; shape }
+  Type { name; params; ctors; shape = None }
 
 (* (macro name "doc"? [params & rest] body) *)
 (* A macro's name: like any binding, except that it may already be a macro
@@ -1217,7 +1272,8 @@ let analyze_top ~trusted (node : Reader.node) =
   | List ({ form = Symbol "view"; _ } :: _) ->
       fail_usage node.span "view needs a place and a body"
         "for example: (view \"#app\" (html [:p \"hello\"]))"
-  | List ({ form = Symbol "type"; _ } :: rest) -> type_def node rest
+  | List (({ form = Symbol "type"; _ } as head) :: rest) -> type_def node head rest
+  | List (({ form = Symbol "enum"; _ } as head) :: rest) -> enum_def node head rest
   | List ({ form = Symbol "macro"; _ } :: rest) -> macro ~trusted node rest
   | List ({ form = Symbol "ns"; _ } :: rest) -> ns node rest
   | List ({ form = Symbol "native"; _ } :: rest) -> (

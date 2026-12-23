@@ -568,7 +568,7 @@ score
 (let f::Fn inc)
 (let f::(Fn) inc)
 (type Fn {:x Int})
-(type Kind Fn Variable)
+(enum Kind Fn Variable)
 
 ;;; repl: a-function-promised-to-change-nothing-stays-so
 (let score 0)
@@ -661,7 +661,7 @@ score
 
 ;;; file: a-type-holds-an-action
 (let n 0)
-(type Move (Move (Fn! Unit)))
+(enum Move (Move (Fn! Unit)))
 (fn bump! [] (set! n (inc n)))
 (let m (Move bump!))
 (match m [(Move run) (run!)])
@@ -669,7 +669,7 @@ n
 
 ;;; file: a-types-plain-function-takes-no-action
 (let n 0)
-(type Step (Step (Fn Int Int)))
+(enum Step (Step (Fn Int Int)))
 (Step inc)
 (Step (fn [x] (set! n x) x))
 
@@ -716,7 +716,7 @@ score
 
 ;;; file: a-path-change-of-another-files-name
 (ns app (:require [shop.cart :as cart]))
-(type Msg Cheaper)
+(enum Msg Cheaper)
 (on Cheaper (set! cart/items 0 :price 1))
 ;;;; file: shop/cart.vas
 (ns shop.cart)
@@ -781,7 +781,7 @@ cart/items
 
 ;;; file: handlers-and-views
 (ns app (:require [vastra.html :as html :refer [html]]))
-(type Msg Increment (Add Int))
+(enum Msg Increment (Add Int))
 (let total 0)
 (on Increment (set! total (inc total)))
 (on (Add n) (set! total (+ total n)))
@@ -792,7 +792,7 @@ messages.vas
 ;;;; file: messages.vas
 ; Inc sends Show before it counts, and Show is handled after Inc ends.
 (ns app (:require [vastra.console :as console]))
-(type Msg Inc (Add Int) Show)
+(enum Msg Inc (Add Int) Show)
 (let n 0)
 (on Inc
   (send! Show)
@@ -802,42 +802,42 @@ messages.vas
 (send! Inc)
 
 ;;; file: the-first-on-that-matches-takes-the-message
-(type Msg Inc Reset)
+(enum Msg Inc Reset)
 (let n 0)
 (on Inc (set! n 1))
 (on Reset (set! n 0))
 (on Inc (set! n 2))
 
 ;;; file: every-message-has-an-on
-(type Msg Inc Reset)
+(enum Msg Inc Reset)
 (let n 0)
 (on Inc (set! n (inc n)))
 
 ;;; file: a-cycle-of-messages-without-a-wait
-(type Msg Ping Pong)
+(enum Msg Ping Pong)
 (on Ping (send! Pong))
 (on Pong (send! Ping))
 
 ;;; file: a-cycle-through-a-!-function
-(type Msg Reset Other)
+(enum Msg Reset Other)
 (fn again! [] (send! Reset))
 (on Reset (again!))
 (on Other unit)
 
 ;;; file: a-handler-that-waits-first-is-a-retry
-(type Msg Retry Done)
+(enum Msg Retry Done)
 (on Retry
   @(task/succeed unit)
   (send! Retry))
 (on Done unit)
 
 ;;; file: send!-takes-the-files-messages
-(type Msg Inc)
+(enum Msg Inc)
 (on Inc unit)
 (send! "Inc")
 
 ;;; file: a-send-in-later-is-a-retry
-(type Msg Again Done)
+(enum Msg Again Done)
 (on Again
   (let _
     @(later (task/succeed 1)
@@ -856,18 +856,18 @@ messages.vas
 
 ;;; file: a-handler-drops-no-result
 (ns app (:require [vastra.file :as file] [vastra.html :as html]))
-(type Msg Save)
+(enum Msg Save)
 (on Save @(file/write-text "notes.txt" "saved"))
 
 ;;; file: a-handler-ends-with-a-task-it-runs
 (ns app (:require [vastra.console :as console]))
-(type Msg Hello)
+(enum Msg Hello)
 (on Hello (console/print "hello"))
 
 ;;; file: a-file-has-one-message-type
 (ns app (:require [vastra.html :as html :refer [html]]))
-(type Msg Increment)
-(type Other Something)
+(enum Msg Increment)
+(enum Other Something)
 (let total 0)
 (on Increment (set! total (inc total)))
 (on Something (set! total 0))
@@ -1109,10 +1109,10 @@ handlers
 :doc m/f
 
 ;;; repl: repl-same-module-twice
-(ns shapes) (type Shape (Circle Float) (Square Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)])) (let unit-square (Square 1.0))
-(ns shapes) (type Shape (Circle Float) (Square Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)])) (let unit-square (Square 1.0))
+(ns shapes) (enum Shape (Circle Float) (Square Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)])) (let unit-square (Square 1.0))
+(ns shapes) (enum Shape (Circle Float) (Square Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)])) (let unit-square (Square 1.0))
 (area unit-square)
-(type Shape (Circle Float))
+(enum Shape (Circle Float))
 
 ;;; repl: repl-quit-stops
 (+ 1 2)
@@ -1143,18 +1143,18 @@ handlers
 (str "Age: " 30 ", ratio " 0.5 ", tags " ["a" "b"] ", " (Some 1) ", " {:k 1})
 
 ;;; file: adt-define-and-match
-(type Shape (Circle Float) (Rect Float Float))
+(enum Shape (Circle Float) (Rect Float Float))
 (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Rect w h) (* w h)]))
 (area (Circle 2.0))
 (area (Rect 2.0 3.0))
 Circle
 
 ;;; file: constructor-arity
-(type Shape (Circle Float) (Rect Float Float))
+(enum Shape (Circle Float) (Rect Float Float))
 (Rect 1.0)
 
 ;;; file: adt-parameterized-recursive
-(type (Tree a) Leaf (Node (Tree a) a (Tree a)))
+(enum (Tree a) Leaf (Node (Tree a) a (Tree a)))
 (fn insert [x t]
   (match t
     [Leaf (Node Leaf x Leaf)]
@@ -1201,7 +1201,7 @@ Circle
 (match 1 1 "one" _ "other")
 
 ;;; file: match-clauses-without-brackets-after-one-with
-(type T A B C)
+(enum T A B C)
 (fn f [x]
   (match x
     [A 0]
@@ -1266,7 +1266,7 @@ Circle
 (sound "fish")
 
 ;;; file: a-map-kept-in-names-in-one-function-and-whole-in-another
-(type Colour Red)
+(enum Colour Red)
 (fn shown [v] (str (:a v) (match (:a v) [n::Int "!"] [_ (str v)])))
 (fn both [v]
   (let h (fn [u] (shown {:a u})))
@@ -1360,7 +1360,7 @@ Circle
 
 ;;; file: match-on-types-of-the-program
 (type Person {:name String :age? Int})
-(type Shape (Circle Int) (Square Int))
+(enum Shape (Circle Int) (Square Int))
 (type (Tree a) {:value a :children [(Tree a)]})
 (fn label [v]
   (match v
@@ -1409,7 +1409,7 @@ seen
 (words/word words/Happy)
 ;;;; file: lib/words.vas
 (ns lib.words)
-(type Mood Happy Sad)
+(enum Mood Happy Sad)
 (fn word [v] (match v [m::Mood (match m [Happy "glad"] [Sad "sorry"])] [s::String s] [_ "?"]))
 
 ;;; file: match-on-types-that-nothing-decides
@@ -1571,7 +1571,7 @@ seen
 ;;; file: match-on-types-named-alone
 ;; A type alone takes any value of it, and the value matched has that type there.
 (type Person {:name String :age Int})
-(type Mood Happy Sad)
+(enum Mood Happy Sad)
 (fn describe [v]
   (match v
     [String       (str "text " v)]
@@ -1639,7 +1639,7 @@ seen
 
 ;;; file: match-on-types-with-every-case
 ;; With no clause for the rest, the values named must be every one of their type.
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float))
 (fn say [v]
   (match v
     [""                    "nothing"]
@@ -1729,13 +1729,13 @@ seen
 ;;;; file: lib/people.vas
 (ns lib.people)
 (type Person {:name String :age Int})
-(type Mood Happy Sad)
-(type Kind Dog Cat)
+(enum Mood Happy Sad)
+(enum Kind Dog Cat)
 (fn pet [v] (match v [{:name n :kind Dog} (str n " barks")] [{:kind Kind | _} "purrs"]))
 
 ;;; file: match-on-types-a-constructor-before-a-type
 ;; A name that is both is the constructor, and v::Celsius is the type's.
-(type Celsius (Celsius Float))
+(enum Celsius (Celsius Float))
 (fn warm [v] (match v [(Celsius d) (> d 20.0)] [String false]))
 (warm (Celsius 25.0))
 (warm "hot")
@@ -1831,7 +1831,7 @@ seen
     [_                        "zero, or no number"]))
 (map between [4 1 20 0])
 (between "a")
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float))
 (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)]))
 (fn kind [s] (match s [(> (area s) 10.0) "big"] [(Circle _) "circle"] [(Square _) "square"]))
 (map kind [(Circle 9.0) (Circle 1.0) (Square 1.0)])
@@ -1968,7 +1968,7 @@ seen
 
 ;;; file: match-on-types-asks-of-its-last-clause-only-what-reaches-it
 (ns last (:require [vastra.json :as json]))
-(type Form (Fields [String]))
+(enum Form (Fields [String]))
 (fn body-text [body]
   (match body
     [String body]
@@ -2013,7 +2013,7 @@ seen
 
 ;;; repl: match-on-types-last-clause-refusals
 (ns a (:require [vastra.json :as json]))
-(type Form (Fields [String]))
+(enum Form (Fields [String]))
 (fn body-text [body] (match body [String body] [Form "form"] [_ (json/encode body)]))
 (body-text inc)
 (body-text {:a inc})
@@ -2130,9 +2130,9 @@ send
 (fn part [v] (match v [{:name n::Int | _} (inc n)] [_ 0]))
 (match {:name "Ana" :age 42} [{:name "Ana" :industry _ | _} 1] [_ 2])
 (match "Ana" [Int 1] [_ 2])
-(type Box (Box Int))
+(enum Box (Box Int))
 (fn boxed [v] (match v [Box 1] [_ 0]))
-(type Event (Named {:name String}) Tick)
+(enum Event (Named {:name String}) Tick)
 (on (Named {:name "Ana" | _}) (Ok unit))
 (with [(Ok {:n n | _}) (Ok {:n 1})] n)
 
@@ -2183,51 +2183,109 @@ aged
 (aged 7)
 
 ;;; file: type-unknown-type
-(type Box (Box Strng))
+(enum Box (Box Strng))
 
 ;;; file: type-wrong-arity
-(type Box (Box (Option Int Int)))
+(enum Box (Box (Option Int Int)))
 
 ;;; file: type-unknown-variable
-(type Box (Box a))
+(enum Box (Box a))
 
 ;;; file: type-redefined
-(type Color Red Green)
-(type Color Blue)
+(enum Color Red Green)
+(enum Color Blue)
 
 ;;; repl: a-type-the-prompt-defined-changes-there
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float))
 (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)]))
 (fn label [s] (match s [(Circle _) "round"] [_ "angled"]))
-(type Shape (Circle Float) (Square Float) (Triangle Float))
-(type Shape (Circle Float) (Square Float) (Triangle Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)] [(Triangle b) (* 0.5 b)]))
+(enum Shape (Circle Float) (Square Float) (Triangle Float))
+(enum Shape (Circle Float) (Square Float) (Triangle Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)] [(Triangle b) (* 0.5 b)]))
 (area (Triangle 2.0))
 (label (Triangle 2.0))
-(type Shape (Circle Float) (Square Float) (Triangle Float))
-(type Shape (Circle Float)) (type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float) (Triangle Float))
+(enum Shape (Circle Float)) (enum Shape (Circle Float) (Square Float))
 
 ;;; repl: a-value-keeps-the-version-of-its-type
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float))
 (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)]))
 (let unit (Square 1.0))
 (Circle 2.0)
-(type Shape (Circle Float) (Square Float) (Triangle Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)] [(Triangle b) (* 0.5 b)]))
+(enum Shape (Circle Float) (Square Float) (Triangle Float)) (fn area [s] (match s [(Circle r) (* 3.0 (* r r))] [(Square w) (* w w)] [(Triangle b) (* 0.5 b)]))
 (area unit)
 (area *1)
 unit
 (area (Square 1.0))
 
 ;;; file: type-duplicate-constructor
-(type Color Red Red)
+(enum Color Red Red)
 
 ;;; file: type-constructor-taken
-(type Answer Yes (Some Int))
+(enum Answer Yes (Some Int))
 
 ;;; file: type-lowercase-name
-(type color Red)
+(enum color Red)
+
+;;; file: type-names-a-map-and-enum-lists-new-values
+(type Celsius {:temp Float})
+(enum Location House Business)
+(enum Temperature
+  (Kelvin Float)
+  (Fahrenheit Float))
+(enum (Tree a) Leaf (Node a (Tree a) (Tree a)))
+(enum Light Green "green" Red "red")
+(type Never)
+
+;;; repl: type-names-nothing-else
+(type Color Red Green)
+(type Msg Add)
+(type Msg (Play Int Int))
+(type (Tree a) Leaf (Node a (Tree a)))
+(type Light Green "green" Red "red")
+(type Celsius {:temp Float} {:value Float})
+(type Celsius Float)
+(type Hand [Card])
+(type Press (Fn! Int Unit))
+(type (Pair a) [a])
+(type Maybe (Option Int))
+(type)
+
+;;; repl: enum-lists-new-values-only
+(enum Person {:name String})
+(enum Person {:name String} Nobody)
+(enum Color)
+(enum)
+(enum Color red)
+(let enum 3)
+(do (enum Color Red) 1)
+
+;;; repl: a-new-value-has-no-other-types-name
+(enum Answer String Number)
+(enum Answer (Text String) (Int Int))
+(enum Answer Nothing (Option Int))
+(enum Celsius (Celsius Float))
+(match (Celsius 21.5) [(Celsius degrees) degrees])
+(type Circle {:radius Float})
+(enum Shape (Circle Circle) Square)
+(enum Shape (Round Circle) Square)
+(type Square {:side Float})
+(enum Square Big Small)
+(type Some {:a Int})
+
+;;; file: a-new-value-has-no-later-types-name
+(enum Shape (Circle Float) Square)
+(type Circle {:radius Float})
+
+;;; file: a-new-value-has-no-name-of-a-type-a-file-refers-to
+(ns app (:require [vastra.json :refer [Json]]))
+(enum Data Json Text)
+
+;;; file: a-modules-new-value-has-no-type-of-vastras-name
+(ns app)
+(enum Data (String Int) Nothing)
 
 ;;; file: type-not-top-level
-(do (let x (type T A)) x)
+(do (let x (type T {:a Int})) x)
 
 ;;; file: native-not-allowed
 (native hack (Fn Int Int))
@@ -3389,7 +3447,7 @@ v
 state.vas
 ;;;; file: state.vas
 (ns state (:require [vastra.console :as console]))
-(type Msg Step Show)
+(enum Msg Step Show)
 (let world {:cells (repeat 3 0) :steps 0})
 (let seen [])
 (fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
@@ -3423,7 +3481,7 @@ snap
 state.vas
 ;;;; file: state.vas
 (ns state (:require [vastra.console :as console]))
-(type Msg Step Swap Wait Reset Show)
+(enum Msg Step Swap Wait Reset Show)
 (let world (repeat 3 0))
 (let before world)
 (let seen 0)
@@ -3505,7 +3563,7 @@ base
 state.vas
 ;;;; file: state.vas
 (ns state (:require [vastra.console :as console]))
-(type Msg Step Swap Wait Reset Show)
+(enum Msg Step Swap Wait Reset Show)
 (let world {:a 0 :b 0 :c 0})
 (let before world)
 (let seen 0)
@@ -3530,7 +3588,7 @@ state.vas
 send.vas
 ;;;; file: send.vas
 (ns send (:require [vastra.console :as console]))
-(type Msg (Got {:n Int}))
+(enum Msg (Got {:n Int}))
 (on (Got m) @(console/print (str "got " m)))
 (fn go! []
   (let m {:n 1})
@@ -3773,7 +3831,7 @@ stopwatch.vas
 ;;;; file: stopwatch.vas
 (ns stopwatch (:require [vastra.clock :as clock] [vastra.console :as console]))
 ; A stopwatch, driven by messages sent from the file.
-(type Msg Start Pause (Tick Float))
+(enum Msg Start Pause (Tick Float))
 (let shown 0.0)
 (let ticks 0)
 (let ticking task/ended)
@@ -3920,7 +3978,7 @@ answer
 ;;; repl: repl-dir
 (let model {:count 2}) (fn bump! [] (update! model :count inc))
 (fn double [m] (update m :count #(* % 2)))
-(type Color Red Green)
+(enum Color Red Green)
 (macro unless [c x y] `(if ~c ~y ~x))
 :dir
 :dir option/
@@ -4046,7 +4104,7 @@ unless
 (area (Square 3.0))
 ;;;; file: geometry/shapes.vas
 (ns geometry.shapes)
-(type Shape (Square Float) (Circle Float))
+(enum Shape (Square Float) (Circle Float))
 (fn area [s] (match s [(Square side) (* side side)] [(Circle r) (* 3.0 (* r r))]))
 
 ;;; file: module-types-are-qualified
@@ -4056,7 +4114,7 @@ unless
 (match (shapes/Square 2.0) [(shapes/Square side) side] [(shapes/Circle r) r])
 ;;;; file: geometry/shapes.vas
 (ns geometry.shapes)
-(type Shape (Square Float) (Circle Float))
+(enum Shape (Square Float) (Circle Float))
 (fn area [s] (match s [(Square side) (* side side)] [(Circle r) (* 3.0 (* r r))]))
 
 ;;; file: names-as-typed-and-in-output
@@ -4069,7 +4127,7 @@ unless
 (pr-str vastra.json/JNull)
 ;;;; file: geometry/shapes.vas
 (ns geometry.shapes)
-(type Shape (Square Float) (Circle Float))
+(enum Shape (Square Float) (Circle Float))
 
 ;;; repl: names-in-errors-inside-a-module
 (ns m) (fn f [x] (+ x 1)) (fn g [y] (+ (f y) 1))
@@ -4146,7 +4204,7 @@ unless
 ;; A vector's type is written like a vector, and printed so.
 (let log::[String] [])
 (let grid::[[Int]] [[1 2] [3]])
-(type Bag (Bag [Int]))
+(enum Bag (Bag [Int]))
 (Bag [1 2])
 (fn total [xs::[Int]] (reduce + 0 xs))
 (total [1 2 3])
@@ -4184,7 +4242,7 @@ unless
 ;; The types in it would have no end. One that wraps a parameter and still comes
 ;; back to a type already seen is fine.
 (type (Nest a) {:value a :children [(Nest [a])]})
-(type (Perfect a) (Leaf a) (Deeper (Perfect [a])))
+(enum (Perfect a) (Leaf a) (Deeper (Perfect [a])))
 (type (Tree item) {:value item :children [(Tree item)]})
 (type (Labelled a) {:value a :children [(Labelled String)]})
 (type (Swap a b) {:one a :two b :next (Option (Swap b a))})
@@ -4287,7 +4345,7 @@ app.vas
 
 ;;; file: a-result-names-its-value-first-and-may-leave-its-error-out
 (type Item {:id Int})
-(type Msg (Shown (Result Item String)))
+(enum Msg (Shown (Result Item String)))
 (fn parse [text]::(Result Item)
   (match (string/to-int text) [(Some n) (Ok {:id n})] [None (Err "not a number")]))
 (Shown (parse "7"))
@@ -4301,7 +4359,7 @@ app.vas
 
 ;;; file: a-result-inside-a-type-says-its-error
 (type Item {:id Int})
-(type Msg (Shown (Result Item)))
+(enum Msg (Shown (Result Item)))
 
 ;;; file: a-map-inside-a-type-says-its-results-error
 (type Page {:title String :items (Task (Result [Int]))})
@@ -4343,7 +4401,7 @@ app.vas
 [(Err "none") (parse "700") (Ok 1)]
 
 ;;; file: errors-join-with-more-and-with-fewer
-(type Trouble Lost (Late Int))
+(enum Trouble Lost (Late Int))
 (fn go [n] (if (= n 0) (Err Lost) (if (< n 3) (Err (Late n)) (Ok n))))
 (fn wait [n] (if (= n 9) (Err "asleep") (go n)))
 (fn arrive [n]
@@ -4633,7 +4691,7 @@ settings
 ;;; file: constructor-words-decode
 ;; Data decodes to a constructor only through its outside word.
 (ns people (:require [vastra.json :as json]))
-(type Gender
+(enum Gender
   Female "female"
   Male "male")
 (type Person
@@ -4651,7 +4709,7 @@ settings
 
 ;;; file: constructor-without-a-word-doesnt-decode
 (ns d (:require [vastra.json :as json]))
-(type Gender Female "female" Male)
+(enum Gender Female "female" Male)
 (fn genders [data::json/Json]
   (with [(Ok genders::[Gender]) (json/decode data)]
     genders
@@ -4659,7 +4717,7 @@ settings
 
 ;;; file: constructor-holding-values-doesnt-decode
 (ns d (:require [vastra.json :as json]))
-(type Shape Dot "dot" (Circle Float))
+(enum Shape Dot "dot" (Circle Float))
 (fn shapes [data::json/Json]
   (with [(Ok shapes::[Shape]) (json/decode data)]
     shapes
@@ -4698,7 +4756,7 @@ fork
 (json/encode [[] [1]])
 (json/encode {})
 (json/encode (dict/insert "b" [1] (dict/insert "a" [] dict/empty)))
-(type Color Red "red" Green "green")
+(enum Color Red "red" Green "green")
 ; A map's own :tag is a key as any other.
 (json/encode {:tag Red :other [Green Red] :text {:tag "None"}})
 (map json/encode [(Some Red) None])
@@ -4756,12 +4814,12 @@ fork
 (fn save [path value] (file/write-text path (json/encode value)))
 (save "button.json" {:label "OK" :on-press inc})
 (save "a" [{:deep [inc]}])
-(type Shape (Circle Int) Dot)
+(enum Shape (Circle Int) Dot)
 (json/encode (Circle 3))
 (save "a" {:shape (Some Dot)})
-(type Color Red Green)
+(enum Color Red Green)
 (json/encode [Red])
-(type Mixed A "a" B)
+(enum Mixed A "a" B)
 (json/encode A)
 (json/encode (Ok 1))
 (json/encode (dict/insert 1 "a" dict/empty))
@@ -4786,16 +4844,16 @@ fork
 (greet {:name "Ada" :age 36})
 (fn older [p::Person] (+ (:age p) 1))
 (type Person {:name String})
-(type Gender Female Male)
+(enum Gender Female Male)
 (fn same [g::Gender] g)
-(type Gender Female Male Other)
+(enum Gender Female Male Other)
 (same Other)
 
 ;;; repl: decoding-follows-the-outside-words
 ;; Decoding by a written type takes a redefined type's words, also through a
 ;; named map that holds it.
 (ns people (:require [vastra.json :as json]))
-(type Gender Female "female" Male "male")
+(enum Gender Female "female" Male "male")
 (type Person {:name String :gender Gender})
 (fn genders [text]
   (with [(Ok data) (json/parse text)
@@ -4807,13 +4865,13 @@ fork
          (Ok people::[Person]) (json/decode data)]
     (str people)
     [(Err why) why]))
-(type Gender Female "f" Male "m")
+(enum Gender Female "f" Male "m")
 (genders "[\"f\", \"m\"]")
 (people "[{\"name\": \"Ada\", \"gender\": \"f\"}]")
 (people "[{\"name\": \"Ada\", \"gender\": \"female\"}]")
 
 ;;; file: outside-words-are-unique
-(type Gender Female "f" Male "f")
+(enum Gender Female "f" Male "f")
 
 ;; ---------------------------------------------------------------------------
 ;; Optional fields hold Options. A ? on a key abbreviates the type only.
@@ -5078,7 +5136,7 @@ sleeps.vas
 sleeps.vas
 ;;;; file: sleeps.vas
 (ns sleeps (:require [vastra.clock :as clock] [vastra.console :as console]))
-(type Msg Ping)
+(enum Msg Ping)
 (on Ping @(console/print "the message, handled at the first real wait"))
 (send! Ping)
 @(clock/sleep 0.0)
@@ -5208,8 +5266,8 @@ model
 ;;; repl: the-prompt-changes-no-type-a-file-defines
 (ns app (:require [shapes]))
 (ns shapes)
-(type Shape (Circle Float) (Square Float) (Triangle Float))
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float) (Triangle Float))
+(enum Shape (Circle Float) (Square Float))
 (let tally {:circles 0 :squares "none"})
 (count! (Circle 2.0))
 (let tally {:circles 0 :squares 0})
@@ -5217,7 +5275,7 @@ tally
 ;;;; file: shapes.vas
 (ns shapes)
 
-(type Shape (Circle Float) (Square Float))
+(enum Shape (Circle Float) (Square Float))
 
 (let tally {:circles 0 :squares 0})
 (fn count! [shape]
@@ -5226,20 +5284,20 @@ tally
     [(Square _) (update! tally :squares inc)]))
 
 ;;; repl: a-type-a-macro-writes-follows-the-same-rules
-(macro enum [name & ctors] `(type ~name ~@ctors))
-(enum Mood Calm Busy)
+(macro kinds [name & ctors] `(enum ~name ~@ctors))
+(kinds Mood Calm Busy)
 (let mood Busy)
-(enum Mood Calm Busy Sleepy)
+(kinds Mood Calm Busy Sleepy)
 (let mood Sleepy)
 mood
 (ns app (:require [shapes]))
 (ns shapes)
-(enum Shape Circle Square Triangle)
-(enum Shape Circle Square)
+(kinds Shape Circle Square Triangle)
+(kinds Shape Circle Square)
 ;;;; file: shapes.vas
 (ns shapes)
-(macro enum [name & ctors] `(type ~name ~@ctors))
-(enum Shape Circle Square)
+(macro kinds [name & ctors] `(enum ~name ~@ctors))
+(kinds Shape Circle Square)
 
 ;;; file: a-changing-names-type-must-be-known
 (let loaded (Err "loading"))
@@ -5454,7 +5512,7 @@ race.vas
 first.vas
 ;;;; file: first.vas
 (ns first (:require [vastra.clock :as clock] [vastra.console :as console]))
-(type Msg Ping)
+(enum Msg Ping)
 (on Ping @(console/print "the message, handled at the first real wait"))
 (fn after [seconds text]
   @(clock/sleep seconds)
@@ -5521,7 +5579,7 @@ search.vas
 ;;;; file: search.vas
 (ns search (:require [vastra.clock :as clock] [vastra.console :as console]))
 ; A search, with a stand-in for http/get-text that answers after a while.
-(type Msg (Typed String) ClearSearch)
+(enum Msg (Typed String) ClearSearch)
 (let results [])
 (let loading false)
 (let searching task/ended)
@@ -5891,7 +5949,7 @@ app.vas
 (let name "a terminal")
 ;;;; file: page.vas
 (ns page (:target :js) (:require [vastra.console :as console]))
-(type Spot Top End)
+(enum Spot Top End)
 (let name "a page")
 (macro twice [form] `(str ~form ~form))
 ;;;; file: in-javascript
@@ -5991,7 +6049,7 @@ a page
 (fn [never] (task/succeed never))
 
 ;;; file: types-holding-functions-are-not-equatable
-(type Handler (Handler (Fn Int Int)))
+(enum Handler (Handler (Fn Int Int)))
 (= (Handler inc) (Handler inc))
 
 ;;; file: es-modules-need-javascript
@@ -6022,7 +6080,7 @@ person.name
 (let a.b 1)
 (fn f [x.y] 1)
 (match 1 [a.b 2])
-(type A.B C)
+(enum A.B C)
 (.name person)
 (name. person)
 
@@ -6192,7 +6250,7 @@ window.vas
 (html [:ol (map row [{:name "a"} {:name "b"}])])
 (row {:name (html [:b "bold"])})
 (html [:tr (for [r (range 0 2)] (for [c (range 0 2)] [:td (str r c)]))])
-(type Stone Empty Black White)
+(enum Stone Empty Black White)
 (fn cell [stone]
   (html (match stone
           [Empty [:div {:class "cell"}]]
@@ -6300,7 +6358,7 @@ order.vas
 ; Each value is computed in the order written: a call that changes score comes
 ; before the reads written after it.
 (ns order (:require [vastra.console :as console]))
-(type Pair (Pair Int Int))
+(enum Pair (Pair Int Int))
 (let score 0)
 (fn jump! [x] (set! score (+ score x)) x)
 @(console/print (str (jump! 5) " " score))
@@ -6324,7 +6382,7 @@ order.vas
   @(shout! "b"))
 
 ;;; file: a-handler-may-end-with-a-value-holding-no-result
-(type Msg Go)
+(enum Msg Go)
 (on Go (+ 1 2))
 
 ;;; run: underscore-drops-a-value-on-purpose-as-often-as-needed
@@ -6485,8 +6543,8 @@ steps.vas
 (greeting {:name "Ana"})
 
 ;;; file: types-that-name-each-other
-(type Expr (Num Int) (Block [Stmt]))
-(type Stmt (Return Expr) (Skip))
+(enum Expr (Num Int) (Block [Stmt]))
+(enum Stmt (Return Expr) (Skip))
 (fn value [e] (match e [(Num n) n] [(Block ss) (reduce + 0 (map result ss))]))
 (fn result [s] (match s [(Return e) (value e)] [Skip 0]))
 (value (Block [(Return (Num 2)) Skip (Return (Block [(Return (Num 3))]))]))
@@ -6582,8 +6640,8 @@ steps.vas
 
 
 ;;; file: constructors-are-equal-when-what-they-hold-is
-(type Ground Water Mud Grass)
-(type Reading (Depth Float) (Count Int) (Named String) (Spot {:x Float :y Float}))
+(enum Ground Water Mud Grass)
+(enum Reading (Depth Float) (Count Int) (Named String) (Spot {:x Float :y Float}))
 (fn ground-is [ground::[Ground] i g] (= (option/or (get ground i) Water) g))
 (ground-is [Water Grass Mud] 1 Grass)
 (ground-is [Water Grass Mud] 2 Grass)
@@ -7070,8 +7128,8 @@ seen
 [(sq (cube 3)) (sq (cube (bit/shift-left 1 20))) (sq (cube -1))]
 
 ;;; file: what-a-constructor-holds-has-the-range-of-what-it-is-made-with
-(type Step (Wait Int) (Go Int Int) Done)
-(type Box (Box Step Int))
+(enum Step (Wait Int) (Go Int Int) Done)
+(enum Box (Box Step Int))
 (fn next [s]
   (match s
     [(Wait n) (if (> n 0) (Wait (dec n)) (Go 0 (* n n)))]

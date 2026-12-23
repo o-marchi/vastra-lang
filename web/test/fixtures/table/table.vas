@@ -6,7 +6,7 @@
 (ns table
   (:require [vastra.html :as html :refer [html]] [vastra.console :as console]))
 
-(type Back Woven Stars Checks)
+(enum Back Woven Stars Checks)
 
 (fn back-class [back]
   (match back
@@ -14,7 +14,7 @@
     [Stars  "stars"]
     [Checks "checks"]))
 
-(type Drag
+(enum Drag
   Resting
   (Holding Int))
 
@@ -27,7 +27,7 @@
    :back    Woven
    :feel    {:sway 4.0}})
 
-(type Msg
+(enum Msg
   (CardPressed Int Float Float)
   (PointerMoved Float Float)
   (PointerReleased Float Float))

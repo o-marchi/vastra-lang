@@ -2,7 +2,7 @@
   "A program's interface as a page, in a window of its own."
   (:target :native))
 
-(type Error (CannotOpen String))
+(enum Error (CannotOpen String))
 
 (fn describe-error [error]
   (match error

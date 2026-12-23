@@ -716,7 +716,7 @@ let hoisted (node : Reader.node) =
   in
   match node.form with
   | List ({ form = Symbol "fn"; _ } :: { form = Symbol f; _ } :: _) -> [ f ]
-  | List ({ form = Symbol "type"; _ } :: name :: rest) ->
+  | List ({ form = Symbol ("type" | "enum"); _ } :: name :: rest) ->
       upper name @ List.concat_map upper rest
   | _ -> []
 
@@ -761,6 +761,7 @@ let analyze s st node =
     Option.map (fun m -> call_macro s m (short st q)) (Env.find_opt q st.macros)
   in
   (Analyze.is_macro := fun n -> Env.mem (resolve st n) st.macros);
+  (Analyze.is_type := fun n -> Env.mem (resolve st n) st.env.types);
   Lift.top
     (resolve_top st (Analyze.analyze_top ~trusted:s.trusted (Expand.expand ~macro node)))
 

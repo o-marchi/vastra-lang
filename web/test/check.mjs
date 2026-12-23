@@ -508,14 +508,14 @@ since = terminal.length;
 await open("/fixtures/grow/index.html");
 await heard("page connected", since);
 const growVas = path.join(site, "fixtures/grow/grow.vas");
-since = rewrite(growVas, "(enum Mood Calm)", "(enum Mood Calm Busy)");
+since = rewrite(growVas, "(kinds Mood Calm)", "(kinds Mood Calm Busy)");
 check("a type a macro writes changes when its file is saved",
   await heard("grow.vas: started again, because `Mood`", since), true);
 await heard("page connected", since);
 ask("(set! mood Busy)");
 check("with its new constructor", await heard("Busy : Mood", ask("mood")), true);
 check("a use at the prompt cannot change it",
-  await heard("the type `Mood` changes only in its file", ask("(enum Mood Calm)")), true);
+  await heard("the type `Mood` changes only in its file", ask("(kinds Mood Calm)")), true);
 
 // A name its file leaves open: the prompt fixes its parts, a save keeps
 // them, and a file that fixes one otherwise starts the page again.
@@ -621,7 +621,7 @@ await open("/fixtures/names/index.html");
 await heard("page connected", since);
 await heard("doubled : ", ask("(fn doubled [] (* 2 score))"));
 await heard("calm : ", ask("(fn calm [] Calm)"));
-since = rewrite(namesVas, "(type Mood Calm Busy)\n", "", "(let score 2)\n", "");
+since = rewrite(namesVas, "(enum Mood Calm Busy)\n", "", "(let score 2)\n", "");
 check("deleting definitions removes the prompt's code that uses them, named",
   await heard("note: removed `doubled`, typed at the prompt, which used `score`", since),
   true);
@@ -744,7 +744,7 @@ check("saving table.vas keeps the state", await heard("table.vas: reloaded, stat
 check("the same cards, the same way up", await table(), before);
 // Changing types in table.vas while the page runs starts it again.
 const tableVas = path.join(site, "fixtures/table/table.vas");
-since = rewrite(tableVas, "(type Back Woven Stars Checks)", "(type Back Woven Stars Checks Lattice)",
+since = rewrite(tableVas, "(enum Back Woven Stars Checks)", "(enum Back Woven Stars Checks Lattice)",
   '[Checks "checks"]))', '[Checks "checks"]\n    [Lattice "lattice"]))');
 check("a type with a new constructor starts the page again",
   await heard("table.vas: started again, because `Back`", since), true);
@@ -789,7 +789,7 @@ await click("Twice");
 check("and the page keeps running", [await text(".count"), await kept()], ["22", true]);
 rewrite(printedVas, '(let total "none")', "(let total 0)");
 await until(async () => (await text(".count")) === "0");
-since = rewrite(printedVas, "(type Msg Add)", "(type Msg Add Sub)",
+since = rewrite(printedVas, "(enum Msg Add)", "(enum Msg Add Sub)",
   "(on Add", "(on Sub (set! total (dec total)))\n(on Add");
 check("a change of type loads the page again", await until(async () => (await kept()) === false), true);
 check("and serve says why",
