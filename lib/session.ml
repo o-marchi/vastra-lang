@@ -826,6 +826,7 @@ let analyze s st node =
   in
   (Analyze.is_macro := fun n -> Env.mem (resolve st n) st.macros);
   (Analyze.is_type := fun n -> Env.mem (resolve st n) st.env.types);
+  (Analyze.is_value := fun n -> Env.mem (resolve st n) st.env.ctors);
   Analyze.is_given := gives s st;
   Lift.top
     (resolve_top st (Analyze.analyze_top ~trusted:s.trusted (Expand.expand ~macro node)))

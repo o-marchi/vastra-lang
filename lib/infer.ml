@@ -3931,6 +3931,13 @@ let ends env (group : (string * definition) list) =
                 (show_with n (Gen i))
                 (given str)))
 
+let taken span called by =
+  Diagnostic.fail
+    (Diagnostic.make ~why:"types" Type span
+       (Printf.sprintf "`%s` is the name of %s already" called by)
+    |> Diagnostic.note
+         "give this one a name of its own: a match could not tell the two apart")
+
 (* Types defined together, each kept under its key: each may name the others
    and itself (D84), and a named map that does is kept as its name (D85). A
    type is equatable unless a field holds a function; parameters count as
@@ -3963,19 +3970,6 @@ let new_types env (group : (string * definition) list) =
                     (if shape = None then "enum" else "type")
                     (shown env name.name) v))
     in
-    let taken span called by =
-      Diagnostic.fail
-        (Diagnostic.make ~why:"types" Type span
-           (Printf.sprintf "`%s` is the name of %s already" called by)
-        |> Diagnostic.note
-             "give this one a name of its own: a match could not tell the two apart")
-    in
-    let called = shown env name.name in
-    Option.iter
-      (fun t ->
-        if t <> key then
-          taken name.name_span called (Printf.sprintf "a value of `%s`" (shown env t)))
-      (List.find_map (fun n -> Env.find_opt n env.ctors) (spelled env called));
     let parsed =
       Util.map_in_order
         (fun (c : Ast.ctor) ->
@@ -3986,8 +3980,15 @@ let new_types env (group : (string * definition) list) =
                     (shown env c.ctor_name)));
           let called = shown env c.ctor_name in
           let types = List.map (type_key env) (spelled env called) in
+          let is t (field : Reader.node) =
+            match field.form with
+            | Symbol n | List ({ form = Symbol n; _ } :: _) -> type_key env n = t
+            | _ -> false
+          in
           Option.iter
-            (fun t -> if t <> key then taken c.ctor_span called "a type")
+            (fun t ->
+              if t <> key && not (List.exists (is t) c.fields) then
+                taken c.ctor_span called "a type")
             (List.find_opt (fun t -> Env.mem t env'.types) types);
           (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
         ctors
@@ -4073,7 +4074,15 @@ let define_types env (defs : definition list) =
   if List.exists exists defs && not (changes env defs) then env
   else
     let version env (((name : Ast.binding), _, _, _) as d) =
-      if not (exists d) then env
+      if not (exists d) then (
+        (* Only a new one: a value may have the name of a type it carries. *)
+        let called = shown env name.name in
+        let value = List.find_map (fun n -> Env.find_opt n env.ctors) in
+        Option.iter
+          (fun t ->
+            taken name.name_span called (Printf.sprintf "a value of `%s`" (shown env t)))
+          (value (spelled env called));
+        env)
       else
         let v = 1 + Option.value (Env.find_opt name.name env.type_versions) ~default:0 in
         let env = without_ctors env name.name in

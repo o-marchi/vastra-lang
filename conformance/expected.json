@@ -1124,8 +1124,14 @@
   "a-new-value-has-no-other-types-name": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: `String` is the name of a type already\n  | (enum Answer String Number)\n  |              ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Int` is the name of a type already\n  | (enum Answer (Text String) (Int Int))\n  |                            ^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Option` is the name of a type already\n  | (enum Answer Nothing (Option Int))\n  |                      ^^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Circle` is the name of a type already\n  | (enum Shape (Circle Circle) Square)\n  |             ^^^^^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Square` is the name of a value of `Shape` already\n  | (type Square {:side Float})\n  |       ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Square` is the name of a value of `Shape` already\n  | (enum Square Big Small)\n  |       ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Some` is the name of a value of `Option` already\n  | (type Some {:a Int})\n  |       ^^^^\n  = give this one a name of its own: a match could not tell the two apart\n",
+    "stderr": "type error: `String` is the name of a type already\n  | (enum Answer String Number)\n  |              ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Int` is the name of a type already\n  | (enum Answer (Text String) (Int Float))\n  |                            ^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Option` is the name of a type already\n  | (enum Answer Nothing (Option Int))\n  |                      ^^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Circle` is the name of a type already\n  | (enum Shape (Circle [Circle]) Square)\n  |             ^^^^^^^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Square` is the name of a value of `Shape` already\n  | (type Square {:side Float})\n  |       ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Square` is the name of a value of `Shape` already\n  | (enum Square Big Small)\n  |       ^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\ntype error: `Some` is the name of a value of `Option` already\n  | (type Some {:a Int})\n  |       ^^^^\n  = give this one a name of its own: a match could not tell the two apart\n",
     "stdout": "vastra> vastra> vastra> vastra> type Celsius\nvastra> 21.5 : Float\nvastra> type Circle\nvastra> vastra> type Shape\nvastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "a-new-value-may-have-the-name-of-a-type-it-carries": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Circle\ntype Shape\nring : {:radius Float}\nround : Shape\narea : (Fn Shape Float)\n[12.0 0.0 3.0] : [Float]\nsaid : (Fn {:radius Float}|Shape String)\n[\"a circle\" \"a shape\" \"a shape\"] : [String]\ntype Value\nshown : (Fn Value String)\n[\"a\" \"2\" \"some 3\" \"none\"] : [String]\n[(String \"a\") (Int 2) (Option None)] : [Value]\n"
   },
   "a-par-let-binding-writes-a-copy-of-a-vector-from-outside": {
     "exit": 0,
@@ -1648,6 +1654,12 @@
     "mode": "repl",
     "stderr": "type error: this is a Shape made before `Shape` changed\n  | (area unit)\n  |       ^^^^\n  = in argument 1 of `area`\n  = a value keeps the version of its type it was made with\ntype error: this is a Shape made before `Shape` changed\n  | (area *1)\n  |       ^^\n  = in argument 1 of `area`\n  = a value keeps the version of its type it was made with\n",
     "stdout": "vastra> type Shape\nvastra> area : (Fn Shape Float)\nvastra> unit : Shape\nvastra> (Circle 2.0) : Shape\nvastra> type Shape\narea : (Fn Shape Float)\nvastra> vastra> vastra> (Square 1.0) : Shape\nvastra> 1.0 : Float\nvastra> vastra> \n"
+  },
+  "a-value-with-the-name-of-its-type-in-a-match": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `Circle` has 1 field, but the pattern gives 0\n  | (fn size [v] (match v [Circle 1] [_ 0]))\n  |                        ^^^^^^\n  = it is a constructor here: any value of the type is v::Circle\nsyntax error: `v` already has a value, and a name in a pattern is a new one\n  | (fn size [v] (match v [v::Circle (:radius v)] [_ 0.0]))\n  |                        ^^^^^^^^^\n  = use another name here\ntype error: `Circle` is the name of a type already\n  | (enum Shape (Circle Float) Dot)\n  |             ^^^^^^^^^^^^^^\n  = give this one a name of its own: a match could not tell the two apart\n",
+    "stdout": "vastra> type Circle\nvastra> type Shape\nvastra> vastra> vastra> vastra> size : (Fn a Float)\nvastra> 2.0 : Float\nvastra> vastra> type Circle\nvastra> type Shape\nvastra> (Circle {:radius 1.0, :at 2}) : Shape\nvastra> vastra> vastra> \n"
   },
   "a-vector-a-loop-lends-is-kept-for-its-next-start-and-a-start-inside-makes-its-own": {
     "exit": 0,

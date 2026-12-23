@@ -41,6 +41,9 @@ let is_macro : (string -> bool) ref = ref (fun _ -> false)
 (* And which are types. *)
 let is_type : (string -> bool) ref = ref (fun _ -> false)
 
+(* And which a value of a type, one it carries included: (enum Shape (Circle Circle)). *)
+let is_value : (string -> bool) ref = ref (fun _ -> false)
+
 (* And which names the file gives a value. *)
 let is_given : (string -> bool) ref = ref (fun _ -> false)
 
@@ -328,6 +331,10 @@ let new_names ?value (node : Reader.node) p =
     | PWild | PMap _ -> false
     | _ -> true
   in
+  (* A clause that is a name alone is the value of that name first. *)
+  let is_value (t : Reader.node) =
+    match t.form with Symbol t -> !is_value t | _ -> false
+  in
   let taken (n, span) =
     let error note =
       "`" ^ n ^ "` already has a value, and a name in a pattern is a new one"
@@ -336,7 +343,8 @@ let new_names ?value (node : Reader.node) p =
     in
     Diagnostic.fail
       (match (value, p) with
-      | Some v, { pat = PVar _; written = Some t; _ } when v = n && List.mem v !scope ->
+      | Some v, { pat = PVar _; written = Some t; _ }
+        when v = n && List.mem v !scope && not (is_value t) ->
           let t = Reader.to_source t in
           let d = error (Printf.sprintf ", or just the type, which `%s` then has" v) in
           if String.contains t '_' then d

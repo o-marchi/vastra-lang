@@ -2525,16 +2525,53 @@ unit
 
 ;;; repl: a-new-value-has-no-other-types-name
 (enum Answer String Number)
-(enum Answer (Text String) (Int Int))
+(enum Answer (Text String) (Int Float))
 (enum Answer Nothing (Option Int))
 (enum Celsius (Celsius Float))
 (match (Celsius 21.5) [(Celsius degrees) degrees])
 (type Circle {:radius Float})
-(enum Shape (Circle Circle) Square)
+(enum Shape (Circle [Circle]) Square)
 (enum Shape (Round Circle) Square)
 (type Square {:side Float})
 (enum Square Big Small)
 (type Some {:a Int})
+
+;;; file: a-new-value-may-have-the-name-of-a-type-it-carries
+(type Circle {:radius Float})
+(enum Shape (Circle Circle) Dot)
+(let ring::Circle {:radius 2.0})
+(let round (Circle ring))
+(fn area [shape]
+  (match shape
+    [(Circle c) (* 3.0 (* (:radius c) (:radius c)))]
+    [Dot        0.0]))
+[(area round) (area Dot) (area (Circle {:radius 1.0}))]
+; A type after :: is the type, whatever value has its name.
+(fn said [v] (match v [c::Circle "a circle"] [s::Shape "a shape"]))
+[(said ring) (said round) (said Dot)]
+(enum Value (String String) (Int Int) (Option (Option Int)))
+(fn shown [value]
+  (match value
+    [(String s)        s]
+    [(Int n)           (str n)]
+    [(Option (Some n)) (str "some " n)]
+    [(Option None)     "none"]))
+(map shown [(String "a") (Int 2) (Option (Some 3)) (Option None)])
+[(String "a") (Int 2) (Option None)]
+
+;;; repl: a-value-with-the-name-of-its-type-in-a-match
+(type Circle {:radius Float})
+(enum Shape (Circle Circle) Dot)
+; Alone it is the value, which carries one.
+(fn size [v] (match v [Circle 1] [_ 0]))
+(fn size [v] (match v [v::Circle (:radius v)] [_ 0.0]))
+(fn size [v] (match v [c::Circle (:radius c)] [_ 0.0]))
+(size {:radius 2.0})
+; Either is defined again as long as the value carries the type.
+(type Circle {:radius Float :at Int})
+(enum Shape (Circle Circle) Dot Line)
+(Circle {:radius 1.0 :at 2})
+(enum Shape (Circle Float) Dot)
 
 ;;; file: a-new-value-has-no-later-types-name
 (enum Shape (Circle Float) Square)
