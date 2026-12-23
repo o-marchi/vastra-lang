@@ -18,13 +18,13 @@
 (fn read
   "The text stored under key, or None, in a Result."
   [key]
-  (with [(Ok stored::(Option String)) @(localStorage.getItem key)]
-    (Ok stored)
+  (with [stored::(Option String) @(localStorage.getItem key)]
+    [Ok        (Ok stored)]
     [(Err why) (Err (error why))]))
 
 (fn write
   "Stores text under key, giving a Result."
   [key value]
-  (with [(Ok _) @(localStorage.setItem key value)]
-    (Ok unit)
+  (with [_ @(localStorage.setItem key value)]
+    [Ok        (Ok unit)]
     [(Err why) (Err (error why))]))

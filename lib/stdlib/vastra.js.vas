@@ -71,7 +71,7 @@
   (let written (match (form/view param) [(ListView [_ _ written]) written] [_ param]))
   {:value (typed value 'vastra.js/Value)
    :name name
-   :pattern (if (raw? param) name `(Ok ~(typed name written)))
+   :step (if (raw? param) name (typed name written))
    :from (if (raw? param) value `(vastra.js/decode ~value))})
 
 ; A clause, [pattern line ...], whose last line's value goes to JavaScript.
@@ -90,10 +90,10 @@
   (let written (match (form/view params) [(VectorView items) items] [_ [params]]))
   (let replied (map replying clause))
   (let args (map argument written))
-  (let steps (reduce (fn [all a] (conj (conj all (:pattern a)) (:from a))) [] args))
+  (let steps (reduce (fn [all a] (conj (conj all (:step a)) (:from a))) [] args))
   (let given (gensym "given"))
   (let call `(vastra.js/reply (~given ~@(map :name args))))
-  (let body (if (empty? steps) call `(with ~(form/vector steps) ~call ~@replied)))
+  (let body (if (empty? steps) call `(with ~(form/vector steps) [Ok ~call] ~@replied)))
   (let decoded (remove raw? written))
   (cond
     [(not (empty? (remove typed? written)))

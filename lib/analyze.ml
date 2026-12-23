@@ -66,6 +66,16 @@ let fail ?why span message = Diagnostic.fail (syntax ?why span message)
 let fail_usage ?why span message usage =
   Diagnostic.fail (syntax ?why span message |> Diagnostic.note usage)
 
+(* A fix of what [first] to [last] holds: each of [edits], in order, puts a text
+   from one place to another. *)
+let edited (first : Reader.node) (last : Reader.node) edits =
+  let span = { first.span with stop = last.span.stop } in
+  let edit text (start, stop, mark) =
+    let start = start - span.start and stop = stop - span.start in
+    String.sub text 0 start ^ mark ^ String.sub text stop (String.length text - stop)
+  in
+  Diagnostic.Edit (span, fun text -> Some (List.fold_left edit text (List.rev edits)))
+
 (* The fix for clauses from [forms] on, flat ones among them: each
    pattern and the form after it in brackets, the clauses in brackets left as
    they are. None when a pattern has nothing after it. *)
@@ -74,19 +84,12 @@ let bracketed (forms : Reader.node list) =
     | [] -> Some []
     | ({ form = Vector (_ :: _ :: _); _ } : Reader.node) :: rest -> marks rest
     | (p : Reader.node) :: (b : Reader.node) :: rest ->
-        Option.map (fun m -> (p.span.start, "[") :: (b.span.stop, "]") :: m) (marks rest)
+        let start = p.span.start and stop = b.span.stop in
+        Option.map (fun m -> (start, start, "[") :: (stop, stop, "]") :: m) (marks rest)
     | [ _ ] -> None
   in
-  match (marks forms, forms) with
-  | Some m, first :: _ ->
-      let last = List.nth forms (List.length forms - 1) in
-      let span = { first.span with stop = last.span.stop } in
-      let insert text (at, mark) =
-        let i = at - span.start in
-        String.sub text 0 i ^ mark ^ String.sub text i (String.length text - i)
-      in
-      let fixed text = Some (List.fold_left insert text (List.rev m)) in
-      Some (Diagnostic.Edit (span, fixed))
+  match (marks forms, List.rev forms) with
+  | Some m, last :: _ -> Some (edited (List.hd forms) last m)
   | _ -> None
 
 let reserved name = name = "nil" || List.mem name special_forms || !is_macro name
@@ -250,6 +253,10 @@ let rec pattern (node : Reader.node) =
          {:name n | _}, and vectors like [a b]; a clause of a match may start with a \
          condition like (> v 3)"
 
+(* A with's clause for when every step has its value. *)
+let is_ok (clause : Reader.node) =
+  match clause.form with Vector ({ form = Symbol "Ok"; _ } :: _) -> true | _ -> false
+
 (* A clause's name alone, which compares with what the name holds. *)
 let is_name (node : Reader.node) =
   match node.form with Symbol n -> n <> "_" && not (is_upper n) | _ -> false
@@ -365,7 +372,8 @@ let rec has_bang (node : Reader.node) =
 let unread name span body =
   if not (List.mem name (Ast.references body)) then
     fail_usage ~why:"body-lines" span
-      (Printf.sprintf "`%s` is set here but never read after: this line does nothing" name)
+      (Printf.sprintf "`%s` is set here but never read after: this line does nothing"
+         (List.hd (String.split_on_char ' ' name)))
       "a change is seen by the lines after it in its body"
 
 let plain_key span key =
@@ -673,51 +681,121 @@ and new_value (form : Reader.node) op (n : Reader.node) rest =
       fresh ?origin:form.origin form.span call
   | _ -> change form op (n :: rest)
 
-(* (with [pattern value ...] line ... clause ...): each value is checked
-   against its pattern in turn, then the lines run; the first value that
-   doesn't match goes to the clauses, which the steps share. A match for each
-   step, carrying every clause: the checker keeps those of the step's type. *)
+(* (with [name value ...] [Ok line ...] [(Err pattern) line ...] ...): each value
+   in turn is matched with (Ok name), whose lines are the steps after it and then
+   the Ok clause, and with the Err clauses, which the steps share. The checker makes
+   a step that cannot fail a let. *)
 and with_ (node : Reader.node) rest =
-  let usage () =
-    fail_usage ~why:"with" node.span "with takes its steps in brackets, then its body"
-      "for example: (with [(Ok text) @(file/read-text path)] (count text) [(Err why) 0])"
+  let wrong ?fix span message =
+    let d = syntax ~why:"with" span message in
+    Diagnostic.fail (Option.fold fix ~none:d ~some:(fun fix -> Diagnostic.fix fix d))
   in
-  match rest with
-  | { form = Vector steps; _ } :: forms ->
-      (* Its clauses are the bracketed forms at its end. *)
-      let rec clauses_at_end acc = function
-        | ({ Reader.form = Vector _; _ } as c) :: more -> clauses_at_end (c :: acc) more
-        | rest -> (List.rev rest, acc)
-      in
-      let body, written = clauses_at_end [] (List.rev forms) in
-      if body = [] then usage ();
-      let rec pairs = function
-        | p :: v :: more -> (pattern p, v) :: pairs more
-        | [] -> []
-        | [ p ] ->
-            fail_usage ~why:"with" p.span "a step of with is a pattern and a value"
-              "for example: [(Ok text) @(file/read-text path)]"
-      in
-      let steps = pairs steps in
-      let names = List.concat_map (fun (p, _) -> List.map fst (pattern_vars p)) steps in
-      let clause ((c : Reader.node), p, lines) =
-        no_comparison "with" p;
+  let a_step span = fail_usage ~why:"with" span "a step of with is a name and a value" in
+  let steps, forms =
+    match rest with
+    | { form = Vector (_ :: _ as steps); _ } :: (_ :: _ as forms) -> (steps, forms)
+    | _ ->
+        fail_usage ~why:"with" node.span
+          "with takes its steps in brackets, then its clauses"
+          "for example: (with [text @(file/read-text path)] [Ok text] [(Err _) \"\"])"
+  in
+  let rec pairs = function
+    | name :: value :: more -> (name, value) :: pairs more
+    | [] -> []
+    | [ (name : Reader.node) ] ->
+        a_step name.span "for example: [text @(file/read-text path)]"
+  in
+  let steps = pairs steps in
+  as_clauses node steps forms;
+  let clauses = clauses_of "with" forms in
+  let error ((c : Reader.node), (p : Reader.node), lines) =
+    let only = "only an Err stops the steps, so it is all that a clause takes" in
+    match p.form with
+    | List ({ form = Symbol "Err"; _ } :: _) ->
         let taken = pattern p in
         new_names p taken;
         (taken, expression_body c.span "clause" (List.map fst (pattern_vars taken)) lines)
-      in
-      let rec chain first = function
-        | [] -> expression_body node.span "with" names body
-        | (p, (v : Reader.node)) :: more ->
-            let clauses = List.map clause (clauses_of "with" written) in
-            let scrutinee = analyze v in
-            let kind = Match { scrutinee; clauses = (p, chain false more) :: clauses } in
-            let origin = Some (if first then "with" else "with step") in
-            fresh ?origin node.span kind
-      in
-      if steps = [] then usage ();
-      chain true steps
-  | _ -> usage ()
+    | List ({ form = Symbol "Ok"; _ } :: _) ->
+        let fix = Diagnostic.Edit (p.span, fun _ -> Some "Ok") in
+        wrong ~fix p.span "the steps have named what each Ok holds"
+    | Symbol n when not (is_upper n) ->
+        wrong ~fix:(Edit (p.span, fun name -> Some ("(Err " ^ name ^ ")"))) p.span only
+    | _ -> wrong p.span only
+  in
+  let ok, errors = List.partition (fun (c, _, _) -> is_ok c) clauses in
+  let step ((n : Reader.node), value) =
+    match n.form with
+    | Symbol _ | List [ { form = Symbol "::"; _ }; _; _ ] ->
+        (typed local n, n, value, Util.map_in_order error errors)
+    | _ -> a_step n.span "name the value here, and take it apart in a clause, with match"
+  in
+  let steps = Util.map_in_order step steps in
+  (* An error's clause has the names around the with. Where it uses one that a step
+     hides, the step's becomes another, which no program can write. *)
+  let used n (_, _, _, errors) =
+    List.exists (fun (_, body) -> List.mem n (references body)) errors
+  in
+  let own given n =
+    if List.mem n given && List.exists (used n) steps then n ^ " step" else n
+  in
+  let rec chain origin given = function
+    | [] -> (
+        match ok with
+        | [ (c, _, lines) ] ->
+            rename (own given) (expression_body c.span "clause" given lines)
+        | [] ->
+            fail_usage ~why:"with" node.span "this with has no [Ok ...] clause"
+              "it says what the with gives when every step has its value"
+        | _ :: (c, _, _) :: _ -> wrong c.span "a with has one [Ok ...] clause")
+    | (b, n, value, errors) :: more ->
+        let scrutinee = rename (own given) (analyze value) in
+        let given = if b.name = "_" then given else b.name :: given in
+        gives given;
+        let name =
+          match pattern n with
+          | { pat = PVar v; _ } as p -> { p with pat = PVar (own given v) }
+          | p -> p
+        in
+        let ok = { name with pat = PCtor ("Ok", [ name ]); written = Some n } in
+        let clauses = (ok, chain "with step" given more) :: errors in
+        fresh ~origin node.span (Match { scrutinee; clauses })
+  in
+  scoped (fun () -> chain "with" [] steps)
+
+(* What a step on an Option is told; and, with a fix, a step written (Ok name) and
+   lines in no clause: the name goes without its Ok, and the lines in an Ok clause. *)
+and as_clauses (node : Reader.node) steps forms =
+  let named ((n : Reader.node), (value : Reader.node)) =
+    match n.form with
+    | List [ { form = Symbol "Some"; _ }; x ] ->
+        fail_usage ~why:"with" n.span "an Option doesn't stop a with: only an Err does"
+          (Printf.sprintf
+             "give the None a reason, for a clause as [(Err _) ...]: %s \
+              (option/to-result %s \"why\")"
+             (Reader.to_source x) (Reader.to_source value))
+    | List [ { form = Symbol "Ok"; _ }; x ] ->
+        [ (n.span.start, x.span.start, ""); (x.span.stop, n.span.stop, "") ]
+    | _ -> []
+  in
+  let names = List.concat_map named steps in
+  let is_clause (f : Reader.node) = match f.form with Vector _ -> true | _ -> false in
+  let lines =
+    match List.find_opt (fun f -> not (is_clause f)) (List.rev forms) with
+    | Some last when not (List.exists is_ok forms) ->
+        let start = (List.hd forms).span.start and stop = last.span.stop in
+        [ (start, start, "[Ok "); (stop, stop, "]") ]
+    | _ -> []
+  in
+  match names @ lines with
+  | (start, _, _) :: (_, stop, _) :: _ as edits ->
+      syntax ~why:"with" { Reader.start; stop }
+        (if names = [] then "what follows the steps of a with is its clauses"
+         else "a step of with is a name, which gets what is in the Ok")
+      |> (match node.origin with
+         | Some m -> Diagnostic.note (Printf.sprintf "in this use of `%s`" m)
+         | None -> Diagnostic.fix (edited node node edits))
+      |> Diagnostic.fail
+  | _ -> ()
 
 (* (later task clause ...): a task that, run with @, starts the task and
    gives back its handle at once. When it ends, what it gives meets the

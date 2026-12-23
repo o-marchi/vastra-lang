@@ -769,15 +769,15 @@ cart/items
 ;;; file: with-steps-take-_
 (ns t (:require [vastra.file :as file]))
 (fn save [text]
-  (with [(Ok _) @(file/write-text "/nowhere/at/all.txt" text)]
-    unit
+  (with [_ @(file/write-text "/nowhere/at/all.txt" text)]
+    [Ok      unit]
     [(Err _) unit]))
 (fn twice [r]
-  (with [(Some _) r
-         (Some _) r]
-    2
-    [None 0]))
-[(twice (Some 1)) (twice None)]
+  (with [_ r
+         _ r]
+    [Ok      2]
+    [(Err _) 0]))
+[(twice (Ok 1)) (twice (Err "no"))]
 
 ;;; file: handlers-and-views
 (ns app (:require [vastra.html :as html :refer [html]]))
@@ -1403,7 +1403,7 @@ main.vas
 ;;; repl: a-name-alone-compares-only-in-a-match
 (ns app (:require [vastra.file :as file]))
 @(later (task/succeed "text") [text unit])
-(with [(Ok text) (Err 1)] text [other 0])
+(with [text (Err 1)] [Ok text] [other 0])
 
 ;;; file: match-on-types
 (fn describe [v]
@@ -2261,7 +2261,7 @@ send
 (fn boxed [v] (match v [Box 1] [_ 0]))
 (enum Event (Named {:name String}) Tick)
 (on (Named {:name "Ana" | _}) (Ok unit))
-(with [(Ok {:n n | _}) (Ok {:n 1})] n)
+(with [n (Err {:n 1})] [Ok 0] [(Err {:n n | _}) n])
 
 ;;; repl: match-on-types-conditions-refusals
 (fn size [v] (match v [(> v 3) "big"] [String v]))
@@ -3819,16 +3819,16 @@ state/world
 ;;; file: for-two-bindings
 (for [x [1] y [2]] x)
 
-;;; file: with-unwraps-options-and-results
+;;; file: with-unwraps-results
 (fn twice-first [xs]
-  (with [(Some x) (first xs)]
-    (* x 2)
-    [None 0]))
+  (with [x (option/to-result (first xs) "empty")]
+    [Ok      (* x 2)]
+    [(Err _) 0]))
 [(twice-first [5]) (twice-first [])]
 (fn add [ra rb]
-  (with [(Ok a) ra
-         (Ok b) rb]
-    (Ok (+ a b))
+  (with [a ra
+         b rb]
+    [Ok        (Ok (+ a b))]
     [(Err why) (Err why)]))
 (add (Ok 1) (Ok 2))
 (add (Ok 1) (Err "stop"))
@@ -3845,8 +3845,8 @@ read.vas
 ;;;; file: read.vas
 (ns read (:require [vastra.file :as file] [vastra.console :as console]))
 (fn first-line [path]
-  (with [(Ok text) @(file/read-text path)]
-    (option/or (first (string/lines text)) "")
+  (with [text @(file/read-text path)]
+    [Ok        (option/or (first (string/lines text)) "")]
     [(Err why) (str "cannot read it: " (file/describe-error why))]))
 @(console/print @(first-line "notes.txt"))
 @(console/print @(first-line "missing.txt"))
@@ -3944,9 +3944,9 @@ branch.vas
   @(clock/sleep 0.0)
   (if (> n 3) (Ok (- n 3)) (Err "too small")))
 (let twice
-  (with [(Ok a) @(less 8)
-         (Ok b) @(less a)]
-    (str b)
+  (with [a @(less 8)
+         b @(less a)]
+    [Ok        (str b)]
     [(Err why) why]))
 (let small (if (= twice "2") (match @(less 3) [(Ok _) "less"] [(Err why) why]) "?"))
 (let tries (if (= small "?") 0 (match @(less 5) [(Ok n) n] [(Err _) 0])))
@@ -4588,9 +4588,9 @@ last
 (fn text [n] (if (> n 1) (Ok (str n)) (Err "too small")))
 (fn small [n] (if (< n 9) (Ok n) (Err {:over n})))
 (fn both [n]
-  (with [(Ok a) (text n)
-         (Ok b) (small n)]
-    (Ok (str a " and " b))
+  (with [a (text n)
+         b (small n)]
+    [Ok        (Ok (str a " and " b))]
     [(Err why) (Err why)]))
 (map both [1 5 10])
 (fn say [n]
@@ -4602,9 +4602,9 @@ last
 (map say [1 5 10 11])
 ;; A clause of a with takes its error from the steps that have it.
 (fn shared [n]
-  (with [(Ok a) (text n)
-         (Ok b) (small n)]
-    (str a " and " b)
+  (with [a (text n)
+         b (small n)]
+    [Ok                     (str a " and " b)]
     [(Err why::{:over Int}) (str (:over why) " is over")]
     [(Err why::String)      why]))
 (map shared [1 5 10])
@@ -4615,9 +4615,9 @@ settings.vas
 (ns settings (:require [vastra.file :as file] [vastra.http :as http]
                        [vastra.console :as console]))
 (fn load-settings [path url]
-  (with [(Ok text) @(file/read-text path)
-         (Ok page) @(http/get-text url)]
-    (Ok (str text page))
+  (with [text @(file/read-text path)
+         page @(http/get-text url)]
+    [Ok        (Ok (str text page))]
     [(Err why) (Err why)]))
 (fn say [path]
   (match @(load-settings path "http://localhost:1/")
@@ -4763,9 +4763,9 @@ settings
 ;; null both give None, and keys the type doesn't name are ignored.
 (ns people (:require [vastra.json :as json]))
 (fn decode [text]
-  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok people::[{:name String :age Int :pet? String}]) (json/decode data)]
-    (str people)
+  (with [data (result/map-err (json/parse text) #(str "not JSON: " %))
+         people::[{:name String :age Int :pet? String}] (json/decode data)]
+    [Ok        (str people)]
     [(Err why) why]))
 (decode "[{\"name\": \"Ada\", \"age\": 36, \"pet\": \"cat\", \"born\": 1815}, {\"name\": \"Bo\", \"age\": 3, \"pet\": null}, {\"name\": \"Cy\", \"age\": 9}]")
 (decode "[{\"name\": \"Ada\", \"age\": 36.5}]")
@@ -4774,9 +4774,9 @@ settings
 (decode "{\"name\": \"Ada\"}")
 (decode "[1")
 (fn read [text]
-  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok point::{:x Float :y Float :tags [String] :raw json/Json :on Bool}) (json/decode data)]
-    (str point)
+  (with [data (result/map-err (json/parse text) #(str "not JSON: " %))
+         point::{:x Float :y Float :tags [String] :raw json/Json :on Bool} (json/decode data)]
+    [Ok        (str point)]
     [(Err why) why]))
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [], \"raw\": {\"any\": [true, null]}, \"on\": true}")
 (read "{\"x\": 1, \"y\": 2.5, \"tags\": [\"a\", 2], \"raw\": null, \"on\": true}")
@@ -4786,9 +4786,9 @@ settings
 ;; The shorthand and a written Option accept both missing and null.
 (ns notes (:require [vastra.json :as json]))
 (fn decode [text]
-  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok notes::[{:id Int :note? String :due (Option Int)}]) (json/decode data)]
-    (str notes)
+  (with [data (result/map-err (json/parse text) #(str "not JSON: " %))
+         notes::[{:id Int :note? String :due (Option Int)}] (json/decode data)]
+    [Ok        (str notes)]
     [(Err why) why]))
 (decode "[{\"id\": 1, \"note\": \"milk\", \"due\": 3}, {\"id\": 2, \"due\": null}]")
 (decode "[{\"id\": 1, \"note\": null, \"due\": 3}]")
@@ -4815,15 +4815,15 @@ settings
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]
-  (with [(Ok people::[{:name String | _}]) (json/decode data)]
-    (map :name people)
+  (with [people::[{:name String | _}] (json/decode data)]
+    [Ok        (map :name people)]
     [(Err why) []]))
 
 ;;; file: json-doesnt-decode-to-a-dict
 (ns d (:require [vastra.json :as json]))
 (fn counts [data::json/Json]
-  (with [(Ok counts::(Dict String Int)) (json/decode data)]
-    counts
+  (with [counts::(Dict String Int) (json/decode data)]
+    [Ok        counts]
     [(Err why) dict/empty]))
 
 ;;; file: constructor-words-decode
@@ -4836,9 +4836,9 @@ settings
   {:name String
    :gender Gender})
 (fn people [text]
-  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok people::[Person]) (json/decode data)]
-    (str people)
+  (with [data             (result/map-err (json/parse text) #(str "not JSON: " %))
+         people::[Person] (json/decode data)]
+    [Ok        (str people)]
     [(Err why) why]))
 (people "[{\"name\": \"Ada\", \"gender\": \"female\"}, {\"name\": \"Edsger\", \"gender\": \"male\"}]")
 (people "[{\"name\": \"Ada\", \"gender\": \"female\"}, {\"name\": \"Bo\", \"gender\": \"f\"}]")
@@ -4849,16 +4849,16 @@ settings
 (ns d (:require [vastra.json :as json]))
 (enum Gender Female "female" Male)
 (fn genders [data::json/Json]
-  (with [(Ok genders::[Gender]) (json/decode data)]
-    genders
+  (with [genders::[Gender] (json/decode data)]
+    [Ok        genders]
     [(Err why) []]))
 
 ;;; file: constructor-holding-values-doesnt-decode
 (ns d (:require [vastra.json :as json]))
 (enum Shape Dot "dot" (Circle Float))
 (fn shapes [data::json/Json]
-  (with [(Ok shapes::[Shape]) (json/decode data)]
-    shapes
+  (with [shapes::[Shape] (json/decode data)]
+    [Ok        shapes]
     [(Err why) []]))
 
 ;;; file: a-type-that-holds-itself-at-another-type-decodes
@@ -4994,14 +4994,14 @@ fork
 (enum Gender Female "female" Male "male")
 (type Person {:name String :gender Gender})
 (fn genders [text]
-  (with [(Ok data) (json/parse text)
-         (Ok genders::[Gender]) (json/decode data)]
-    (str genders)
+  (with [data              (json/parse text)
+         genders::[Gender] (json/decode data)]
+    [Ok        (str genders)]
     [(Err why) why]))
 (fn people [text]
-  (with [(Ok data) (json/parse text)
-         (Ok people::[Person]) (json/decode data)]
-    (str people)
+  (with [data             (json/parse text)
+         people::[Person] (json/decode data)]
+    [Ok        (str people)]
     [(Err why) why]))
 (enum Gender Female "f" Male "m")
 (genders "[\"f\", \"m\"]")
@@ -5193,11 +5193,12 @@ copy.vas in.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (with [(Ok text)  @(file/read-text from)
-            (Ok _)     @(file/write-text to (str "copied: " text))
-            (Ok again) @(file/read-text to)]
-       @(console/print again)
-       (Ok unit)
+     (with [text  @(file/read-text from)
+            _     @(file/write-text to (str "copied: " text))
+            again @(file/read-text to)]
+       [Ok
+        @(console/print again)
+        (Ok unit)]
        [(Err why) (Err why)])]
     [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
@@ -5231,8 +5232,8 @@ copy.vas missing.txt out.txt
 (fn main [args]
   (match args
     [[from to]
-     (with [(Ok text) @(file/read-text from)]
-       @(file/write-text to text)
+     (with [text @(file/read-text from)]
+       [Ok        @(file/write-text to text)]
        [(Err why) (Err why)])]
     [_ (Err file/NotFound)]))
 @(cli/run main file/describe-error)
@@ -6627,29 +6628,124 @@ fact
 (fn parse-age [text]
   (match (string/to-int text) [(Some n) (Ok n)] [None (Err (str "not a number: " text))]))
 (fn ages [a b]
-  (with [(Ok x) (parse-age a)
-         (Ok y) (parse-age b)]
-    (Ok (+ x y))
+  (with [x (parse-age a)
+         y (parse-age b)]
+    [Ok        (Ok (+ x y))]
     [(Err why) (Err why)]))
 (ages "3" "4")
 (ages "3" "four")
 (fn first-plus [xs text]
-  (with [(Some x) (get xs 0)
-         (Ok y)   (parse-age text)]
-    (+ x y)
-    [None 0]
-    [(Err _) -1]))
+  (with [x (option/to-result (get xs 0) "none")
+         y (parse-age text)]
+    [Ok           (+ x y)]
+    [(Err "none") 0]
+    [(Err _)      -1]))
 (first-plus [10] "5")
 (first-plus [] "5")
 (first-plus [10] "x")
 (result/all [(Ok 1) (Ok 2)])
 (result/all [(Ok 1) (Err "b") (Err "c")])
 
-;;; file: with-takes-every-value-its-steps-may-give
-(fn f [r] (with [(Ok x) r] x [None 0]))
+;;; file: a-with-has-steps-that-cannot-fail
+(fn me [ok] (if ok (Ok {:id 7}) (Err "nobody")))
+(fn posts [url] (if (= url "/posts/7") (Ok ["a" "b"]) (Err (str "no page " url))))
+(fn page [ok folder]
+  (with [me    (me ok)
+         url   (str folder (:id me))
+         posts (posts url)]
+    [Ok             (str url " has " posts)]
+    [(Err "nobody") "nothing"]
+    [(Err why)      why]))
+[(page true "/posts/") (page false "/posts/") (page true "/post/")]
+;; None has to be able to fail, with a clause for it or without.
+(fn both [a b]
+  (with [sum  (+ a b)
+         sums [sum sum]]
+    [Ok        (count sums)]
+    [(Err why) (count why)]))
+(both 1 2)
+(fn alone [xs] (with [n (count xs)] [Ok [n n]]))
+(alone [1 2 3])
+;; An Option is a value like any other, and a step on one that may be a Result is one.
+(let scores [4 5])
+(with [a (get scores 0)] [Ok a])
+(with [a (option/to-result (get scores 9) "no such score")] [Ok (str a)] [(Err why) why])
+(fn after [f] (with [a (f 1)] [Ok (inc a)] [(Err _) 0]))
+[(after Ok) (after Err)]
+;; The clauses stand in any order, and an error's sees the names around the with.
+(fn shadow [n]
+  (with [n (inc n)
+         n (if (> n 3) (Ok (* 10 n)) (Err "small"))]
+    [(Err why) (str why ": " n)]
+    [Ok        (str n)]))
+[(shadow 1) (shadow 5)]
+;; A step's name that a clause changes is the step's still, of another type here.
+(fn size [text] (if (= text "") (Err "empty") (Ok (string/length text))))
+(fn twice [text]
+  (with [text (size text)]
+    [Ok      (set text (* 2 text)) (str text)]
+    [(Err _) (str "[" text "]")]))
+[(twice "four") (twice "")]
+;; A type is of what the name gets.
+(type Person {:name String :pet? String})
+(with [p::Person {:name "Ana"} name::String (Ok (:name p))]
+  [Ok      (str name ", " (:pet p))]
+  [(Err _) ""])
+
+;;; run: a-with-waits-for-its-steps-in-order
+steps.vas
+;;;; file: steps.vas
+(ns steps (:require [vastra.console :as console]))
+(fn say [text result]
+  @(console/print text)
+  result)
+(fn run! []
+  (with [a @(say "one" 1)
+         b @(say "two" (Ok 2))
+         c (+ a b)
+         _ @(say (str c) unit)
+         _ @(say "four" (Err "stopped"))
+         _ @(say "never" (Ok 5))]
+    [Ok        @(console/print "all")]
+    [(Err why) @(console/print why)]))
+@(run!)
+
+;;; repl: a-with-is-steps-and-clauses
+(with [(Ok a) (Ok 1) (Ok b::Int) (Ok a)] (let c 1) (+ a b c) [(Err _) 0])
+(with [a (Ok 1)] a [(Err _) 0])
+(with [(Ok a) (Ok 1)] [Ok a] [(Err _) 0])
+(with [(Some a) (first [1]) (Ok b) (Ok 1)] (+ a b) [_ 0])
+(with [[a b] (Ok [1 2])] [Ok (+ a b)] [(Err _) 0])
+(with [a (Ok 1) b] [Ok a] [(Err _) 0])
+(with [a (Ok 1)])
+(with [] [Ok 1])
+(with [a (Ok 1)] [(Err _) 0])
+(with [a (Ok 1)] [Ok a] [Ok 2] [(Err _) 0])
+(with [a (Ok 1)] [(Ok a) a] [(Err _) 0])
+(with [a (Ok 1)] [Ok a] [_ 0])
+(with [a (Ok 1)] [Ok a] [None 0])
+(with [a (Ok 1)] [Ok a] (Err _) 0)
+(with [a (Ok 1)] [Ok a] [(Err why) (+ why a)])
+(match (Ok 1) [Ok 1] [(Err _) 0])
+
+;;; repl: a-step-on-an-option-says-so-where-its-name-is-misused
+(let scores [1 2])
+(with [a (get scores 0)] [Ok a] [(Err _) 0])
+(with [a (get scores 0) b (get scores 1)] [Ok (+ a b)] [(Err _) 0])
+(with [a (get [{:x 1}] 0)] [Ok (:x a)] [(Err _) 0])
+(with [a (get scores 0) b (count scores)] [Ok (str a (inc "b"))])
+
+;;; repl: a-with-that-cannot-fail-checks-its-clauses
+(with [a 1] [Ok a] [(Err why) "none"])
+(with [a 1] [Ok a] [(Err why) (missing why)])
+
+;;; repl: with-takes-every-error-its-steps-may-give
+(fn f [r] (with [x r] [Ok x]))
+(fn f [r] (with [x r] [Ok x] [(Err "none") 0]))
 
 ;;; file: with-has-no-clause-that-no-step-reaches
-(fn g [o] (with [(Some x) o] x [(Err _) 0] [None 1]))
+(fn parse [text] (option/to-result (string/to-int text) "not a number"))
+(fn g [text] (with [n (parse text)] [Ok n] [(Err code::Int) code] [(Err _) 0]))
 
 ;;; run: with-runs-a-step-only-once-those-before-matched
 steps.vas
@@ -6659,10 +6755,10 @@ steps.vas
   @(console/print text)
   result)
 (fn run! []
-  (with [(Ok a) @(say "first" (Ok 1))
-         (Ok b) @(say "second" (Err "stopped at the second"))
-         (Ok c) @(say "third, never" (Ok 3))]
-    @(console/print (str "all: " (+ a b c)))
+  (with [a @(say "first" (Ok 1))
+         b @(say "second" (Err "stopped at the second"))
+         c @(say "third, never" (Ok 3))]
+    [Ok        @(console/print (str "all: " (+ a b c)))]
     [(Err why) @(console/print why)]))
 @(run!)
 ;; ---------------------------------------------------------------------------
@@ -6724,9 +6820,9 @@ steps.vas
 (map :text (:replies hello))
 (= hello (set hello :text "hi"))
 (fn read [text]
-  (with [(Ok data) (result/map-err (json/parse text) #(str "not JSON: " %))
-         (Ok top::Comment) (json/decode data)]
-    (str (size top) " comments, first: " (:text top))
+  (with [data         (result/map-err (json/parse text) #(str "not JSON: " %))
+         top::Comment (json/decode data)]
+    [Ok        (str (size top) " comments, first: " (:text top))]
     [(Err why) why]))
 (read "{\"text\": \"hi\", \"replies\": [{\"text\": \"a\", \"replies\": [{\"text\": \"b\", \"replies\": []}]}]}")
 (read "{\"text\": \"hi\", \"replies\": [{\"text\": \"a\", \"replies\": [{\"text\": 3}]}]}")

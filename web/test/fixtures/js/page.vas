@@ -34,15 +34,16 @@
   (let detail
     (js/callback detailed! [event::{:detail String}] [(Err why) (set! problem why)]))
   (let picks (js/message Picked [(Err why) (set! problem why)]))
-  (with [(Ok hello::String) @(js/call greet "page")
-         (Ok a::Int)        @(shapes.area 3 4)
-         (Ok button)        @(document.getElementById "plain")
-         (Ok _)             @(button.addEventListener "click" (js/callback clicked! []))
-         (Ok misfit)        @(document.getElementById "misfit")
-         (Ok _)             @(misfit.addEventListener "click" detail)
-         (Ok _)             @(js/set window.pick picks)]
-    (set! greeting hello)
-    (set! area a)
+  (with [hello::String @(js/call greet "page")
+         a::Int        @(shapes.area 3 4)
+         button        @(document.getElementById "plain")
+         _             @(button.addEventListener "click" (js/callback clicked! []))
+         misfit        @(document.getElementById "misfit")
+         _             @(misfit.addEventListener "click" detail)
+         _             @(js/set window.pick picks)]
+    [Ok
+     (set! greeting hello)
+     (set! area a)]
     [(Err why) (problem! why)]))
 
 (let _

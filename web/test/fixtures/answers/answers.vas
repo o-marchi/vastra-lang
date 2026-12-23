@@ -18,17 +18,17 @@
 ; The people a request answers with, decoded by the type written on its let,
 ; or what went wrong.
 (fn people [url]
-  (with [(Ok people::[Person]) @(http/get url)]
-    (string/join ", " (map (fn [p] (str (title p) " " (:name p))) people))
+  (with [people::[Person] @(http/get url)]
+    [Ok        (string/join ", " (map (fn [p] (str (title p) " " (:name p))) people))]
     [(Err why) (http/describe-error why)]))
 
 ; With no type written, the answer itself, its header names lowercase.
 (fn answer [url]
-  (with [(Ok answer)     @(http/get url)
-         (Some caching) (dict/get "cache-control" (:headers answer))]
-    (str (:status answer) " " caching " " (string/trim (:body answer)))
-    [(Err why) (http/describe-error why)]
-    [None "no cache-control"]))
+  (with [answer  (result/map-err @(http/get url) http/describe-error)
+         caching (option/to-result (dict/get "cache-control" (:headers answer))
+                                   "no cache-control")]
+    [Ok        (str (:status answer) " " caching " " (string/trim (:body answer)))]
+    [(Err why) why]))
 
 (let lines ["loading"])
 

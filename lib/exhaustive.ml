@@ -130,7 +130,7 @@ let check ?(clauses = `Match) ?(named = Fun.id) signature (patterns : Ast.patter
   in
   match (useful signature rows [ W ], clauses) with
   | Some (w :: _), `With ->
-      fail span "this with doesn't take every value its steps may give"
+      fail span "this step may give an error that no clause takes"
         ("missing: " ^ show (named w) ^ " (add a clause for it)")
   | Some (w :: _), `Handlers ->
       fail span "the file's handlers don't take every message"

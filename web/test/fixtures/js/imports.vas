@@ -10,10 +10,11 @@
 (let area 0)
 
 (fn start! []
-  (with [(Ok hello::String) @(js/call greet "printed")
-         (Ok a::Int)        @(shapes.area 3 4)]
-    (set! greeting hello)
-    (set! area a)
+  (with [hello::String @(js/call greet "printed")
+         a::Int        @(shapes.area 3 4)]
+    [Ok
+     (set! greeting hello)
+     (set! area a)]
     [(Err why) unit]))
 
 (let _

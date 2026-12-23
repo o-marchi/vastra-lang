@@ -476,7 +476,7 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
           let gives = written l.gives in
           Fn { params = List.map binding l.params; gives; body }
       | Let l ->
-          let bindings, body = let_ ~self:(l.how = Recursive) bound l.bindings l.body in
+          let bindings, body = let_ ~how:l.how bound l.bindings l.body in
           Let { l with bindings; body }
       | Par_let { bindings; body } ->
           let bindings, body = let_ bound bindings body in
@@ -521,12 +521,16 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
           Quasi (quasi q)
     in
     if unseen then fresh ?origin:e.origin e.span kind else { e with kind }
-  and let_ ?(self = false) bound bindings body =
+  and let_ ?(how = Names) bound bindings body =
     let bound, bindings =
       List.fold_left
         (fun (bound, acc) (b, v) ->
-          let v = go (if self then b.name :: bound else bound) v in
-          (b.name :: bound, (binding b, v) :: acc))
+          let inside = b.name :: bound in
+          let v = go (if how = Recursive then inside else bound) v in
+          (* A name that changes was given one before, in [e] or around it. *)
+          if how = Changes && not (List.mem b.name bound) then
+            (bound, ({ b with name = f b.name }, v) :: acc)
+          else (inside, (binding b, v) :: acc))
         (bound, []) bindings
     in
     (List.rev bindings, go bound body)

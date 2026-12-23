@@ -257,7 +257,7 @@ its own; inside an expression, a function is written without a name.
 A let is a name and a value, with no clauses: a function's value is its
 last line, so no line in its middle ends it. A value that may fail, a
 Result or an Option, is unwrapped by a form that chooses: match, or with
-for several steps in a row.
+for several Results in a row.
 
   (let age (parse-age text) [(Err why) 0])        ; refused: a clause
   (match (parse-age text)
@@ -471,9 +471,9 @@ of a vector may give Results whose errors differ. A match takes each in a
 clause of its type, and one it leaves out is named.
 
   (fn load [path url]
-    (with [(Ok text) @(file/read-text path)
-           (Ok page) @(http/get-text url)]
-      (Ok (str text page))
+    (with [text @(file/read-text path)
+           page @(http/get-text url)]
+      [Ok        (Ok (str text page))]
       [(Err why) (Err why)]))
 
   (match @(load "here.txt" "https://example.com")
@@ -621,17 +621,24 @@ its value.
     [(Err why) (set! problem why)])
 
 ## with
-(with [pattern value ...] line ... clause ...) runs its steps in order,
-checking each value against its pattern, then its lines; the first value
-that doesn't match goes to the clauses at its end, which the steps share.
-A clause takes the values of the steps of its type, an error's too, and every
-step's must be taken.
+(with [name value ...] [Ok line ...] [(Err why) line ...]) runs its steps in
+order. A step's name gets what is in its value's Ok, or the value itself when
+it can't fail. The [Ok ...] clause says what the with gives once they all have
+run. The first Err stops them, and goes to the Err clauses, which the steps
+share: every error a step can have must be taken.
 
-  (with [(Some first) (get counts 0)
-         (Ok extra)   (parse-count text)]
-    (+ first extra)
-    [None 0]
-    [(Err why) -1])
+  (with [text  @(file/read-text path)
+         lines (string/lines text)]
+    [Ok        (count lines)]
+    [(Err why) 0])
+
+Only an Err stops the steps: an Option is a value like any other. To stop at a
+None, give it a reason.
+
+  (with [first (option/to-result (get counts 0) "no counts")
+         extra (parse-count text)]
+    [Ok      (+ first extra)]
+    [(Err _) 0])
 
 ## vastra-file
 vastra FILE shows each result, and shows tasks without running them; vastra

@@ -2176,20 +2176,8 @@ let keyed c key =
   let field = fresh c in
   (Record (Row_extend (key, field, fresh c)), field)
 
-(* A with's shared clauses: a clause goes to the steps whose pattern's type it
-   matches, one with a constructor of the same type and of its error, or, for _ or a
-   name, any step that can fail. Each clause some step kept, by where it is written. *)
+(* The Err clauses of a with that some step can take, by where they are written. *)
 let with_kept : (int, unit) Hashtbl.t = Hashtbl.create 8
-
-let for_step c subject ((step : Ast.pattern), _) ((clause : Ast.pattern), _) =
-  let type_of (p : Ast.pattern) =
-    match p.pat with PCtor (k, _) -> Env.find_opt k c.env.ctors | _ -> None
-  in
-  match (type_of step, type_of clause) with
-  | Some s, Some k ->
-      s = k && List.exists (can_match c subject) (each_pattern c subject clause)
-  | Some _, None -> true
-  | None, _ -> false
 
 (* [e] is of type [t]: written on it once every type is known, for the printers. *)
 let typed_as c (e : Ast.expr) t =
@@ -2954,53 +2942,25 @@ and infer_kind c expected (e : Ast.expr) =
       unify_at c t (infer ?expected c second) second.span (Platforms only);
       t
   | Pass -> fresh c
-  | Match { scrutinee; clauses } ->
+  | Match { scrutinee; clauses } -> (
       let all = List.map (fun (p, body) -> (meaning c p, body)) clauses in
       let of_types = on_types e all in
-      let subject = infer c scrutinee in
-      ask_errors c subject all;
-      let clauses =
-        match (e.origin, all) with
-        | Some ("with" | "with step"), step :: shared ->
-            let kept = List.filter (for_step c subject step) shared in
-            let keep ((p : Ast.pattern), _) = Hashtbl.replace with_kept p.pat_span.start () in
-            List.iter keep kept;
-            step :: kept
-        | _ -> all
-      in
-      let clauses = each_clause c subject clauses in
-      if of_types then by_types c expected e subject scrutinee clauses
-      else
-      let () = e.kind <- Match { scrutinee; clauses } in
-      let clause ((p : Ast.pattern), body) =
-        ( body,
-          fun () ->
-            let binds = ref [] in
-            unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
-            written_in c p;
-            with_locals c (List.rev !binds) (fun () -> infer ?expected c body) )
-      in
-      let result = joined c (Clauses e.origin) (List.map clause clauses) in
-      (* A handler's match ends with _, so that an event it doesn't take is None;
-         a clause's has the one case its test leaves. *)
-      if not (List.mem e.origin [ Some "on"; Some "clause" ]) then
-        Exhaustive.check
-          ~clauses:
-            (match e.origin with
-            | Some ("with" | "with step") -> `With
-            | _ -> `Match)
-          ~named:(by_type c subject)
-          (signature c.env) (List.map fst clauses) e.span;
-      (* Once every step is checked, each of a with's clauses is some step's. *)
-      (if e.origin = Some "with" then
-         let unkept ((p : Ast.pattern), _) = not (Hashtbl.mem with_kept p.pat_span.start) in
-         match List.find_opt unkept (List.tl all) with
-         | Some (p, _) ->
-             Diagnostic.fail
-               (Diagnostic.make ~why:"with" Type p.pat_span
-                  "no step of this with gives a value this clause takes")
-         | None -> ());
-      result
+      match (e.origin, all) with
+      | Some ("with" | "with step"), ok :: errors ->
+          with_step c expected e scrutinee ok errors
+      | _ ->
+          let subject = infer c scrutinee in
+          ask_errors c subject all;
+          let clauses = each_clause c subject all in
+          if of_types then by_types c expected e subject scrutinee clauses
+          else
+            let result = clauses_ c expected e subject scrutinee clauses in
+            (* A handler's match ends with _, so that an event it doesn't take is None;
+               a clause's has the one case its test leaves. *)
+            if not (List.mem e.origin [ Some "on"; Some "clause" ]) then
+              Exhaustive.check ~named:(by_type c subject) (signature c.env)
+                (List.map fst clauses) e.span;
+            result)
   | Call { func; args } -> infer_call c expected func args e.span
   | Quote _ -> con "Form"
   | Quasi q ->
@@ -3139,6 +3099,86 @@ and each_clause c subject clauses =
     seen @ List.mapi copy (if left = [] then patterns else left)
   in
   if Types.mixed (deep c subject) then List.fold_left one [] clauses else clauses
+
+(* The clauses of [e], which match [scrutinee], a [subject], checked in turn. *)
+and clauses_ c expected (e : Ast.expr) subject scrutinee clauses =
+  e.kind <- Match { scrutinee; clauses };
+  let clause ((p : Ast.pattern), body) =
+    ( body,
+      fun () ->
+        let binds = ref [] in
+        unify_at c subject (infer_pattern c binds p) p.pat_span Pattern;
+        written_in c p;
+        with_locals c (List.rev !binds) (fun () -> infer ?expected c body) )
+  in
+  joined c (Clauses e.origin) (List.map clause clauses)
+
+(* A step of a with: [ok], its name and what follows it, and [errors], the clauses
+   the steps share, of which it has those that can take its error. One that cannot
+   fail is checked as the Ok of a Result, so that they are checked too, and is then a
+   let. *)
+and with_step c expected (e : Ast.expr) scrutinee ok errors =
+  let name =
+    match fst ok with { pat = PCtor (_, [ name ]); _ } -> name | p -> p
+  in
+  let hint = Option.map (written_type c) name.written in
+  let found = infer ?expected:hint c scrutinee in
+  let fails =
+    match resolve c found with
+    | Con ("Result", _) | Unknown _ -> true
+    | Var v -> can_be c v (Con ("Result", [ int; int ]))
+    | _ -> false
+  in
+  let result t = if fails then found else Con ("Result", [ t; fresh c ]) in
+  let subject = result found in
+  ask_errors c subject (ok :: errors);
+  let place ((p : Ast.pattern), _) = p.pat_span.start in
+  if e.origin = Some "with" then
+    List.iter (fun clause -> Hashtbl.remove with_kept (place clause)) errors;
+  let takes (p, _) = List.exists (can_match c subject) (each_pattern c subject p) in
+  let kept = List.filter takes errors in
+  if fails then List.iter (fun p -> Hashtbl.replace with_kept (place p) ()) kept;
+  let clauses = each_clause c subject (ok :: kept) in
+  let check c subject = clauses_ c expected e subject scrutinee in
+  let gives =
+    match option c found with
+    | None -> check c subject clauses
+    (* An error that isn't there when the name is what the Option holds comes from
+       taking an Option for a step that can stop the with. *)
+    | Some held -> (
+        let before = { c with later = c.later } and undo = checkpoint c in
+        let copy (p, body) = (p, Ast.rename Fun.id ~unseen:true body) in
+        let again = List.map copy clauses in
+        try check c subject clauses
+        with Diagnostic.Error d ->
+          undo ();
+          (match check before (result held) again with
+          | exception Diagnostic.Error d' when d'.span = d.span -> Diagnostic.fail d
+          | _ | (exception Diagnostic.Error _) -> ());
+          let to_result text = Some ("(option/to-result " ^ text ^ " \"why\")") in
+          Diagnostic.mark scrutinee.span "an Option" d
+          |> Diagnostic.note "only an Err stops a with: give the None a reason"
+          |> Diagnostic.fix (Edit (scrutinee.span, to_result))
+          |> Diagnostic.why "with" |> Diagnostic.fail)
+  in
+  if fails then
+    Exhaustive.check ~clauses:`With ~named:(by_type c subject) (signature c.env)
+      (List.map fst clauses) scrutinee.span
+  else
+    later c (fun () ->
+        let n = match name.pat with PVar n -> n | _ -> "_" in
+        let bindings = [ (Ast.name_at n name.pat_span, scrutinee) ] in
+        e.kind <- Let { bindings; body = snd ok; how = Names });
+  (* Once every step is checked, each clause is some step's, if any can fail. *)
+  (if e.origin = Some "with" then
+     let is_kept clause = Hashtbl.mem with_kept (place clause) in
+     match List.partition is_kept errors with
+     | _ :: _, (p, _) :: _ ->
+         Diagnostic.fail
+           (Diagnostic.make ~why:"with" Type p.pat_span
+              "no step of this with gives an error this clause takes")
+     | _ -> ());
+  gives
 
 (* A match on types. What its clauses give is checked a level deeper, to see
    whether a clause's type is still as open as it is written. *)
@@ -3327,6 +3367,7 @@ and calls_itself c (name : Ast.binding) self value =
    type, so it adds no key; and no function made since holds the name, which
    would keep the old one. *)
 and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
+  let name = shown c.env b.name in
   let old =
     match List.assoc_opt b.name c.locals with
     | Some s when not (List.exists (fun (_, o) -> o == s) c.around) -> s
@@ -3334,15 +3375,14 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
         Diagnostic.fail
           (Diagnostic.make ~why:"set-names" Type b.name_span
              (Printf.sprintf "set cannot change `%s`: it is named outside this function"
-                b.name)
+                name)
           |> Diagnostic.note
                "a function changes only its own names: its parameters and lets")
     | None ->
         Diagnostic.fail
           (Diagnostic.make ~why:"set-names" Type b.name_span
              (Printf.sprintf
-                "set changes this function's own names, and `%s` is the file's"
-                (shown c.env b.name))
+                "set changes this function's own names, and `%s` is the file's" name)
           |> Diagnostic.note "a ! function changes the file's names, with set!")
   in
   let rec since = function
@@ -3355,9 +3395,9 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
       | Some uses when List.mem b.name uses && holds_function c s.ty ->
           Diagnostic.fail
             (Diagnostic.make ~why:"set-names" Type line.span
-               (Printf.sprintf "`%s` holds `%s`, and would keep the old one" n b.name)
+               (Printf.sprintf "`%s` holds `%s`, and would keep the old one" n name)
             |> Diagnostic.note
-                 (Printf.sprintf "give `%s` to `%s` as a parameter instead" b.name n))
+                 (Printf.sprintf "give `%s` to `%s` as a parameter instead" name n))
       | _ -> ())
     (since c.locals);
   let ty =
@@ -3367,7 +3407,7 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
     | _ -> infer ~expected:old.ty c value
   in
   let kept = instantiate c old in
-  goes c kept value ty value.span (Kept_type (b.name, "set and update"));
+  goes c kept value ty value.span (Kept_type (name, "set and update"));
   kept
 
 (* Whether a value of type [ty] may hold a function: a task holds what it runs. *)
