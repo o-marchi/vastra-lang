@@ -981,7 +981,12 @@ and run_top s st text node top =
       (* The running program's data keeps a shape its file describes. *)
       if changed && Env.mem name.name st.env.changing then
         owned s st "the type of" name.name name.name_span [];
-      let after = if changed then new_version st name.name else st in
+      (* A build runs a native wherever its name is, so a native the program
+         defines again is told from it. *)
+      let native =
+        Env.mem (key st name.name) st.values && not (Env.mem name.name st.defs)
+      in
+      let after = if changed || native then new_version st name.name else st in
       let fn = match value.kind with Fn _ -> true | _ -> false in
       let skip = (not fn) && only_checked s in
       (* Saving a file restarts the lines that changed, and the values computed

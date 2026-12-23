@@ -1001,6 +1001,12 @@
     "stderr": "name error: `storage/read` is only in JavaScript, and this line runs natively\n --> a-name-of-the-other-platform-in-a-clause.vas:2:33\n  |\n2 | (fn seen [] (platform [:native (storage/read \"seen\")] [:js (storage/read \"seen\")]))\n  |                                 ^^^^^^^^^^^^\n  = it goes in a platform's :js clause\n",
     "stdout": ""
   },
+  "a-name-of-vastras-own-defined-again-is-the-programs": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "floor : (-> Float Float)\nhalf : (-> Float Float)\n1.75 : Float\nto-string : (-> a String)\n\"texttext\" : String\nnot : (-> Bool Bool)\ntrue : Bool\ntrue : Bool\n"
+  },
   "a-name-set!-changes-keeps-its-keys": {
     "exit": 0,
     "mode": "repl",

@@ -961,6 +961,18 @@ x
 (let + (fn [a b] (- a b)))
 (+ 10 3)
 
+;;; file: a-name-of-vastras-own-defined-again-is-the-programs
+; With the type it had, too.
+(fn half [x] (floor (/ x 2.0)))
+(fn floor [x] (+ x 0.25))
+(half 3.0)
+(fn to-string [x] "text")
+(str 1 2)
+(fn not [x::Bool] x)
+(not true)
+; Vastra's own functions keep the one they were written with.
+(not= 1 2)
+
 ;;; file: unicode-spans-in-errors
 (let café "olá")
 (+ café 1)
