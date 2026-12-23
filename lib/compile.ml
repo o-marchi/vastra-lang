@@ -221,13 +221,7 @@ let globals entries =
       | _ -> ())
     entries;
   (* A name set! changes is a cell. *)
-  List.iter
-    (fun (top, _, _) ->
-      match top with
-      | Def { value = e; _ } | Expr e | On { handler = e; _ } ->
-          List.iter (fun n -> Hashtbl.replace counts n Cell) (changes e)
-      | _ -> ())
-    entries;
+  List.iter (fun n -> Hashtbl.replace counts n Cell) (Rewrite.changed entries);
   (* So is a function used above its definition, by a function it uses too:
      it is filled where it is defined. *)
   let later = Hashtbl.create 64 in
@@ -1050,7 +1044,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let entries =
     let small =
       Rewrite.small_functions entries ~eligible:(fun n ->
-          Hashtbl.find_opt how n <> Some Cell && not (String.ends_with ~suffix:"!" n))
+          Hashtbl.find_opt how n <> Some Cell)
     in
     let defined = Hashtbl.create 64 in
     List.iter
@@ -1092,14 +1086,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* A function used above its definition, defined once and never changed, is
      reached through a typed reference, filled where it is defined. *)
   let forward = Hashtbl.create 8 in
-  let changed =
-    List.concat_map
-      (fun (top, _, _) ->
-        match top with
-        | Def { value = e; _ } | Expr e | On { handler = e; _ } -> changes e
-        | _ -> [])
-      entries
-  in
+  let changed = Rewrite.changed entries in
   let defined n =
     List.length
       (List.filter

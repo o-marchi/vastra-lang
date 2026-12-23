@@ -15,7 +15,7 @@
 (let searching task/ended)
 
 (on (Typed text)
-  (stop! searching)                ; the old answer will never arrive
+  (stop searching)                ; the old answer will never arrive
   (set! loading true)
   (set! searching
     @(later (http/get-text (str "answer.txt?q=" text))
@@ -26,7 +26,7 @@
       [(Err _) (set! results []) (set! loading false)])))
 
 (on ClearSearch
-  (stop! searching)
+  (stop searching)
   (set! loading false)             ; nothing follows it, so the stopper resets
   (set! results []))
 

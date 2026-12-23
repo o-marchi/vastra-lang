@@ -12,18 +12,18 @@
 (let time 0.0)
 (let log ["ready"])
 
-(fn note! [text] (update! log #(conj % text)))
+(fn note [text] (update! log #(conj % text)))
 
 (on (Down x y at)
   (set! pressed true)
   (set! time at)
-  (note! (str "down " x " " y))
+  (note (str "down " x " " y))
   @(console/print "after"))
 (on (Moved x y)
-  (if pressed (note! (str "move " x " " y)) unit))
+  (if pressed (note (str "move " x " " y)) unit))
 (on (Up x y)
   (set! pressed false)
-  (note! (str "up " x " " y))
+  (note (str "up " x " " y))
   @(console/print "after"))
 
 (view "#app"

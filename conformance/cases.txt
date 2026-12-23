@@ -358,8 +358,8 @@ a
   {:total total :longest longest})
 (count-up [1 2 3])
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(hit! 5)
+(fn hit [points] (set! score (+ score points)))
+(hit 5)
 score
 
 ;;; file: set!-on-a-name-of-the-function-around
@@ -444,7 +444,7 @@ score
 (let score 0)
 (fn birthday [person] (set person :age 43) person)
 (fn up [n] (if (> n 0) (update n inc) unit) n)
-(fn reset! [] (set score 10) unit)
+(fn reset [] (set score 10) unit)
 (fn f [m] (set (:a m) 2) m)
 (set score 10)
 (update score inc)
@@ -462,7 +462,7 @@ score
 (fn length [r] (with [score r] [Ok (set! score (inc score)) score] [(Err why) (set! why "no") (count [why])]))
 (fn shown [] score)
 [(doubled [1 2 3]) (squared 9) (or-one (Some 4)) (length (Ok 7)) (shown)]
-(fn lost! [r] (with [score r] [Ok score] [(Err _) (set! score 0) 0]))
+(fn lost [r] (with [score r] [Ok score] [(Err _) (set! score 0) 0]))
 (fn shown [] score)
 
 ;;; file: set-at-the-top-level-is-an-expression
@@ -486,76 +486,120 @@ person
 (fn f [x] (let y x))
 
 ;; State without a keyword: the file's names, changed with set! and
-;; update! by the file's own code, ! functions and the prompt.
+;; update! by the file's own code, its functions and the prompt.
 
 ;;; file: set!-changes-a-files-name
 (let score 0)
 (let log [])
-(fn hit! [points]
+(fn hit [points]
   (set! score (+ score points)))
-(fn note! [line]
+(fn note [line]
   (update! log #(conj % line))
   (count log))
-(hit! 5)
-(hit! 2)
+(hit 5)
+(hit 2)
 score
-(note! "started")
+(note "started")
 log
 (set! score 0)
 score
 
 ;;; file: a-line-whose-branches-only-act
 (let score 0)
-(fn bump-if! [n]
+(fn bump-if [n]
   (if (> n 0) (set! score (+ score n)) unit)
   score)
-(bump-if! 3)
-(bump-if! -1)
+(bump-if 3)
+(bump-if -1)
 
-;;; file: a-function-that-changes-names-ends-in-!
-(let score 0)
-(fn hit [points]
-  (set! score (+ score points)))
-
-;;; file: a-function-calling-a-!-function-ends-in-!
+;;; repl: only-set!-and-update!-end-in-!
 (let score 0)
 (fn hit! [points] (set! score (+ score points)))
+(fn hit [points] (set! score (+ score points)))
+(hit! 5)
+(let jump! inc)
+(fn run [go!] (go! 1))
+(macro twice! [x] `(+ ~x ~x))
+(enum Msg Tick!)
+(map! hit [1 2 3])
+(send! 1)
+(stop! task/ended)
+(match 3 [n! n!])
+(ns app (:require [vastra.file :as file :refer [read-text!]]))
+(! true)
+score
+
+;;; file: a-function-that-calls-one-that-acts-acts
+(let score 0)
+(fn hit [points] (set! score (+ score points)))
 (fn twice [points]
-  (hit! points)
-  (hit! points))
+  (hit points)
+  (hit points))
+(fn hit-all [points] (map hit points))
+(fn hits [] hit)
+(twice 5)
+score
+
+;;; file: functions-that-call-each-other-act-together
+; walk is checked before what rest-of does is known: its line, and what it reads.
+(let steps 0)
+(fn walk [n]
+  (if (> n 0) (rest-of n) unit)
+  steps)
+(fn rest-of [n]
+  (set! steps (inc steps))
+  (walk (dec n)))
+(walk 3)
+steps
+
+;;; file: a-function-below-that-changes-nothing-lets-none-read
+(let steps 0)
+(set! steps 2)
+(fn walk [n] (if (> n 0) (rest-of n) steps))
+(fn rest-of [n] (walk (dec n)))
+
+;;; repl: a-line-may-run-what-it-is-given
+(let score 0)
+(fn hit [points] (set! score (+ score points)))
+(fn each [f xs] (map f xs) (f 1) unit)
+(each hit [2 3])
+(each inc [2 3])
+score
+(fn each [xs] (map inc xs) unit)
+(fn each [f xs] (let g inc) (g 1) (map f xs))
 
 ;;; file: actions-passed-as-values
-; One ! shows on each: the action's own, or one added to the call.
+; No call shows that it acts: the types say which can.
 (let score 0)
 (let last 0)
-(fn hit! [points] (set! score (+ score points)))
+(fn hit [points] (set! score (+ score points)))
 (fn apply-to [f x] (f x))
-(apply-to hit! 3)
+(apply-to hit 3)
 (apply-to inc 3)
-(map hit! [1 2 3])
-(map (fn [n] (hit! n) (set! last n)) [1 2 3])
+(map hit [1 2 3])
+(map (fn [n] (hit n) (set! last n)) [1 2 3])
 [score last]
 (fn twice [f] (fn [x] (f (f x))))
-(fn jump! [x] (set! score (+ score x)) x)
-(let jump-twice! (twice jump!))
-(jump-twice! 1)
+(fn jump [x] (set! score (+ score x)) x)
+(let jump-twice (twice jump))
+(jump-twice 1)
 score
-(let moves {:jump jump!})
-(let move! (:jump moves))
-(move! 2)
+(let moves {:jump jump})
+(let move (:jump moves))
+(move 2)
 (fn run [move] ((:jump move) 3))
-(run! moves)
-(map! (:jump moves) [1 2])
-(run {:jump jump!})
+(run moves)
+(map (:jump moves) [1 2])
+(run {:jump jump})
 score
 
 ;;; file: a-functions-type-is-written-with-fn
 (-> 3 inc str)
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
+(fn hit [points] (set! score (+ score points)))
 (fn area [w h] (* w h))
 (type Button {:label String :press (Fn! Int Unit) :next (Fn Int Int)})
-(let button::Button {:label "Hit" :press hit! :next inc})
+(let button::Button {:label "Hit" :press hit :next inc})
 ; A function that changes nothing goes where one that may is taken.
 (let quiet::Button {:label "Quiet" :press (fn [n] unit) :next inc})
 (let next::(Fn Int Int) (:next button))
@@ -565,7 +609,7 @@ score
 
 ;;; file: a-parameter-written-fn!-takes-both-kinds
 (let score 0)
-(fn hit! [points] (set! score (+ score points)) score)
+(fn hit [points] (set! score (+ score points)) score)
 (fn twice [f::(Fn! Int Int) x::Int]::Int (f (f x)))
 (fn press [button::{:press (Fn! Int Int) | _}] ((:press button) 1))
 (fn keep [f::(Fn! Int Int) x] (fn [] (f x)))
@@ -573,28 +617,28 @@ score
 (twice inc 5)
 (par/map (fn [x] (twice inc x)) [1 2])
 (press {:press inc})
-(run hit! 1)
+(run hit 1)
 score
-; It only keeps hit!, so nothing changes until what it gave is called.
-(let kept! (keep hit! 5))
+; It only keeps hit, so nothing changes until what it gave is called.
+(let kept (keep hit 5))
 score
-(kept!)
+(kept)
 
 ;;; file: a-function-given-one-that-acts-acts
 (let score 0)
-(fn hit! [points] (set! score (+ score points)) score)
+(fn hit [points] (set! score (+ score points)) score)
 (fn twice [f::(Fn! Int Int) x::Int]::Int (f (f x)))
-(par/map (fn [x] (twice hit! x)) [1 2])
+(par/map (fn [x] (twice hit x)) [1 2])
 
 ;;; repl: a-function-defined-again-with-the-same-type-may-run-what-it-is-given
 (let score 0)
-(fn hit! [points] (set! score (+ score points)) score)
+(fn hit [points] (set! score (+ score points)) score)
 (fn run [f::(Fn! Int Int) x::Int]::Int (f x))
-(fn go! [] (run hit! 1))
+(fn go [] (run hit 1))
 (fn run [f::(Fn! Int Int) x::Int]::Int x)
-:type go!
+:type go
 (fn run [f::(Fn! Int Int) x::Int]::Int (f x))
-:type go!
+:type go
 
 ;;; repl: an-arrow-in-a-type-is-refused
 (let f::(-> Int Int) inc)
@@ -621,66 +665,55 @@ reduce
 par/map
 sort-by
 task/map
-stop!
-
-;;; file: a-call-that-acts-shows-a-!
-(let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(let button {:label "Hit" :press hit!})
-(fn press [b] ((:press b) 1))
-(press button)
-
-;;; file: a-call-given-an-action-shows-a-!
-(let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(let button {:label "Hit" :press hit!})
-(map (:press button) [1 2 3])
-
-;;; file: a-call-shows-one-!
-(let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(map! hit! [1 2 3])
-
-;;; file: a-call-given-a-function-that-acts-shows-one-!
-(let score 0)
-(map! (fn [points] (set! score (+ score points))) [1 2 3])
+stop
 
 ;;; repl: a-line-that-only-names-an-action-does-nothing
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(fn two! [] (map hit! [1 2]) (first [hit!]) (hit! 3))
-(fn two! [] (map hit! [1 2]) (hit! 3))
-(two!)
+(fn hit [points] (set! score (+ score points)))
+(fn two [] (map hit [1 2]) (first [hit]) (hit 3))
+(fn two [] (map hit [1 2]) (hit 3))
+(two)
 score
-
-;;; file: a-!-added-to-a-call-that-cannot-act
-(map! inc [1 2 3])
-
-;;; file: a-call-through-a-parameter-needs-no-!
-(fn apply-to [f x] (f x))
-(fn twice [f x] (apply-to! f (apply-to f x)))
-
-;;; file: a-function-that-writes-a-!-call-ends-in-!
-(let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(fn hit-all [points] (map hit! points))
-
-;;; file: a-name-holding-an-action-ends-in-!
-(let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(let moves {:jump hit!})
-(let jump (:jump moves))
 
 ;;; file: a-call-of-an-unnamed-action
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(let moves {:jump hit!})
+(fn hit [points] (set! score (+ score points)))
+(let moves {:jump hit})
 ((:jump moves) 2)
+score
 
 ;;; file: par/map-takes-no-action
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(par/map hit! [1 2 3])
+(fn hit [points] (set! score (+ score points)))
+(par/map hit [1 2 3])
+
+;;; repl: an-action-is-refused-where-a-function-changes-nothing
+(enum Msg Seen)
+(on Seen unit)
+(let score 0)
+(fn hit [points] (set! score (+ score points)))
+(fn twice [points] (hit points) (hit points))
+(par/map twice [1 2])
+(par/map (fn [x] (map hit [x])) [1 2])
+(par/map (fn [x] (send Seen)) [1 2])
+(par/map stop [task/ended])
+(let bonus hit)
+(par/map bonus [1 2])
+(update {:best 1} :best hit)
+(fn all [f::(Fn Int Unit)] (map f [1 2]))
+(all hit)
+(let moves {:jump hit})
+(par/map (:jump moves) [1 2])
+
+;;; repl: a-condition-says-what-changes
+(let seen 0)
+(fn big [n] (set! seen n) (> n 3))
+(fn size [v] (match v [(big v) "big"] [_ "small"]))
+(fn size [v] (match v [(= [true] (map big [v])) "big"] [_ "small"]))
+(fn size [test v] (match v [(test v) "yes"] [_ "no"]))
+(fn small [n] (< n 3))
+(size small 2)
+(size big 2)
 
 ;;; file: sort-by-takes-no-action
 (let score 0)
@@ -688,20 +721,16 @@ score
 
 ;;; file: a-parameter-given-to-par/map-takes-no-action
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
+(fn hit [points] (set! score (+ score points)))
 (fn each [f xs] (par/map f xs))
-(each hit! [1 2])
-
-;;; file: a-function-taking-functions-shares-no-name-with-its-!
-(fn apply-to [f x] (f x))
-(fn apply-to! [x] x)
+(each hit [1 2])
 
 ;;; file: a-type-holds-an-action
 (let n 0)
 (enum Move (Move (Fn! Unit)))
-(fn bump! [] (set! n (inc n)))
-(let m (Move bump!))
-(match m [(Move run) (run!)])
+(fn bump [] (set! n (inc n)))
+(let m (Move bump))
+(match m [(Move run) (run)])
 n
 
 ;;; file: a-types-plain-function-takes-no-action
@@ -713,17 +742,30 @@ n
 ;;; file: a-task-function-takes-an-action
 ; Making the task changes nothing; running it does.
 (let score 0)
-(fn hit! [points] (set! score (+ score points)))
-(let later-hit (task/map (task/succeed 5) hit!))
+(fn hit [points] (set! score (+ score points)))
+(let later-hit (task/map (task/succeed 5) hit))
 score
 
-;;; file: a-!-function-that-waits-is-a-task
+;;; file: an-action-that-waits-is-a-task
 (let score 0)
-(fn hit-later! [points]
+(fn hit-later [points]
   @(task/succeed unit)
   (set! score (+ score points)))
-(let hits (map hit-later! [1 2 3]))
+(let hits (map hit-later [1 2 3]))
 score
+
+;;; run: a-function-that-waits-reads-the-names-that-change
+save.vas
+;;;; file: save.vas
+; It runs where a handler does, once its task runs.
+(ns save (:require [vastra.console :as console]))
+(let model 1)
+(fn save [] @(console/print (str "saved " model)))
+(fn save-both [] (map (fn [_] @(save) (str model)) [1 2]))
+@(save)
+(set! model 2)
+@(save)
+@(task/all (save-both))
 
 ;;; file: a-plain-function-does-not-read-a-modules-changing-name
 (ns app (:require [scores]))
@@ -731,25 +773,25 @@ score
 ;;;; file: scores.vas
 (ns scores)
 (let total 0)
-(fn add! [n] (set! total (+ total n)))
+(fn add [n] (set! total (+ total n)))
 
 ;;; file: a-name-changes-only-in-its-own-file
-; Another file asks the cart to change, through its ! functions.
+; Another file asks the cart to change, through its functions.
 (ns app (:require [shop.cart :as cart]))
-(cart/add! "tea")
+(cart/add "tea")
 (set! cart/items [])
 ;;;; file: shop/cart.vas
 (ns shop.cart)
 (let items [])
-(fn add! [item] (set! items (conj items item)))
+(fn add [item] (set! items (conj items item)))
 
 ;;; file: update!-of-another-files-name
 (ns app (:require [shop.cart :as cart]))
-(fn empty! [] (update! cart/items (fn [_] [])))
+(fn empty [] (update! cart/items (fn [_] [])))
 ;;;; file: shop/cart.vas
 (ns shop.cart)
 (let items [])
-(fn add! [item] (set! items (conj items item)))
+(fn add [item] (set! items (conj items item)))
 
 ;;; file: a-path-change-of-another-files-name
 (ns app (:require [shop.cart :as cart]))
@@ -759,35 +801,35 @@ score
 (ns shop.cart)
 (let items [{:name "tea" :price 3}])
 
-;;; file: another-file-calls-its-!-functions
+;;; file: another-file-calls-the-functions-that-change-it
 (ns app (:require [shop.cart :as cart]))
-(cart/add! "tea")
-(cart/add! "cake")
+(cart/add "tea")
+(cart/add "cake")
 cart/items
-(cart/clear!)
+(cart/clear)
 cart/items
 ;;;; file: shop/cart.vas
 (ns shop.cart)
 (let items [])
-(fn add! [item] (set! items (conj items item)))
-(fn clear! [] (set! items []))
+(fn add [item] (set! items (conj items item)))
+(fn clear [] (set! items []))
 
 ;;; repl: the-prompt-changes-another-files-name
 (ns app (:require [shop.cart :as cart]))
 (set! cart/items ["from the prompt"])
 cart/items
-(fn empty! [] (set! cart/items []))
-(empty!)
+(fn empty [] (set! cart/items []))
+(empty)
 cart/items
 ;;;; file: shop/cart.vas
 (ns shop.cart)
 (let items [])
-(fn add! [item] (set! items (conj items item)))
+(fn add [item] (set! items (conj items item)))
 
 ;;; file: a-plain-function-does-not-read-a-changing-name
 (let score 0)
 (fn doubled [] (* 2 score))
-(fn hit! [points] (set! score (+ score points)))
+(fn hit [points] (set! score (+ score points)))
 
 ;;; file: set!-keeps-a-names-type
 (let score 0)
@@ -821,7 +863,7 @@ cart/items
 (on (Add n) (set! total (+ total n)))
 (view "#app" (html [:button {:on-click Increment} (html/text (str total))]))
 
-;;; run: send!-delivers-after-the-handler
+;;; run: send-delivers-after-the-handler
 messages.vas
 ;;;; file: messages.vas
 ; Inc sends Show before it counts, and Show is handled after Inc ends.
@@ -829,11 +871,11 @@ messages.vas
 (enum Msg Inc (Add Int) Show)
 (let n 0)
 (on Inc
-  (send! Show)
+  (send Show)
   (set! n (inc n)))
 (on (Add k) (set! n (+ n k)))
 (on Show @(console/print (str "n is " n)))
-(send! Inc)
+(send Inc)
 
 ;;; file: the-first-on-that-matches-takes-the-message
 (enum Msg Inc Reset)
@@ -849,33 +891,33 @@ messages.vas
 
 ;;; file: a-cycle-of-messages-without-a-wait
 (enum Msg Ping Pong)
-(on Ping (send! Pong))
-(on Pong (send! Ping))
+(on Ping (send Pong))
+(on Pong (send Ping))
 
-;;; file: a-cycle-through-a-!-function
+;;; file: a-cycle-through-a-function
 (enum Msg Reset Other)
-(fn again! [] (send! Reset))
-(on Reset (again!))
+(fn again [] (send Reset))
+(on Reset (again))
 (on Other unit)
 
 ;;; file: a-handler-that-waits-first-is-a-retry
 (enum Msg Retry Done)
 (on Retry
   @(task/succeed unit)
-  (send! Retry))
+  (send Retry))
 (on Done unit)
 
-;;; file: send!-takes-the-files-messages
+;;; file: send-takes-the-files-messages
 (enum Msg Inc)
 (on Inc unit)
-(send! "Inc")
+(send "Inc")
 
 ;;; file: a-send-in-later-is-a-retry
 (enum Msg Again Done)
 (on Again
   (let _
     @(later (task/succeed 1)
-      [_ (send! Again)]))
+      [_ (send Again)]))
   unit)
 (on Done unit)
 
@@ -886,7 +928,7 @@ messages.vas
 ;;; file: window-events-cannot-be-sent
 (ns app (:target :native) (:require [vastra.window :as window]))
 (on (window/Press window/Escape) unit)
-(send! (window/Press window/Tab))
+(send (window/Press window/Tab))
 
 ;;; file: a-handler-drops-no-result
 (ns app (:require [vastra.file :as file] [vastra.html :as html]))
@@ -913,21 +955,37 @@ messages.vas
   (set! shown (inc shown))
   (html [:p (html/text (str shown))]))
 
-;;; file: a-view-calls-no-!-function
+;;; file: a-view-calls-no-function-that-acts
 (ns app (:require [vastra.html :as html :refer [html]]))
 (let shown 0)
-(fn count! [] (set! shown (inc shown)))
+(fn hit [] (set! shown (inc shown)))
 (view "#app"
-  (count!)
+  (hit)
   (html [:p (html/text (str shown))]))
 
 ;;; file: a-view-makes-no-call-that-acts
 (ns app (:require [vastra.html :as html :refer [html]]))
 (let shown 0)
-(fn count! [n] (set! shown (+ shown n)))
+(fn hit [n] (set! shown (+ shown n)))
 (view "#app"
-  (let _ (map count! [1 2]))
+  (let _ (map hit [1 2]))
   (html [:p (html/text (str shown))]))
+
+;;; repl: a-view-says-what-changes
+(ns app (:require [vastra.html :as html :refer [html]]))
+(enum Msg Seen)
+(on Seen unit)
+(let shown 0)
+(fn hit [n] (set! shown (+ shown n)) (str n))
+(fn label [n] (html/text (hit n)))
+(fn tell [] (send Seen))
+(view "#app" (html [:p (label 1)]))
+(view "#app" (do (tell) (html [:p "x"])))
+(view "#app" (do (send Seen) (html [:p "x"])))
+(view "#app" (html [:p (html/text (str (map (fn [n] (hit n)) [1 2])))]))
+(view "#app" (do (let f hit) (html [:p (html/text (f 1))])))
+(let moves {:jump hit})
+(view "#app" (html [:p (html/text ((:jump moves) 1))]))
 
 ;;; file: a-view-cannot-wait
 (ns app (:require [vastra.html :as html :refer [html]] [vastra.clock :as clock]))
@@ -942,8 +1000,8 @@ messages.vas
 
 ;;; repl: dir-marks-the-names-that-change
 (let total 0)
-(fn bump! [] (set! total (inc total)))
-(bump!)
+(fn bump [] (set! total (inc total)))
+(bump)
 (let width 16)
 :dir
 
@@ -1487,9 +1545,9 @@ main.vas
 
 ;;; file: match-on-types-passes-through-functions
 (fn describe [v] (match v [s::String (str "text " s)] [n::Int (str "number " (inc n))]))
-(fn send [v] (describe v))
-(send 1)
-(send "one")
+(fn tell [v] (describe v))
+(tell 1)
+(tell "one")
 (fn both [a b] (str (describe a) ", " (describe b)))
 (both 1 "x")
 (both "x" 1)
@@ -1543,15 +1601,15 @@ main.vas
 
 ;;; file: match-on-types-reads-its-value-once
 (let seen [])
-(fn note! [x] (set! seen (conj seen (str x))) x)
-(fn twice! [v] (match (note! v) [s::String (str s s)] [n::Int (str (+ n n))]))
-(twice! "a")
-(twice! 4)
+(fn note [x] (set! seen (conj seen (str x))) x)
+(fn twice [v] (match (note v) [s::String (str s s)] [n::Int (str (+ n n))]))
+(twice "a")
+(twice 4)
 seen
-(fn keep! [v] (match v [s::String (set! seen [s])] [_ (set! seen [])]))
-(keep! "z")
+(fn keep [v] (match v [s::String (set! seen [s])] [_ (set! seen [])]))
+(keep "z")
 seen
-(keep! 1.5)
+(keep 1.5)
 seen
 
 ;;; file: match-on-types-runs-tasks
@@ -1852,15 +1910,15 @@ seen
 
 ;;; file: match-on-types-changes-names
 (let seen [])
-(fn note! [v]
+(fn note [v]
   (match v
     [{:name "Ana" | _} (set! seen (conj seen "Ana"))]
     [String            (set! seen (conj seen v))]
     [_                 (set! seen (conj seen "?"))])
   (count seen))
-(note! {:name "Ana" :age 1})
-(note! "text")
-(note! 3)
+(note {:name "Ana" :age 1})
+(note "text")
+(note 3)
 seen
 (fn longest [v]
   (let size 0)
@@ -2136,8 +2194,8 @@ seen
     [Form   (match body [(Fields parts) (str parts)])]
     [_      (json/encode body)]))
 [(body-text "hi") (body-text (Fields ["a"])) (body-text {:a 1}) (body-text [1.5])]
-(fn send [body] (body-text body))
-(send {:to "Ana"})
+(fn tell [body] (body-text body))
+(tell {:to "Ana"})
 (fn order [v] (match v [Bool "a Bool"] [_ (if (< v v) "less" "the same")]))
 [(order true) (order 1) (order "a")]
 (fn name-of [v] (match v [String v] [_ (:name v)]))
@@ -2246,14 +2304,14 @@ describe
 
 ;;; repl: match-on-types-redefined
 (fn describe [v] (match v [s::String "text"] [n::Int "number"]))
-(fn send [v] (describe v))
-(send true)
+(fn tell [v] (describe v))
+(tell true)
 (fn describe [v] (match v [s::String "TEXT"] [n::Int "NUMBER"] [b::Bool "FLAG"]))
-send
-(send true)
-(send 3)
+tell
+(tell true)
+(tell 3)
 (fn describe [v] (match v [s::String "text"] [_ "rest"]))
-(send 1.5)
+(tell 1.5)
 
 ;;; repl: match-on-types-of-maps-redefined
 (fn who [v] (match v [n::{:name String | _} (:name n)] [_ "no name"]))
@@ -2325,7 +2383,7 @@ send
 (fn say [v] (match v [(= (:a v) (:b v)) "alike"] [_ "not"]))
 (let seen 0)
 (let limit 4)
-(fn ask! [v] (match v [(do (set! seen v) (> v 3)) 1] [_ 2]))
+(fn ask [v] (match v [(do (set! seen v) (> v 3)) 1] [_ 2]))
 (on (> v 3) (Ok unit))
 (later (task/succeed 1) [(> limit 3) 1] [_ 2])
 
@@ -3316,7 +3374,7 @@ cond
 ;;; file: a-copy-of-a-buffer-is-refused
 (let screen (buffer (repeat 3 0)))
 (fn draw [s] (set s 0 9))
-(fn frame! []
+(fn frame []
   (let before screen)
   (set! screen (draw screen))
   (= before screen))
@@ -3366,29 +3424,36 @@ s
 (fn by-key [n::Int] (let screen (buffer (repeat n 0))) (let saved {:frame screen}) (let after (set screen 0 9)) [(get saved :frame) after])
 (fn by-closure [n::Int] (let screen (buffer (repeat n 0))) (let peek (fn [] (count screen))) (let after (set screen 0 9)) [(peek) (count after)])
 (let screen (buffer (repeat 4 0)))
-(fn by-state! [] (let after (set screen 0 9)) after)
+(fn by-state [] (let after (set screen 0 9)) after)
 
 ;;; file: a-buffer-set-through-a-function-that-reads-it
 (type W {:flags Int})
 (let ws (buffer (map (fn [_] {:flags 0}) (range 4))))
-(fn w! [i::Int] (option/or (get ws i) {:flags 0}))
-(fn mark! [i::Int n::Int] (set! ws i (set (w! i) :flags n)))
-(mark! 1 5)
+(fn flags [ws i::Int] (option/or (get ws i :flags) 0))
+(fn mark [i::Int n::Int] (set! ws i {:flags (+ n (flags ws i))}))
+(mark 1 5)
 ws
 
 ;;; file: a-buffer-set-through-a-function-that-changes-it-is-refused
 (type W {:flags Int})
 (let ws (buffer (map (fn [_] {:flags 0}) (range 4))))
-(fn bump! [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
-(fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))
+(fn bump [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
+(fn mark [i::Int n::Int] (set! ws i (set (bump i) :flags n)))
 
 ;;; file: a-set-of-the-state-reads-it-before-a-call-that-changes-it
 (type W {:flags Int})
 (let ws (map (fn [_] {:flags 0}) (range 4)))
-(fn bump! [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
-(fn mark! [i::Int n::Int] (set! ws i (set (bump! i) :flags n)))
-(mark! 1 5)
+(fn bump [i::Int] (set! ws 0 {:flags 9}) (option/or (get ws i) {:flags 0}))
+(fn mark [i::Int n::Int] (set! ws i (set (bump i) :flags n)))
+(mark 1 5)
 ws
+
+;;; file: an-argument-is-read-before-the-call-changes-its-name
+(let n 0)
+(fn hit [x] (set! n (+ n x)))
+(fn after [f x] (let _ (f 5)) x)
+(after hit n)
+n
 
 ;;; file: a-frame-let-go-in-a-branch-is-written-into
 (let base (repeat 4 0.0))
@@ -3614,15 +3679,15 @@ state.vas
 (let seen [])
 (fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
 (fn total [w] (reduce + 0 (get w :cells)))
-(fn step! [] (set! world (step world)))
+(fn advance [] (set! world (step world)))
 (on Step
-  (step!)
+  (advance)
   (set! seen (get world :cells))
   (set! world (step world)))
 (on Show @(console/print (str (total world) " " (get world :steps) " " seen)))
-(send! Step)
-(send! Step)
-(send! Show)
+(send Step)
+(send Step)
+(send Show)
 
 ;;; repl: the-prompt-keeps-a-copy-of-the-files-state
 (ns app (:require [state]))
@@ -3637,7 +3702,7 @@ snap
 (ns state)
 (let world {:cells (repeat 2 0) :steps 0})
 (fn step [w] (-> w (update :cells 0 inc) (update :steps inc)))
-(fn step! [] (set! world (step world)))
+(fn advance [] (set! world (step world)))
 
 ;;; run: the-files-state-is-copied-where-something-else-holds-it
 state.vas
@@ -3649,21 +3714,21 @@ state.vas
 (let seen 0)
 (fn peek [w] (option/or (get w 0) 0))
 (fn slow [w] (let t @(task/succeed 1)) (set w 2 t))
-(fn reset! [] (set! world (repeat 3 7)))
+(fn reset [] (set! world (repeat 3 7)))
 (on Step
   (let next (set world 0 1))
   (set! seen (peek next)))
 (on Swap (set! before world))
 (on Wait (set! world @(slow world)))
-(on Reset (set! world (set world 1 (do (reset!) 1))))
+(on Reset (set! world (set world 1 (do (reset) 1))))
 (on Show @(console/print (str world " " before " " seen)))
-(send! Step)
-(send! Show)
-(send! Swap)
-(send! Wait)
-(send! Show)
-(send! Reset)
-(send! Show)
+(send Step)
+(send Show)
+(send Swap)
+(send Wait)
+(send Show)
+(send Reset)
+(send Show)
 
 ;;; file: a-map-read-after-a-set-is-copied
 (do
@@ -3730,21 +3795,21 @@ state.vas
 (let before world)
 (let seen 0)
 (fn slow [w] (let t @(task/succeed 1)) (set w :c t))
-(fn reset! [] (set! world {:a 7 :b 7 :c 7}))
+(fn reset [] (set! world {:a 7 :b 7 :c 7}))
 (on Step
   (let next (set world :a 1))
   (set! seen (get next :a)))
 (on Swap (set! before world))
 (on Wait (set! world @(slow world)))
-(on Reset (set! world (set world :b (do (reset!) 1))))
+(on Reset (set! world (set world :b (do (reset) 1))))
 (on Show @(console/print (str world " " before " " seen)))
-(send! Step)
-(send! Show)
-(send! Swap)
-(send! Wait)
-(send! Show)
-(send! Reset)
-(send! Show)
+(send Step)
+(send Show)
+(send Swap)
+(send Wait)
+(send Show)
+(send Reset)
+(send Show)
 
 ;;; run: a-map-sent-then-written-arrives-as-sent
 send.vas
@@ -3752,22 +3817,22 @@ send.vas
 (ns send (:require [vastra.console :as console]))
 (enum Msg (Got {:n Int}))
 (on (Got m) @(console/print (str "got " m)))
-(fn go! []
+(fn go []
   (let m {:n 1})
-  (send! (Got m))
+  (send (Got m))
   (set m :n 2))
-(let after (go!))
+(let after (go))
 @(console/print (str "after " after))
 
 ;;; repl: a-failed-submission-puts-back-a-map-written-in-place
 (ns app (:require [state]))
 (fn forever [n] (+ 1 (forever n)))
-(state/step!) (forever 1)
+(state/step) (forever 1)
 state/world
 ;;;; file: state.vas
 (ns state)
 (let world {:cells (repeat 2 0) :steps 0})
-(fn step! [] (set! world (update world :steps inc)))
+(fn step [] (set! world (update world :steps inc)))
 
 ;;; file: triangles-drawn-into-vectors
 ;; A game's triangles, drawn into a screen of vectors: a pixel is drawn where
@@ -3998,22 +4063,22 @@ stopwatch.vas
 (let ticks 0)
 (let ticking task/ended)
 
-(fn every! [seconds wrap]          ; a repeating timer is Vastra code
+(fn every [seconds wrap]          ; a repeating timer is Vastra code
   @(clock/sleep seconds)
-  (send! (wrap @clock/elapsed))
-  @(every! seconds wrap))
+  (send (wrap @clock/elapsed))
+  @(every seconds wrap))
 
 (on Start
-  (stop! ticking)                  ; never two timers at once
-  (set! ticking @(later (every! 0.1 Tick))))
-(on Pause (stop! ticking))
+  (stop ticking)                  ; never two timers at once
+  (set! ticking @(later (every 0.1 Tick))))
+(on Pause (stop ticking))
 (on (Tick at)
   (set! shown at)
   (update! ticks inc))
 
-(send! Start)
+(send Start)
 @(clock/sleep 0.35)
-(send! Pause)
+(send Pause)
 @(clock/sleep 0.01)
 (let paused ticks)
 @(clock/sleep 0.3)
@@ -4138,7 +4203,7 @@ answer
 *1
 
 ;;; repl: repl-dir
-(let model {:count 2}) (fn bump! [] (update! model :count inc))
+(let model {:count 2}) (fn bump [] (update! model :count inc))
 (fn double [m] (update m :count #(* % 2)))
 (enum Color Red Green)
 (macro unless [c x y] `(if ~c ~y ~x))
@@ -4147,8 +4212,8 @@ answer
 :dir task/m
 
 ;;; repl: repl-save-writes-copies-as-values
-(let person {:name "Bob" :age 34}) (fn birthday! [] (update! person :age inc))
-(birthday!)
+(let person {:name "Bob" :age 34}) (fn birthday [] (update! person :age inc))
+(birthday)
 (let before "Bob, before the change." person)
 (let age (:age person))
 (let total (+ age 1))
@@ -5102,9 +5167,9 @@ item
 
 ;;; file: optional-field-from-a-call-runs-once
 (let n 0)
-(fn next! [] (update! n inc) {:a n})
+(fn next [] (update! n inc) {:a n})
 (fn both [p::{:a? Int :b? Int}] [(:a p) (:b p)])
-(both (next!))
+(both (next))
 n
 
 ;;; file: question-mark-in-a-map-value
@@ -5312,7 +5377,7 @@ sleeps.vas
 (ns sleeps (:require [vastra.clock :as clock] [vastra.console :as console]))
 (enum Msg Ping)
 (on Ping @(console/print "the message, handled at the first real wait"))
-(send! Ping)
+(send Ping)
 @(clock/sleep 0.0)
 @(console/print "a sleep of zero returns at once")
 @(clock/sleep -1.0)
@@ -5443,7 +5508,7 @@ model
 (enum Shape (Circle Float) (Square Float) (Triangle Float))
 (enum Shape (Circle Float) (Square Float))
 (let tally {:circles 0 :squares "none"})
-(count! (Circle 2.0))
+(add (Circle 2.0))
 (let tally {:circles 0 :squares 0})
 tally
 ;;;; file: shapes.vas
@@ -5452,7 +5517,7 @@ tally
 (enum Shape (Circle Float) (Square Float))
 
 (let tally {:circles 0 :squares 0})
-(fn count! [shape]
+(fn add [shape]
   (match shape
     [(Circle _) (update! tally :circles inc)]
     [(Square _) (update! tally :squares inc)]))
@@ -5475,62 +5540,62 @@ mood
 
 ;;; file: a-changing-names-type-must-be-known
 (let loaded (Err "loading"))
-(fn done! [] (set! loaded (Ok 1)))
+(fn done [] (set! loaded (Ok 1)))
 
 ;; A name's type fixed by its uses.
 
 ;;; repl: open-parts-fixed-by-uses
-(let log []) (fn note! [line] (update! log (fn [l] (conj l line))))
+(let log []) (fn note [line] (update! log (fn [l] (conj l line))))
 :type log
-(note! "started")
+(note "started")
 :type log
-(let choice None) (fn choose! [n] (set! choice (Some n)))
-(choose! 3)
-(let model {:lines [] :picked None}) (fn pick! [n] (set! model :picked (Some n))) (fn add! [line] (update! model :lines #(conj % line)))
+(let choice None) (fn choose [n] (set! choice (Some n)))
+(choose 3)
+(let model {:lines [] :picked None}) (fn pick [n] (set! model :picked (Some n))) (fn add [line] (update! model :lines #(conj % line)))
 model
-(add! "a")
-(pick! 1.5)
+(add "a")
+(pick 1.5)
 model
 
 ;;; file: open-parts-fixed-by-uses-in-a-file
 (let log [])
-(fn add! [line] (update! log (fn [l] (conj l line))))
-(fn started! [] (add! "started"))
+(fn add [line] (update! log (fn [l] (conj l line))))
+(fn started [] (add "started"))
 log
 (let model {:lines [] :seen dict/empty :picked None})
-(fn pick! [n] (set! model :picked (Some n)))
-(fn seen! [] (dict/get "a" (:seen model)))
-(fn twice! [] (pick! 2.5))
+(fn pick [n] (set! model :picked (Some n)))
+(fn seen [] (add "seen") (dict/get "a" (:seen model)))
+(fn twice [] (pick 2.5))
 model
 
 ;;; repl: a-read-fixes-a-names-type
-(let log []) (fn add! [line] (update! log (fn [l] (conj l line)))) (fn shown! [] (string/join ", " log))
+(let log []) (fn add [line] (update! log (fn [l] (conj l line)))) (fn shown [] (let line (string/join ", " log)) (set! log []) line)
 :type log
-(add! 1)
+(add 1)
 
 ;;; repl: a-disagreement-names-what-fixed-the-type
-(let log []) (fn add! [line] (update! log (fn [l] (conj l line))))
-(add! "started")
-(add! 42)
-(let model {:lines [] :picked None}) (fn pick! [n] (set! model :picked n))
-(pick! (Some 1))
-(pick! (Some "one"))
+(let log []) (fn add [line] (update! log (fn [l] (conj l line))))
+(add "started")
+(add 42)
+(let model {:lines [] :picked None}) (fn pick [n] (set! model :picked n))
+(pick (Some 1))
+(pick (Some "one"))
 
 ;;; file: a-disagreement-names-where-the-type-was-fixed
 (let log [])
-(fn add! [line] (update! log (fn [l] (conj l line))))
-(fn started! [] (add! "started"))
-(add! 42)
+(fn add [line] (update! log (fn [l] (conj l line))))
+(fn started [] (add "started"))
+(add 42)
 
 ;;; file: a-function-changing-a-name-is-not-generic-in-it
 (let log [])
-(fn add! [line] (update! log (fn [l] (conj l line))))
-[(add! "a") (add! 1)]
+(fn add [line] (update! log (fn [l] (conj l line))))
+[(add "a") (add 1)]
 
 ;;; file: a-name-no-use-fixes
 (let model {:lines [] :picked None})
-(fn clear! [] (set! model {:lines [] :picked None}))
-(fn lines! [] (count (:lines model)))
+(fn clear [] (set! model {:lines [] :picked None}))
+(fn lines [] (set! model :lines []) (count (:lines model)))
 model
 
 ;;; file: a-changing-number-is-an-int
@@ -5538,22 +5603,22 @@ model
 (set! n 1.5)
 
 ;;; repl: a-literal-in-a-changing-name-is-an-int
-(let counts []) (fn bump! [] (update! counts (fn [c] (conj c 1))))
+(let counts []) (fn bump [] (update! counts (fn [c] (conj c 1))))
 :type counts
 (update! counts (fn [c] (conj c 2.5)))
 
 ;;; repl: a-name-defined-again-keeps-what-its-uses-fixed
-(let log []) (fn note! [line] (update! log #(conj % line)))
-(note! "started")
+(let log []) (fn note [line] (update! log #(conj % line)))
+(note "started")
 (let log [])
 log
 (let log [1])
 log
 
 ;;; repl: a-rejected-submission-fixes-no-type
-(let log []) (fn add! [x] (update! log #(conj % x)))
-(add! 1) (undefined-name)
-(add! "a")
+(let log []) (fn add [x] (update! log #(conj % x)))
+(add 1) (undefined-name)
+(add "a")
 log
 
 ;;; file: view-only-at-top-level
@@ -5564,9 +5629,9 @@ clicks.vas
 ;;;; file: clicks.vas
 (ns clicks (:require [vastra.console :as console]))
 (let clicks 0)
-(fn click! [] (update! clicks inc))
-(click!)
-(click!)
+(fn click [] (update! clicks inc))
+(click)
+(click)
 @(console/print (str "clicks: " clicks))
 
 ;;; run: task-all-runs-tasks-one-at-a-time
@@ -5575,10 +5640,10 @@ counter.vas
 ; Each task reads counter after the one before has changed it.
 (ns counter (:require [vastra.console :as console]))
 (let counter 0)
-(fn bump! [_]
+(fn bump [_]
   @(task/succeed unit)
   (set! counter (+ counter 1)))
-(let _ @(task/all (map bump! (range 0 100000))))
+(let _ @(task/all (map bump (range 0 100000))))
 @(console/print (str "counter: " counter))
 
 ;;; run: task-all-changes-names-in-order
@@ -5586,15 +5651,15 @@ log.vas
 ;;;; file: log.vas
 (ns log (:require [vastra.console :as console]))
 (let log [0])
-(fn note! [i]
+(fn note [i]
   @(task/succeed unit)
   (update! log #(conj % i)))
-(let _ @(task/all (map note! (range 1 1000))))
+(let _ @(task/all (map note (range 1 1000))))
 @(console/print (str "in order: " (= log (range 0 1000))))
 
 ;;; repl: task-concurrent-runs-every-task-to-the-end
-(let seen ["start"]) (fn note! [x] @(task/succeed unit) (update! seen (fn [s] (conj s x))))
-@(task/concurrent [(note! "a") (note! "b") (note! "c")])
+(let seen ["start"]) (fn note [x] @(task/succeed unit) (update! seen (fn [s] (conj s x))))
+@(task/concurrent [(note "a") (note "b") (note "c")])
 seen
 @(task/concurrent [(task/succeed 1) (task/succeed 2) (task/succeed 3)])
 @(task/concurrent [])
@@ -5605,10 +5670,10 @@ counter.vas
 ;;;; file: counter.vas
 (ns counter (:require [vastra.console :as console]))
 (let counter 0)
-(fn bump! [_]
+(fn bump [_]
   @(task/succeed unit)
   (update! counter inc))
-(let _ @(task/concurrent (map bump! (range 0 100000))))
+(let _ @(task/concurrent (map bump (range 0 100000))))
 @(console/print (str "counter: " counter))
 
 ;;; file: later-gives-the-running-task
@@ -5696,30 +5761,30 @@ first.vas
   @(clock/sleep seconds)
   (Err why))
 @(console/print (str @(task/first-of [(after 0.1 "slow") (after 0.05 "fast")])))
-(send! Ping)
+(send Ping)
 @(console/print (str "none at once: " @(task/first-of [])))
 @(console/print (str @(task/first-of [(task/map (after 0.1 "slow") Ok)
                                       (fail-after 0.05 "failed first")])))
 @(clock/sleep 0.1)
 
-;;; run: stop!-stops-a-task-where-it-waits
+;;; run: stop-stops-a-task-where-it-waits
 stop.vas
 ;;;; file: stop.vas
 (ns stop (:require [vastra.clock :as clock] [vastra.console :as console]))
 (let log [])
-(fn note! [text] (update! log #(conj % text)))
-(fn job! []
-  (note! "before its wait")
+(fn note [text] (update! log #(conj % text)))
+(fn job []
+  (note "before its wait")
   @(clock/sleep 0.05)
-  (note! "after its wait"))
-(let running @(later (job!) [_ (note! "its clauses")]))
-(stop! running)
+  (note "after its wait"))
+(let running @(later (job) [_ (note "its clauses")]))
+(stop running)
 @(clock/sleep 0.1)
 @(console/print (str "stopped while it waits: " log))
-(let quick @(later (task/succeed 1) [_ (note! "a task that ended")]))
-(stop! quick)
-(stop! running)
-(stop! task/ended)
+(let quick @(later (task/succeed 1) [_ (note "a task that ended")]))
+(stop quick)
+(stop running)
+(stop task/ended)
 @(console/print (str "stopping one that ended, or task/ended, does nothing: " log))
 
 ;;; run: stopping-a-race-or-concurrent-stops-every-task-in-it
@@ -5743,9 +5808,9 @@ group.vas
 (let first
   @(later (task/first-of [(after 0.05 "first-of: stopped") (with-a-later "first-of")])
     [_ unit]))
-(stop! together)
-(stop! racing)
-(stop! first)
+(stop together)
+(stop racing)
+(stop first)
 @(clock/sleep 0.1)
 
 ;;; run: a-search-stops-the-answer-it-no-longer-wants
@@ -5764,36 +5829,36 @@ search.vas
   (str "results for " url))
 
 (on (Typed text)
-  (stop! searching)                ; the old answer will never arrive
+  (stop searching)                ; the old answer will never arrive
   (set! loading true)
   (set! searching
     @(later (get-text (str "/search?q=" text))
       [body::String (set! results [body]) (set! loading false)])))
 
 (on ClearSearch
-  (stop! searching)
+  (stop searching)
   (set! loading false)             ; nothing follows it, so the stopper resets
   (set! results []))
 
-(send! (Typed "v"))
-(send! (Typed "va"))
+(send (Typed "v"))
+(send (Typed "va"))
 @(clock/sleep 0.1)
 @(console/print (str results " " loading))
-(send! (Typed "vas"))
-(send! ClearSearch)
+(send (Typed "vas"))
+(send ClearSearch)
 @(clock/sleep 0.1)
 @(console/print (str results " " loading))
 
-;;; file: a-function-that-stops-a-task-ends-in-!
-(fn cancel [running] (stop! running))
+;;; file: a-function-that-stops-a-task-acts
+(fn cancel [running] (stop running))
 
 ;;; file: a-view-stops-nothing
 (ns app (:require [vastra.html :as html :refer [html]]))
 (let running task/ended)
-(view "#app" (do (stop! running) (html [:p "x"])))
+(view "#app" (do (stop running) (html [:p "x"])))
 
-;;; file: map-given-stop!-shows-a-!
-(map stop! [task/ended])
+;;; file: map-takes-stop
+(map stop [task/ended])
 
 ;; ---------------------------------------------------------------------------
 ;; @: reading states and running tasks where they are written
@@ -5810,9 +5875,9 @@ search.vas
 :type (+ 1 @(task/succeed 2))
 
 ;;; repl: await-at-the-top-level-binds-the-value
-(let model {:count 2}) (fn grow! [] (set! model :count 7))
+(let model {:count 2}) (fn grow [] (set! model :count 7))
 (let snapshot model)
-(grow!)
+(grow)
 snapshot
 (:count model)
 (let from-task @(task/succeed 41))
@@ -5835,7 +5900,7 @@ order.vas
 (let _ (match (Some 1) [(Some n) @(say "matched")] [None @(say "not matched")]))
 
 ;;; repl: await-in-a-change-waits-before-it
-(let model {:count 0 :users [{:name "Ana"}]}) (fn reset! [] (set! model {:count 0 :users []}))
+(let model {:count 0 :users [{:name "Ana"}]}) (fn reset [] (set! model {:count 0 :users []}))
 (set! model :count @(task/succeed 5))
 (set! model @(task/succeed {:count 6 :users [{:name "Bo"}]}))
 (update! model :users 0 :name @(task/succeed (fn [n] (str n "!"))))
@@ -6038,14 +6103,14 @@ bye, page
 app.vas
 ;;;; file: app.vas
 (ns app (:require [vastra.console :as console]))
-(fn leave! [n]
+(fn leave [n]
   @(console/print "leaving")
   (platform
     [:js     @(console/print "the page stays") (set! n (+ n @(task/succeed 1)))]
     [:native (do @(console/print "one") @(console/print "two")) (set! n 0)])
   (let x (do (let m @(task/succeed 2)) @(console/print "in a do") (* m n)))
   @(console/print (str "left " x)))
-@(leave! 5)
+@(leave 5)
 ;;;; file: in-javascript
 leaving
 the page stays
@@ -6181,11 +6246,11 @@ top
 
 ;;; file: a-clause-changes-another-files-name
 (ns app (:require [cart :as cart]))
-(fn empty! [] (platform [:js (set! cart/items [])]))
+(fn empty [] (platform [:js (set! cart/items [])]))
 ;;;; file: cart.vas
 (ns cart)
 (let items ["loom"])
-(fn add! [item] (set! items (conj items item)))
+(fn add [item] (set! items (conj items item)))
 
 ;;; run: the-other-platforms-module-does-not-run
 app.vas
@@ -6516,15 +6581,15 @@ hide.vas
 ;;; run: a-function-a-call-made-hands-back-its-last-call
 twice.vas
 ;;;; file: twice.vas
-; twice is too big to be written out, so jump-twice! holds the function it made.
+; twice is too big to be written out, so jump-twice holds the function it made.
 (ns twice (:require [vastra.console :as console]))
 (let score 0)
 (fn twice [f]
   (let pad (+ 1 (* 2 3) (* 4 5) (* 6 7) (* 8 9) (* 10 11) (* 12 13) (* 14 15)))
   (fn [x] (f (f (+ x (* 0 pad))))))
-(fn jump! [x] (set! score (+ score x)) x)
-(let jump-twice! (twice jump!))
-@(console/print (str (jump-twice! 1)))
+(fn jump [x] (set! score (+ score x)) x)
+(let jump-twice (twice jump))
+@(console/print (str (jump-twice 1)))
 @(console/print (str score))
 ;;; run: arguments-run-in-the-order-written
 order.vas
@@ -6534,11 +6599,11 @@ order.vas
 (ns order (:require [vastra.console :as console]))
 (enum Pair (Pair Int Int))
 (let score 0)
-(fn jump! [x] (set! score (+ score x)) x)
-@(console/print (str (jump! 5) " " score))
-@(console/print (str [(jump! 1) score (jump! 2) score]))
-@(console/print (str {:first (jump! 10) :then score}))
-@(console/print (str (Pair (jump! 1) score)))
+(fn jump [x] (set! score (+ score x)) x)
+@(console/print (str (jump 5) " " score))
+@(console/print (str [(jump 1) score (jump 2) score]))
+@(console/print (str {:first (jump 10) :then score}))
+@(console/print (str (Pair (jump 1) score)))
 
 ;;; file: tail-call-through-prelude
 ; A loop through a function the prelude defines is still a loop of tail calls:
@@ -6548,12 +6613,12 @@ order.vas
 
 ;;; file: a-line-that-runs-may-drop-a-value-holding-no-result
 (ns lines (:require [vastra.console :as console]))
-(fn shout! [text]
+(fn shout [text]
   @(console/print text)
   text)
-(fn twice! []
-  @(shout! "a")
-  @(shout! "b"))
+(fn twice []
+  @(shout "a")
+  @(shout "b"))
 
 ;;; file: a-handler-may-end-with-a-value-holding-no-result
 (enum Msg Go)
@@ -6563,13 +6628,13 @@ order.vas
 drop.vas
 ;;;; file: drop.vas
 (ns drop (:require [vastra.console :as console]))
-(fn shout! [text]
+(fn shout [text]
   @(console/print text)
   text)
-(fn twice! []
-  (let _ @(shout! "a"))
-  @(shout! "b"))
-(let _ @(twice!))
+(fn twice []
+  (let _ @(shout "a"))
+  @(shout "b"))
+(let _ @(twice))
 (let _ @(task/succeed 2))
 @(console/print "both dropped")
 
@@ -6734,16 +6799,16 @@ steps.vas
 (fn say [text result]
   @(console/print text)
   result)
-(fn run! []
+(fn run []
   (with [a @(say "one" 1)
-         b @(say "two" (Ok 2))
-         c (+ a b)
-         _ @(say (str c) unit)
-         _ @(say "four" (Err "stopped"))
-         _ @(say "never" (Ok 5))]
+        b @(say "two" (Ok 2))
+        c (+ a b)
+        _ @(say (str c) unit)
+        _ @(say "four" (Err "stopped"))
+        _ @(say "never" (Ok 5))]
     [Ok        @(console/print "all")]
     [(Err why) @(console/print why)]))
-@(run!)
+@(run)
 
 ;;; repl: a-with-is-steps-and-clauses
 (with [(Ok a) (Ok 1) (Ok b::Int) (Ok a)] (let c 1) (+ a b c) [(Err _) 0])
@@ -6789,13 +6854,13 @@ steps.vas
 (fn say [text result]
   @(console/print text)
   result)
-(fn run! []
+(fn run []
   (with [a @(say "first" (Ok 1))
-         b @(say "second" (Err "stopped at the second"))
-         c @(say "third, never" (Ok 3))]
+        b @(say "second" (Err "stopped at the second"))
+        c @(say "third, never" (Ok 3))]
     [Ok        @(console/print (str "all: " (+ a b c)))]
     [(Err why) @(console/print why)]))
-@(run!)
+@(run)
 ;; ---------------------------------------------------------------------------
 ;; A file's functions and types are known everywhere in it; its values run in
 ;; the order written.
@@ -6896,15 +6961,15 @@ steps.vas
 
 ;;; file: a-dropped-value-may-not-hold-a-result-inside
 (ns d (:require [vastra.file :as file]))
-(fn save-all! [paths]
+(fn save-all [paths]
   @(task/concurrent (map #(file/write-text % "x") paths))
   unit)
 
 ;;; file: a-dropped-task-never-runs
 (ns d (:require [vastra.clock :as clock]))
-(fn wait! [] @(clock/sleep 0.1))
-(fn start! []
-  (wait!)
+(fn wait [] @(clock/sleep 0.1))
+(fn start []
+  (wait)
   unit)
 
 
@@ -7060,12 +7125,12 @@ order.vas
 (fn late [n] (+ (get base :n) (early n)))
 (fn scale [k] (* (get base :x) k))
 (let counter 0)
-(fn bump! [] (set! counter (+ counter 1)))
+(fn bump [] (set! counter (+ counter 1)))
 (let started @clock/elapsed)
 (fn since [] (>= started 0.0))
 @(console/print (str (late 3) " " (scale 4.0) " " (since)))
-(bump!)
-(bump!)
+(bump)
+(bump)
 @(console/print (str counter))
 
 ;;; run: a-vector-of-small-ints-holds-what-is-stored-in-it
@@ -7108,11 +7173,11 @@ cell.vas
 (ns cell (:require [vastra.console :as console]))
 (let n 0)
 (let log [0])
-(fn bump! [] (set! n (+ n 4611686018427387903)))
-(fn note! [i] (update! log #(conj % i)))
-(bump!)
-(bump!)
-(note! 300)
+(fn bump [] (set! n (+ n 4611686018427387903)))
+(fn note [i] (update! log #(conj % i)))
+(bump)
+(bump)
+(note 300)
 @(console/print (str n " " log))
 
 ;;; file: a-function-written-in-place-takes-what-map-indexed-gives-it
@@ -7295,12 +7360,12 @@ cell.vas
 
 ;;; file: a-let-that-one-branch-reads-is-made-in-that-branch
 (let ticks 0)
-(fn tick! [] (set! ticks (inc ticks)) ticks)
-(fn counted! [x]
-  (let t (tick!))
+(fn tick [] (set! ticks (inc ticks)) ticks)
+(fn counted [x]
+  (let t (tick))
   (if (> x 0.0) 0 t))
-(counted! 1.0)
-(counted! -1.0)
+(counted 1.0)
+(counted -1.0)
 ticks
 (fn cell [x y]
   (let i (+ (* (to-int y) 640) (to-int x)))
@@ -7323,12 +7388,12 @@ ticks
   (if (= x 4) acc (sum v (inc x) (+ acc a b))))
 (sum [1.0 2.0 3.0 4.0 5.0] 0 0.0)
 (let ticks 0)
-(fn tick! [] (set! ticks (inc ticks)) ticks)
-(fn counted! [o]
-  (let t (match o [(Some n) n] [None (tick!)]))
+(fn tick [] (set! ticks (inc ticks)) ticks)
+(fn counted [o]
+  (let t (match o [(Some n) n] [None (tick)]))
   (if (> ticks 5) t 0))
-(counted! None)
-(counted! (Some 3))
+(counted None)
+(counted (Some 3))
 ticks
 
 ;;; file: a-set-at-an-index-makes-its-value-once
@@ -7363,7 +7428,7 @@ ticks
 
 ;;; file: an-if-on-or-and-or-not-tests-each-part-in-turn
 (let seen 0)
-(fn look! [x] (set! seen (inc seen)) (> x 0.0))
+(fn look [x] (set! seen (inc seen)) (> x 0.0))
 (fn step [a b c]
   (let s (* a b))
   (let i (to-int (* s 10.0)))
@@ -7373,13 +7438,13 @@ ticks
 (step -1.0 2.0 1.0)
 (step 1.0 2.0 5.5)
 (step 1.0 2.0 7.0)
-(fn checked! [a]
+(fn checked [a]
   (let s (* a 2.0))
-  (let out (if (not (or (look! a) (< a -5.0))) s 0.0))
+  (let out (if (not (or (look a) (< a -5.0))) s 0.0))
   out)
-(checked! 1.0)
-(checked! -1.0)
-(checked! -9.0)
+(checked 1.0)
+(checked -1.0)
+(checked -9.0)
 seen
 
 ;;; file: a-shift-right-makes-a-number-smaller-by-at-most-its-amount
@@ -8272,28 +8337,28 @@ b
 ;;; run: a-task-function-taken-from-a-map-gives-its-task
 screens.vas
 ;;;; file: screens.vas
-; A ! function a map holds, read from a let, a set! name or a vector of maps,
-; gives a task, and so does a function that waits for it, at its end or before.
+; A function that waits, held in a map and read from a let, a set! name or a vector
+; of maps, gives a task, and so does one that waits for it, at its end or before.
 (ns app (:require [vastra.console :as console]))
-(fn hello! [m] @(console/print m))
-(fn sum! [a b c] @(console/print (str "sum " (+ a b c))) (+ a b c))
+(fn hello [m] @(console/print m))
+(fn total [a b c] @(console/print (str "sum " (+ a b c))) (+ a b c))
 (type Screen {:log (Fn! String (Task Unit)) :add (Fn! Int Int Int (Task Int))})
-(let loud::Screen {:log hello! :add sum!})
+(let loud::Screen {:log hello :add total})
 (let quiet::Screen {:log (fn [m] (task/succeed unit)) :add (fn [a b c] (task/succeed 0))})
-(fn log! [m] (let f! (:log loud)) @(f! m))
-(fn log-then! [m] (let f! (:log loud)) (do @(f! m) unit))
-(fn add! [s::Screen a b c] (let f! (:add s)) @(f! a b c))
+(fn log [m] (let f (:log loud)) @(f m))
+(fn log-then [m] (let f (:log loud)) (do @(f m) unit))
+(fn add [s::Screen a b c] (let f (:add s)) @(f a b c))
 (let curr::Screen quiet)
-(fn curr-log! [m] (let f! (:log curr)) @(f! m))
+(fn curr-log [m] (let f (:log curr)) @(f m))
 (let screens::[Screen] [quiet loud])
-(fn last-log! [m] (let f! (:log (option/or (get screens 1) quiet))) @(f! m))
-@(log! "at the end")
-@(log-then! "before the end")
-@(console/print (str "added " @(add! loud 1 2 3) " " @(add! quiet 1 2 3)))
-@(curr-log! "not shown")
+(fn last-log [m] (let f (:log (option/or (get screens 1) quiet))) @(f m))
+@(log "at the end")
+@(log-then "before the end")
+@(console/print (str "added " @(add loud 1 2 3) " " @(add quiet 1 2 3)))
+@(curr-log "not shown")
 (set! curr loud)
-@(curr-log! "from a set! name")
-@(last-log! "from a vector")
+@(curr-log "from a set! name")
+@(last-log "from a vector")
 ;;; file: a-native-told-its-type-may-be-given-as-a-value
 ; json/decode given to result/and-then is told the type on the let, as where it
 ; is called.
@@ -8306,22 +8371,22 @@ bad
 ;;; run: a-task-function-used-above-its-definition-gives-its-task
 cells.vas
 ;;;; file: cells.vas
-; A ! function used above its definition, by a function it uses too, gives
-; its task where it is called, waited for or held, as one defined first does.
+; A function that waits, used above its definition, by a function it uses too,
+; gives its task where it is called, waited for or held, as one defined first does.
 (ns app (:require [vastra.console :as console]))
 (let depth 0)
-(fn up-all! [ids::[Int]]
+(fn up-all [ids::[Int]]
   (match (first ids)
     [None unit]
-    [(Some id) (do @(up! id) @(up-all! (drop 1 ids)))]))
-(fn up! [id]
+    [(Some id) (do @(up id) @(up-all (drop 1 ids)))]))
+(fn up [id]
   (cond [(= id 0) unit]
-        [(= id 1) @(up-all! [0 2])]
-        [_ (set! depth (+ depth id))]))
-(fn layout! [id] @(up! id) @(console/print (str "depth " depth)))
-@(layout! 1)
-@(layout! 3)
-@(task/map (up! 4) (fn [_] unit))
+       [(= id 1) @(up-all [0 2])]
+       [_ (set! depth (+ depth id))]))
+(fn layout [id] @(up id) @(console/print (str "depth " depth)))
+@(layout 1)
+@(layout 3)
+@(task/map (up 4) (fn [_] unit))
 @(console/print (str "depth " depth))
 ;;; run: an-option-of-a-named-record-meets-one-written-out
 opt.vas
@@ -8332,9 +8397,9 @@ opt.vas
 (type Pen {:name String :size Int})
 (let pen::(Option Pen) (Some {:name "nib" :size 1}))
 (fn grown [p::(Option Pen) n] (option/map #(set % :size (+ (:size %) n)) p))
-(fn grow! [n] (set! pen (grown pen n)))
-(grow! 2)
-(grow! 3)
+(fn grow [n] (set! pen (grown pen n)))
+(grow 2)
+(grow 3)
 @(console/print (match pen [None "none"] [(Some p) (str (:name p) " " (:size p))]))
 ;;; run: a-project-runs-and-builds-an-entry-by-its-name
 greet

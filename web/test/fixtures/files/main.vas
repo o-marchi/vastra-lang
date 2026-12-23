@@ -5,8 +5,8 @@
   (:require [shop.cart :as cart] [vastra.html :as html :refer [html]]))
 
 (enum Msg Buy Empty)
-(on Buy (cart/add! {:name "tea" :price 3}))
-(on Empty (cart/clear!))
+(on Buy (cart/add {:name "tea" :price 3}))
+(on Empty (cart/clear))
 
 (view "#app"
   (html [:div

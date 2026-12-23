@@ -3,23 +3,19 @@ prompt for the last error. A section starts with "## " and the key the error
 names; its text is the rule, its reason from its decision, and the code
 before and after.
 
-## bang
-A call that can change the file's names shows a !, and one that can't
-doesn't. The file's names are the program's state, so a reader sees every
-change to it where it happens, without opening the functions it calls.
+## acts
+A function acts when it changes the file's names, sends a message or stops a
+task, itself or through a function it calls. A call of it shows nothing: its
+type says it, with Fn!. Where nothing may change it is refused: in a view, in
+a clause's condition, and as what par/map, sort-by and update are given. One
+that acts only through a function it is given acts when that one does.
 
-  (fn hit [points] (set! score (+ score points)))    ; refused
-  (fn hit! [points] (set! score (+ score points)))   ; named with its !
-
-A function that acts only through a function it is given keeps its plain
-name. A call of it shows one !: in what it is given, or added to the call
-when nothing it is given shows one.
-
-  (map hit! [1 2 3])
-  (map! hit! [1 2 3])                                ; refused: shown twice
-  (let button {:label "Hit" :press hit!})
-  (press button)                                     ; refused: shown nowhere
-  (press! button)
+  (fn hit [points] (set! score (+ score points)))    ; hit : (Fn! Int Unit)
+  (map hit [1 2 3])                                  ; this call acts
+  (par/map hit [1 2 3])             ; refused: it runs on several cores at once
+  (fn each [f::(Fn Int Unit)] (map f [1 2]))
+  (each hit)                        ; refused: its type takes a Fn
+  (fn each [f] (map f [1 2]))       ; takes both kinds, as f::(Fn! Int Unit) does
 
 ## buffers
 A vector is copied when something can still see its old value, and the build
@@ -583,7 +579,8 @@ set! and update! change what a name holds: one of the function's own, a let
 or a parameter, for the lines after them, or one of the file's names, the
 program's state, only from the file that defines it. The caller's value never
 changes. set and update change nothing: they give a new value, wherever they
-stand, so on a line of their own they do nothing.
+stand, so on a line of their own they do nothing. A ! says that the name after
+it gets a new value, so no other name ends in one.
 
   (fn birthday [person]
     (set person :age 43)            ; refused: does nothing
@@ -594,14 +591,17 @@ stand, so on a line of their own they do nothing.
   (fn birthday [person] (set person :age 43))      ; or give the new value
   (set score 10)                    ; refused: with no step, 10 is the new value
   (set! score 10)
+  (fn hit! [points] (set! score (+ score points)))    ; refused
+  (fn hit [points] (set! score (+ score points)))
 
 ## plain-reads-change
-A function without a ! doesn't read a name the file's code changes.
+A function that changes nothing doesn't read a name the file's code changes.
 It gives the same answer for the same arguments, so it works at the prompt
-with any of them, and no function sees half of a change. Give it the value,
-or make it a ! function, which reads the names that change.
+with any of them, and no function sees half of a change: give it the value.
+Handlers read the names that change, and so do functions that change one or
+wait with @.
 
-  (fn doubled [] (* 2 score))       ; refused: score changes in hit!
+  (fn doubled [] (* 2 score))       ; refused: score changes in hit
   (fn doubled [n] (* 2 n))
   (doubled score)
 

@@ -7,6 +7,6 @@
 (macro kinds [name & ctors] `(enum ~name ~@ctors))
 (kinds Mood Calm)
 (let mood Calm)
-(fn calm! [] (set! mood Calm))
+(fn calm [] (set! mood Calm))
 
 (view "#app" (html [:p {:id "mood"} (html/text (pr-str mood))]))

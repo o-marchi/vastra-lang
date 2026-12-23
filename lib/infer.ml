@@ -46,6 +46,7 @@ type env = {
   changing : string Env.t; (* the names the files' code set!s, and where *)
   messages : Types.t option; (* the messages the page's handlers and views share *)
   waiting : string list; (* functions used above their definition: see [ahead] *)
+  undecided : (env -> unit) list; (* checks of what they do, left for the last form *)
 }
 
 (* Where a type's current definition is: its name, then a number for each
@@ -128,6 +129,7 @@ let empty_env =
     changing = Env.empty;
     messages = None;
     waiting = [];
+    undecided = [];
   }
 
 type var_state =
@@ -160,7 +162,7 @@ type place =
   | Top
   | Macro_body
   | View_body
-  | In_fn of { name : string option; waiting : bool }
+  | In_fn of string option
 
 type site =
   | Argument of { index : int; func : string option; origin : string option }
@@ -189,18 +191,16 @@ type site =
   | Gives of string (* a function's parameters and the type written after them *)
   | Untold of string (* a native no written type told *)
 
-(* A call that may change the file's names, as written: whether it
-   shows a !, in the name it calls or [added] to the call. *)
+(* A call that may act, as written. *)
 type call = {
+  made : Ast.expr;
   action : Types.t; (* whether it acts *)
-  at : Reader.span;
-  shows : bool;
-  added : bool;
-  passes : bool; (* it is given a parameter, and acts when that does *)
-  callee : string option;
-  given : (Ast.expr * Types.t) list; (* its arguments, and what it takes for each *)
-  mutable line : bool; (* a line of a body, whose value nothing uses *)
+  asks : bool; (* in the condition of a clause *)
+  mutable line : Types.t option; (* what it gives, as a line of a body, which drops it *)
 }
+
+(* A function around the code being checked, and whether it waits with @. *)
+type around = { named : string option; does : Types.t; mutable waits : bool }
 
 type checker = {
   platform : string option; (* the one checked for; none in a macro *)
@@ -226,7 +226,12 @@ type checker = {
   mutable acts : Types.t; (* whether the function being inferred acts *)
   mutable calls : call list; (* its calls that may act, newest first *)
   mutable params : (string * scheme) list; (* the parameters of the functions around *)
-  mutable plain : string option; (* the plain function the code is in, if any *)
+  mutable asking : bool; (* in the condition of a clause *)
+  (* The functions around, up to the first with a name; none in code that isn't in one
+     with a name, as a handler's, which reads every name. *)
+  mutable readers : around list;
+  mutable last : (env -> unit) list; (* checks once the environment is known *)
+  mutable undecided : (env -> unit) list; (* and those left to the last form *)
   mutable messages : Types.t option; (* the file's messages, as far as known *)
   mutable origin : string option; (* the macro that made that function *)
   (* Each local's type, and each pattern variable's. *)
@@ -271,7 +276,10 @@ let checker ?(errors = Hashtbl.create 1) ?platform env =
     acts = Types.plain;
     calls = [];
     params = [];
-    plain = None;
+    asking = false;
+    readers = [];
+    last = [];
+    undecided = [];
     messages = env.messages;
     origin = None;
     bound = [];
@@ -460,6 +468,15 @@ let rec deep c ty =
 
 (* [t] with a row of its own for the rest of one. *)
 let own_rows c = map_type (fun t -> if t = others then fresh c else t)
+
+let rec mem_var c v ty =
+  match resolve c ty with
+  | Var u -> u = v
+  | Con (_, args) -> List.exists (mem_var c v) args
+  | Fun (ps, r, e) -> List.exists (mem_var c v) (e :: r :: ps)
+  | Record row -> mem_var c v row
+  | Row_extend (_, f, rest) -> mem_var c v f || mem_var c v rest
+  | _ -> false
 
 (* What else is asked of a variable, and what matches ask. *)
 let asks = function Some (Asked (k, asks)) -> (k, asks) | k -> (k, [])
@@ -1288,7 +1305,7 @@ let explain c error expected found span site =
     | _, Pattern -> "patterns"
     | _, Platforms _ -> "platform"
     | _ when numbers -> "number-types"
-    | _ when acting <> None -> "bang"
+    | _ when acting <> None -> "acts"
     | _ -> "one-type")
     d
 
@@ -1321,7 +1338,7 @@ let walking c v ty site =
       let k, held = Option.get (key row) in
       let walker =
         match (site, c.place) with
-        | Recursion g, _ | _, In_fn { name = Some g; _ } -> Some (shown c.env g)
+        | Recursion g, _ | _, In_fn (Some g) -> Some (shown c.env g)
         | _ -> None
       in
       (* Whether the named map [s] is what the function walks. *)
@@ -1433,131 +1450,167 @@ let messages c message span =
       let t = zonk c message in
       if known t then c.messages <- Some t
 
-(* Whether [n], where it is used, is a parameter of a function around: calling
-   one needs no !. *)
-let parameter c n =
-  match (List.assoc_opt n c.locals, List.assoc_opt n c.params) with
-  | Some s, Some p -> s == p
-  | _ -> false
+(* [ty] with each unknown its uses fixed replaced by its type. *)
+let rec resolved (env : env) ty =
+  map_type
+    (function
+      | Unknown (u, _) as t -> (
+          match Ints.find u env.unknowns with
+          | Fixed (t, _) -> resolved env t
+          | Open _ -> t)
+      | t -> t)
+    ty
 
-(* Whether [ty] is a function that acts. *)
-let acting c ty = match resolve c ty with Fun (_, _, e) -> resolve c e = acts | _ -> false
-
-(* Whether [ty] has one in it, as a button's :press. *)
-let rec has_acting c ty =
-  match resolve c ty with
-  | Fun (ps, r, _) as t -> acting c t || List.exists (has_acting c) (r :: ps)
-  | Con (_, ts) -> List.exists (has_acting c) ts
-  | Record r -> has_acting c r
-  | Row_extend (_, t, r) -> has_acting c t || has_acting c r
-  | _ -> false
-
-(* A name holding a function that acts ends in !. One written as a
-   function says so itself. *)
-let holds_action c (name : Ast.binding) (value : Ast.expr) ty =
-  match value.kind with
-  | Fn _ -> ()
-  | _ when acting c ty && not (Ast.bang name.name) ->
-      let n = shown c.env name.name in
-      Diagnostic.fail
-        (Diagnostic.make Type name.name_span
-           (Printf.sprintf "`%s` holds a function that acts: name it `%s!`" n n)
-        |> Diagnostic.note "a call that changes the file's names shows a !"
-        |> Diagnostic.fix (Edit (name.name_span, fun _ -> Some (n ^ "!")))
-        |> Diagnostic.why "bang")
+(* A line's value is used, or it is Unit: a value dropped may hold a failure. *)
+let dropped c (span : Reader.span) ty what =
+  let fail message note =
+    Diagnostic.fail
+      (Diagnostic.make ~why:"body-lines" Type span message |> Diagnostic.note note)
+  in
+  match zonk c ty with
+  | Con ("Task", _) ->
+      fail (what ^ " gives a task it doesn't run")
+        "a task runs where @ is written before it"
+  | t when Types.holds_result t ->
+      fail
+        (Printf.sprintf "%s gives %s, which may hold a failure, and nothing takes it" what
+           (show_with (namer_of c) t))
+        "take it with match or with, or drop it on purpose with (let _ ...)"
   | _ -> ()
 
-(* What acting where only reading is allowed says. *)
-let read_only c span =
+(* The function a name of the program's is given, set by the session. *)
+let definition : (string -> Ast.expr option) ref = ref (fun _ -> None)
+
+(* What a call that acts does, or a function given to one, for an error:
+   `hit` changes `score`. *)
+let doing c (e : Ast.expr) =
+  let seen = Hashtbl.create 8 in
+  let says who what =
+    Option.fold who ~none:"this" ~some:(fun f -> "`" ^ shown c.env f ^ "`") ^ " " ^ what
+  in
+  let acting f =
+    match Env.find_opt f c.env.vars with
+    | Some { ty = Fun (_, _, e); _ } -> resolve c e = acts
+    | _ -> false
+  in
+  let rec go who (e : Ast.expr) =
+    match e.kind with
+    | Change { target = { kind = Var n; _ }; _ } ->
+        Some (says who ("changes `" ^ shown c.env n ^ "`"))
+    | Send _ -> Some (says who "sends a message")
+    | Var f when acting f && not (Hashtbl.mem seen f) -> (
+        Hashtbl.add seen f ();
+        let who = if who = None then Some f else who in
+        match !definition f with
+        | None when f = "stop" -> Some (says who "stops a task")
+        | value -> Option.bind value (go who))
+    | _ -> List.find_map (go who) (Ast.children e)
+  in
+  let called =
+    match e.kind with Var f | Call { func = { kind = Var f; _ }; _ } -> Some f | _ -> None
+  in
+  Option.value (go None e) ~default:(says called "changes the file's names")
+
+(* A call or a change where only reading is allowed. *)
+let read_only c ?(asks = false) (e : Ast.expr) =
   let fail why message note =
-    Diagnostic.fail (Diagnostic.make ~why Type span message |> Diagnostic.note note)
+    Diagnostic.fail (Diagnostic.make ~why Type e.span message |> Diagnostic.note note)
   in
   match c.place with
+  | _ when asks ->
+      fail "matching-types" (doing c e ^ ", and a condition only asks") Analyze.only_asks
   | Macro_body ->
       fail "quasiquote" "a macro cannot change the file's names"
         "a macro runs while code is read, before the program does"
   | View_body ->
-      fail "views" "a view only reads: it cannot change the file's names"
+      fail "views" (doing c e ^ ", and a view only reads")
         "it is drawn after every change, so a change in it would set itself off again; \
          a button in it sends a message, and a handler makes the change"
-  | In_fn { name = Some n; _ } when not (Ast.bang n) ->
-      let n = shown c.env n in
+  | Top | In_fn _ -> ()
+
+(* Refuses a function that acts, given to one, [by], whose type takes a Fn. *)
+let changes_nothing c param (arg : Ast.expr) found by =
+  let acts_as t = match resolve c t with Fun (_, _, e) -> resolve c e | _ -> plain in
+  match resolve c param with
+  | Fun (_, _, e) when resolve c e = plain && acts_as found = acts ->
+      let by = Option.fold by ~none:"this" ~some:(fun f -> "`" ^ shown c.env f ^ "`") in
       Diagnostic.fail
-        (Diagnostic.make Type span
-           (Printf.sprintf "`%s` changes the file's names: name it `%s!`" n n)
-        |> Diagnostic.note "what changes the program's state is marked with !"
-        |> Diagnostic.why "bang")
+        (Diagnostic.make ~why:"acts" Type arg.span
+           (Printf.sprintf "%s, and %s takes a function that changes nothing"
+              (doing c arg) by))
   | _ -> ()
 
-(* A set!, update! or send! at [span]: the function it is in acts. *)
-let changes_names c span =
-  read_only c span;
+(* A set!, an update! or a send: the function it is in acts. *)
+let changes_names c e =
+  read_only c e;
   unify c c.acts acts
 
-(* A call that acts shows one !: its function's own, that of what it is given, or one
-   added to it. *)
-let shown_right c (k : call) =
-  let given =
-    List.find_opt (fun (a, t) -> has_acting c t && Ast.shows_bang a) k.given
+(* [check] told whether any of [actions] acts, once this form is checked, or the last
+   one where that is unknown until then: that of a function used above its definition. *)
+let decided c actions check =
+  let rec known ~last env =
+    let actions = List.map (fun a -> resolved env (zonk c a)) actions in
+    let unknown = function Unknown _ -> true | _ -> false in
+    let acts = List.mem acts actions in
+    if acts || last || not (List.exists unknown actions) then check env acts
+    else c.undecided <- known ~last:true :: c.undecided
   in
-  let f = Option.fold ~none:"" ~some:(shown c.env) k.callee in
-  (* The fix adds or drops the ! at the call. *)
-  let fail message note =
-    let written, fixed = if k.shows then (f ^ "!", f) else (f, f ^ "!") in
-    let d =
-      Diagnostic.make Type k.at message |> Diagnostic.note note |> Diagnostic.why "bang"
-    in
-    Diagnostic.fail
-      (if f = "" then d
-       else Diagnostic.fix (Edit (k.at, Diagnostic.rename written fixed)) d)
-  in
-  let shows = "a call that changes the file's names shows a !" in
-  match (resolve c k.action = acts, k.shows, given) with
-  | true, true, Some (g, _) when k.added ->
-      let shown =
-        match g.kind with Var g -> "`" ^ shown c.env g ^ "`" | _ -> "what it is given"
-      in
-      fail
-        (Printf.sprintf "%s shows the ! already: write `%s`" shown f)
-        "a call that changes the file's names shows one !"
-  | true, false, None -> (
-      match (k.callee, List.find_opt (fun (_, t) -> has_acting c t) k.given) with
-      | None, _ ->
-          fail "this call changes the file's names, but shows no !"
-            "name the function first, with a !: (let jump! (:jump moves))"
-      | Some _, Some ({ kind = Var g; _ }, _) ->
-          let g = shown c.env g in
-          fail (Printf.sprintf "`%s` acts here because `%s` does: write `%s!`" f g f)
-            shows
-      | Some _, Some _ ->
-          fail
-            (Printf.sprintf
-               "`%s` acts here because what it is given does: write `%s!`" f f)
-            shows
-      | Some _, None -> fail (Printf.sprintf "`%s` acts: write `%s!`" f f) shows)
-  | false, false, _ when k.line -> Analyze.nothing k.at k.callee
-  | false, true, _ when k.added ->
-      fail
-        (Printf.sprintf "`%s!` changes nothing here: write `%s`" f f)
-        (if k.passes then
-           "it acts only when the function it is given does, and the call that gives one \
-            shows the !"
-         else "a ! marks a call that changes the file's names")
-  | _ -> ()
+  c.last <- known ~last:false :: c.last
 
-(* At the end of a function: each call in it shows a ! if and only if it
-   acts. If one acts, so does the function; otherwise it acts when the
-   functions its calls act through do. *)
+(* At the end of a function: if a call in it acts, so does the function; otherwise it
+   acts when the functions its calls act through do. Where only reading is allowed, a
+   call that may act is held to not. *)
 let settle c =
-  let calls = List.rev c.calls in
-  List.iter (shown_right c) calls;
-  Option.iter
+  let calls = List.rev c.calls and params = c.params in
+  let does k = resolve c k.action = acts in
+  let only_reads = c.place = View_body || c.place = Macro_body in
+  List.iter
     (fun k ->
-      read_only c k.at;
-      unify c c.acts acts)
-    (List.find_opt (fun k -> resolve c k.action = acts) calls);
+      if k.asks || only_reads then
+        if does k then read_only c ~asks:k.asks k.made else unify c k.action plain)
+    calls;
+  if List.exists does calls then unify c c.acts acts;
   if resolve c c.acts <> acts then
-    List.iter (fun k -> if resolve c k.action <> plain then unify c k.action c.acts) calls
+    List.iter
+      (fun k -> if resolve c k.action <> plain then unify c k.action c.acts)
+      calls;
+  let given v = List.exists (fun (_, (s : scheme)) -> mem_var c v s.ty) params in
+  let found k env : Ast.acting =
+    match resolved env (zonk c k.action) with
+    | Var v when not (given v) -> Never
+    | Var _ | Unknown _ -> When_given
+    | t -> if t = acts then Always else Never
+  in
+  List.iter
+    (fun (k : call) ->
+      let mark env = k.made.acts := max (found k env) !(k.made.acts) in
+      c.last <- mark :: c.last;
+      let line ty =
+        decided c [ k.action ] (fun env _ ->
+            dropped c k.made.span (resolved env (zonk c ty)) "this line";
+            if found k env = Never then Analyze.nothing k.made.span)
+      in
+      Option.iter line k.line)
+    calls
+
+(* A function that changes nothing sees no change, so it reads no name that changes.
+   One that waits runs where a handler's lines do, and may. *)
+let reads c name span =
+  let readers = c.readers in
+  decided c
+    (List.map (fun r -> r.does) readers)
+    (fun _ acts ->
+      if not (acts || List.exists (fun r -> r.waits) readers) then
+        let reader = Option.get (List.hd (List.rev readers)).named in
+        Diagnostic.fail
+          (Diagnostic.make ~why:"plain-reads-change" Type span
+             (Printf.sprintf "`%s` changes %s: take it as a parameter" (shown c.env name)
+                (Env.find name c.env.changing))
+          |> Diagnostic.note
+               (Printf.sprintf
+                  "`%s` changes nothing, so it sees no change: handlers read the names \
+                   that change, and so do functions that change one or wait with @"
+                  (shown c.env reader))))
 
 let lookup c (e : Ast.expr) name =
   let span = e.span in
@@ -1594,17 +1647,9 @@ let lookup c (e : Ast.expr) name =
                 (shown c.env name)))
   | None -> (
       match Env.find_opt name c.env.vars with
-      | Some _ when c.plain <> None && Env.mem name c.env.changing ->
-          Diagnostic.fail
-            (Diagnostic.make ~why:"plain-reads-change" Type span
-               (Printf.sprintf "`%s` changes %s: take it as a parameter"
-                  (shown c.env name) (Env.find name c.env.changing))
-            |> Diagnostic.note
-                 (Printf.sprintf
-                    "`%s` is a plain function, which sees no change; ! functions and \
-                     handlers read the names that change"
-                    (shown c.env (Option.get c.plain))))
-      | Some s -> generic s
+      | Some s ->
+          if c.readers <> [] && Env.mem name c.env.changing then reads c name span;
+          generic s
       | None when String.starts_with ~prefix:"^" name ->
           Diagnostic.fail
             (Diagnostic.make ~why:"parallel" Name span
@@ -2836,14 +2881,14 @@ and infer_kind c expected (e : Ast.expr) =
   | Update { target; path; func } ->
       change_at c (infer c target) path ~adds:false ~last:func (fun old ->
           let result = fresh c in
-          unify_at c
-            (Fun ([ old ], result, plain))
-            (infer c func) func.span
+          let wanted = Fun ([ old ], result, plain) and found = infer c func in
+          changes_nothing c wanted func found (Some "update");
+          unify_at c wanted found func.span
             (Argument
                { index = List.length path + 1; func = Some "update"; origin = None });
           result)
   | Change { target = { kind = Var name; _ } as target; value } ->
-      changes_names c e.span;
+      changes_names c e;
       (match Env.find_opt name c.env.vars with
       | Some s when Array.length s.vars > 0 ->
           Diagnostic.fail
@@ -2869,13 +2914,13 @@ and infer_kind c expected (e : Ast.expr) =
   | Change _ -> Diagnostic.fail (Diagnostic.make ~why:"set-names" Syntax e.span
                                    "set! changes a name")
   | Send message ->
-      changes_names c e.span;
+      changes_names c e;
       let ty = infer c message in
       if resolve c ty = Con (type_key c.env "vastra.window/Event", []) then
         Diagnostic.fail
           (Diagnostic.make ~why:"messages" Type message.span
              "a window's events come only from the window"
-          |> Diagnostic.note "send! sends the file's own messages");
+          |> Diagnostic.note "send sends the file's own messages");
       messages c ty message.span;
       unit
   | Fn lambda ->
@@ -2886,6 +2931,7 @@ and infer_kind c expected (e : Ast.expr) =
         (Diagnostic.make ~why:"quasiquote" Syntax e.span
            "@ runs a task, and a macro's code cannot run tasks")
   | Task_of x -> (
+      (match c.readers with r :: _ -> r.waits <- true | [] -> ());
       let ty = infer c x in
       let result = fresh c in
       let task = Con ("Task", [ result ]) in
@@ -2911,7 +2957,9 @@ and infer_kind c expected (e : Ast.expr) =
   (* A par/let's bindings use none of each other's names (Analyze). *)
   | Par_let { bindings; body } -> let_ c ?expected ~how:Names e bindings body
   | If { condition; then_branch; else_branch } ->
-      unify_at c bool (infer c condition) condition.span (Condition e.origin);
+      let asks = c.asking || else_branch.kind = Pass in
+      let ty = infer_condition c ~asks condition in
+      unify_at c bool ty condition.span (Condition e.origin);
       let branch b = (b, fun () -> infer ?expected c b) in
       joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
   | Platform { native; js; only } ->
@@ -2955,7 +3003,7 @@ and infer_kind c expected (e : Ast.expr) =
               Exhaustive.check ~named:(by_type c subject) (signature c.env)
                 (List.map fst clauses) e.span;
             result)
-  | Call { func; args } -> infer_call c expected func args e.span
+  | Call { func; args } -> infer_call c expected e func args
   | Quote _ -> con "Form"
   | Quasi q ->
       let rec template = function
@@ -3185,7 +3233,7 @@ and by_types c expected (e : Ast.expr) subject (scrutinee : Ast.expr) clauses =
       | Var x when List.mem_assoc x c.locals -> [ (x, mono value) ]
       | _ -> []
     in
-    let t = with_locals c named (fun () -> infer c condition) in
+    let t = with_locals c named (fun () -> infer_condition c ~asks:true condition) in
     unify_at c bool t condition.span (Condition (Some "match"));
     value
   in
@@ -3281,23 +3329,6 @@ and narrowed c (scrutinee : Ast.expr) { p; t; test; _ } body =
   let q = { p with pat = PVar name; written = None } in
   (q, [ (name, mono (settled t)) ], body)
 
-(* A line's value is used, or it is Unit: a value dropped may hold a failure. *)
-and dropped c (span : Reader.span) ty what =
-  let fail message note =
-    Diagnostic.fail
-      (Diagnostic.make ~why:"body-lines" Type span message |> Diagnostic.note note)
-  in
-  match zonk c ty with
-  | Con ("Task", _) ->
-      fail (what ^ " gives a task it doesn't run")
-        "a task runs where @ is written before it"
-  | t when Types.holds_result t ->
-      fail
-        (Printf.sprintf "%s gives %s, which may hold a failure, and nothing takes it" what
-           (show_with (namer_of c) t))
-        "take it with match or with, or drop it on purpose with (let _ ...)"
-  | _ -> ()
-
 and let_ c ?expected ~how (e : Ast.expr) bindings body =
   let saved = c.locals in
   List.iter
@@ -3316,12 +3347,10 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
         | Recursive -> calls_itself c b (mono (fresh c)) value
         | Names -> binding_value c b value
       in
-      if b.name = Analyze.ran then dropped c value.span ty "this line";
-      (match (value.kind, c.calls) with
-      | Call _, call :: _ when b.name = Analyze.ran -> call.line <- true
-      | _ -> ());
+      (match c.calls with
+      | call :: _ when b.name = Analyze.ran && call.made == value -> call.line <- Some ty
+      | _ -> if b.name = Analyze.ran then dropped c value.span ty "this line");
       ignore (written c (shown c.env b.name ^ "::") b.written ty value.span);
-      holds_action c b value ty;
       let made = c.making in
       c.making <- made @ making;
       c.level <- c.level - 1;
@@ -3335,6 +3364,14 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
     bindings;
   let ty = infer ?expected c body in
   c.locals <- saved;
+  ty
+
+(* The type of a condition: a clause's only [asks]. *)
+and infer_condition c ~asks condition =
+  let asking = c.asking in
+  c.asking <- asks;
+  let ty = infer c condition in
+  c.asking <- asking;
   ty
 
 (* The type of a function that may call itself, [self] being its type there. *)
@@ -3517,28 +3554,29 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
       c.bound <- (p, t) :: c.bound)
     l.params params;
   let origin' = c.origin and around = c.around in
-  let place = c.place and plain = c.plain in
+  let place = c.place and asking = c.asking and readers = c.readers in
   let acted = c.acts and calls = c.calls and params_around = c.params in
   c.acts <- fresh c;
   c.calls <- [];
+  c.asking <- false;
   let schemes = List.map (fun (n, t) -> (n, mono t)) params in
+  (match origin with
   (* A function @ makes runs when the task does, as part of the one written. *)
-  (match (origin, c.place) with
-  | Some "@", In_fn f -> c.place <- In_fn { f with waiting = true }
-  | Some "@", _ -> ()
+  | Some "@" -> ()
   (* A handler's body and a view are top-level code. *)
-  | Some ("on" | "view"), _ ->
+  | Some (("on" | "view") as form) ->
       c.around <- c.locals;
-      c.place <- (if origin = Some "on" then Top else View_body);
-      c.plain <- None
+      c.place <- (if form = "on" then Top else View_body);
+      c.readers <- []
   | _ ->
-      let name = c.naming in
+      let named = c.naming in
       c.naming <- None;
       c.around <- c.locals;
-      c.place <- In_fn { name; waiting = false };
-      (* Calling a parameter needs no !: the call that gives it shows one. *)
+      c.place <- In_fn named;
       c.params <- schemes @ c.params;
-      Option.iter (fun n -> c.plain <- (if Ast.bang n then None else Some n)) name);
+      let this = { named; does = c.acts; waits = false } in
+      if named <> None then c.readers <- [ this ]
+      else if readers <> [] then c.readers <- this :: readers);
   c.origin <- origin;
   let wanted =
     match (l.gives, expected) with
@@ -3559,7 +3597,8 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.calls <- calls;
   c.params <- params_around;
   c.place <- place;
-  c.plain <- plain;
+  c.asking <- asking;
+  c.readers <- readers;
   c.around <- around;
   c.origin <- origin';
   Option.iter
@@ -3567,7 +3606,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
     expected;
   Fun (List.map snd params, body, fn_acts)
 
-and infer_call c expected (func : Ast.expr) args span =
+and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
   let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
   let hint = if name = Some "Some" then Option.bind expected (option c) else None in
@@ -3584,26 +3623,14 @@ and infer_call c expected (func : Ast.expr) args span =
   | Some "@", Some t, Fun (_, ret, _) -> (
       try unify c ret (without_error t) with Unify _ -> ())
   | _ -> ());
-  let ret = call_type c func func_ty name args span hint in
+  let ret = call_type c func func_ty name args e.span hint in
   (match (name, args) with
   | Some ("vastra.js/message*" | "vastra.js/receive*"), given :: _ ->
       sent c func func_ty given
   | _ -> ());
   (match resolve c func_ty with
-  | Fun (params, _, action) ->
-      let added = func.origin = Some "!" in
-      let given (a : Ast.expr) = match a.kind with Var n -> parameter c n | _ -> false in
-      let shows =
-        match name with
-        (* Calling a parameter needs no !: the call that gives it shows one. *)
-        | Some n -> Ast.bang n || added || parameter c n
-        | None -> false
-      in
-      let passes = List.exists given args in
-      let given = List.combine args params in
-      c.calls <-
-        { action; at = span; shows; added; passes; callee = name; given; line = false }
-        :: c.calls
+  | Fun (_, _, action) ->
+      c.calls <- { made = e; action; asks = c.asking; line = None } :: c.calls
   | _ -> ());
   ret
 
@@ -3656,8 +3683,7 @@ and reached c func (owner : Ast.expr) path ty =
             "it goes after a js/Value, as a name in :import or what a call gives" d)
 
 and call_type c (func : Ast.expr) func_ty name args span hint =
-  (* A ! added to the call is no macro's. *)
-  let origin = if func.origin = Some "!" then None else func.origin in
+  let origin = func.origin in
   let check params type_of =
     if List.length params <> List.length args then
       Diagnostic.fail
@@ -3672,6 +3698,7 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
       (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
         let at = (Ast.value_of arg).span in
+        changes_nothing c param arg found name;
         if index = 0 && origin = Some "." then reached c func arg (List.nth args 1) found
         else goes c param arg found at (Argument { index; func = name; origin }))
       (List.combine params args)
@@ -4037,17 +4064,6 @@ let wait c owner ty =
         Dynarray.set c.table v (Link (unknown c owner (snd (state c v)))))
     (List.rev !places)
 
-(* [ty] with each unknown its uses fixed replaced by its type. *)
-let rec resolved (env : env) ty =
-  map_type
-    (function
-      | Unknown (u, _) as t -> (
-          match Ints.find u env.unknowns with
-          | Fixed (t, _) -> resolved env t
-          | Open _ -> t)
-      | t -> t)
-    ty
-
 (* A name defined again keeps its old type, with what its uses fixed, as far
    as [ty], its starting value's, fits it: under each key the two share, so
    that a key whose type did not change keeps its value. *)
@@ -4133,35 +4149,6 @@ let viewed c env (place : Ast.expr) place_ty (draw : Ast.expr) draw_ty =
              type "
            ^ show_with (namer_of c) (zonk c other)))
 
-(* A name holding a function that acts ends in !, and a function that takes
-   functions doesn't share its name, plus !, with another, or a call adding the
-   ! could mean either. *)
-let named_right c (name : Ast.binding) (value : Ast.expr) ty =
-  holds_action c name value ty;
-  let takes_functions t =
-    let fn p = match resolve c p with Fun _ -> true | _ -> false in
-    match resolve c t with Fun (ps, _, _) -> List.exists fn ps | _ -> false
-  in
-  let n = name.name in
-  let bang = Ast.bang n in
-  let plain, other = if bang then (Ast.unbang n, n) else (n, n ^ "!") in
-  let plain_ty =
-    if bang then Option.map (fun (s : scheme) -> s.ty) (Env.find_opt plain c.env.vars)
-    else Some ty
-  in
-  match plain_ty with
-  | Some t when takes_functions t && Env.mem (if bang then plain else other) c.env.vars
-    ->
-      let plain = shown c.env plain and other = shown c.env other in
-      Diagnostic.fail
-        (Diagnostic.make ~why:"bang" Type name.name_span
-           (Printf.sprintf
-              "`%s` takes functions, so `(%s ...)` could call either it or `%s`"
-              plain other other)
-        |> Diagnostic.note
-             "a function that takes functions can't share its name, plus !, with another")
-  | _ -> ()
-
 (* A match, or json/encode, asks which of several types [name] holds, and nothing says. *)
 let untyped c k name span =
   let name = shown c.env name in
@@ -4230,7 +4217,6 @@ let check ~general ~use ~disputed c (top : Ast.top) =
     c.telling;
   (match top with On { handler; waits; _ } -> handles c env handler ~waits ty | _ -> ());
   settle c;
-  (match top with Def { name; value; _ } -> named_right c name value ty | _ -> ());
   c.level <- 0;
   let numeric v =
     let k, asks = asks (snd (state c v)) in
@@ -4300,6 +4286,8 @@ let check ~general ~use ~disputed c (top : Ast.top) =
     | _ -> env.waiting
   in
   let env = { env with unknowns = c.unknowns; messages = c.messages; waiting } in
+  List.iter (fun check -> check env) (List.rev c.last);
+  let env = { env with undecided = c.undecided @ env.undecided } in
   match (top, generalize c (zonk ~lazily:true c ty)) with
   (* One cell holds values of one type, like ML's ref. *)
   | Def { name; _ }, scheme when changing && Array.length scheme.vars > 0 ->
@@ -4407,4 +4395,5 @@ let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
          (Diagnostic.make ~why:"quasiquote" Type body.span
             ("a macro must return a Form or a (Result Form String), not "
             ^ show_with (namer_of c) (zonk c result)))));
-  List.iter (fun note -> note ()) c.later
+  List.iter (fun note -> note ()) c.later;
+  List.iter (fun check -> check env) (List.rev c.last)

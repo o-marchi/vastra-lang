@@ -519,14 +519,30 @@ let rec plain (e : expr) =
     | _ -> true)
   && List.for_all plain (Ast.children e)
 
-(* The lets and body that call [l] with [args]: an argument that is not a name
-   or a literal is named first, in order; [env] gives other names' replacements. *)
+(* The names set! changes in [entries]. *)
+let changed entries =
+  List.concat_map
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> changes e
+      | _ -> [])
+    entries
+
+(* Those of the entries being printed. *)
+let changing = ref []
+
+(* The lets and body that call [l] with [args]: an argument that is not a name or a
+   literal, or is a name that [l] may change, is named first, in order; [env] gives
+   other names' replacements. *)
 let called ?(env = []) ty (l : lambda) args =
+  let acts = Ast.acts l.body in
   let env, bs =
     List.fold_left2
       (fun (env, bs) (b : binding) (a : expr) ->
         match a.kind with
-        | Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _ ->
+        | (Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _)
+          when not (acts && match a.kind with Var n -> List.mem n !changing | _ -> false)
+          ->
             ((b.name, fun (_ : expr) -> { a with kind = a.kind }) :: env, bs)
         | _ ->
             let n = made_name b.name in
@@ -661,6 +677,7 @@ let rec locals_written (e : expr) =
    called from one place that gives back a map, of at most 90. [eligible]
    tells the names a printer may write out. *)
 let small_functions entries ~eligible =
+  changing := changed entries;
   let calls, _ = uses entries
   and small = Hashtbl.create 16
   and loops = Hashtbl.create 16
@@ -673,7 +690,11 @@ let small_functions entries ~eligible =
           if mentions n l.body then Hashtbl.replace loops n ()
       | _ -> ())
     entries;
-  let fits n (l : lambda) = eligible n && plain l.body && not (Hashtbl.mem loops n) in
+  let fits n (l : lambda) =
+    eligible n && plain l.body
+    && (not (Ast.acts ~always:true l.body))
+    && not (Hashtbl.mem loops n)
+  in
   (* Each such function's size once those it calls are written out in it; not
      one that takes or gives Floats, which each call's ranges do little for:
      written out, small vector functions only made the code longer. *)

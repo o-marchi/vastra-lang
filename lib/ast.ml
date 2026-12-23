@@ -1,6 +1,6 @@
 type span = Reader.span
 
-(* [name] without the ! at its end. *)
+(* Only set! and update! end in one. *)
 let bang name = String.ends_with ~suffix:"!" name
 let unbang name = String.sub name 0 (String.length name - 1)
 
@@ -36,7 +36,8 @@ and pat =
    the checker tells the code that runs about it. [copies]: where it copies a
    vector or a map before writing it, once the checker has worked that out;
    code it hasn't is copied at each write, as nothing says what sees it. The
-   copies of it made to run share it, as a form checked later may add to it. *)
+   copies of it made to run share it, as a form checked later may add to it.
+   [acts]: what the checker finds of a call, shared as [copies] is. *)
 (* The checker selects the clauses of a with, and of a platform, and supplies Option
    fields. *)
 type expr = {
@@ -45,7 +46,12 @@ type expr = {
   mutable origin : string option;
   mutable typed : typed;
   copies : copy list option ref;
+  mutable acts : acting ref;
 }
+
+(* Whether a call may change the file's state or send a message: never, when what the
+   function around it is given does, or always. *)
+and acting = Never | When_given | Always
 
 (* A copy made before a write, as the old value can still be seen: of a level
    of a set or update's path, by the steps to it; of a part, by keys, of a
@@ -91,7 +97,7 @@ and kind =
   | Update of { target : expr; path : step list; func : expr }
   | Change of { target : expr; value : expr }
     (* set! or update!: the file's name [target] gets [value] *)
-  | Send of expr (* send!: a message of the file's, handled after the current one *)
+  | Send of expr (* a message of the file's, handled after the current one *)
   | Copy of { value : expr; keys : string list; all : bool }
       (* a copy the checker placed, written in for a printer: of the vector or
          map at [keys] and each map on the way, or with [all], of each vector
@@ -133,7 +139,8 @@ and lambda = { params : binding list; gives : Reader.node option; body : expr }
 and how = Names | Changes | Recursive
 
 (* An expression made from code, which the checkers haven't seen. *)
-let fresh ?origin span kind = { kind; span; origin; typed = Untyped; copies = ref None }
+let fresh ?origin span kind =
+  { kind; span; origin; typed = Untyped; copies = ref None; acts = ref Never }
 
 (* Types and constructor fields stay as reader nodes; the checker reads them. *)
 type ctor = {
@@ -242,22 +249,14 @@ let with_lines body e =
 let rec value_of e =
   match e.kind with Let { body; _ } | Par_let { body; _ } -> value_of body | _ -> e
 
-(* Whether [e] has a ! in it: a set!, a send!, a name that acts, or one added to a
-   call. *)
-let rec shows_bang e =
-  match e.kind with
-  | Var n -> bang n
-  | Send _ | Change _ | Call { func = { origin = Some "!"; _ }; _ } -> true
-  | _ -> List.exists shows_bang (children e)
-
-(* Whether [e] waits, or may change something, as it runs: a set!, a send!, a call of
-   a ! function or one given a function with a ! in it. *)
-let rec acts e =
+(* Whether [e] waits, or may change something, as it runs: with a set!, a send or a
+   call that acts, or [always], one that does whatever the function around is given. *)
+let rec acts ?(always = false) e =
   match e.kind with
   | Await _ | Send _ | Change _ -> true
-  | Call _ when shows_bang e -> true
+  | Call _ when !(e.acts) = Always || ((not always) && !(e.acts) = When_given) -> true
   | Fn _ -> false
-  | _ -> List.exists acts (children e)
+  | _ -> List.exists (acts ~always) (children e)
 
 (* The names a pattern gives. *)
 let rec names p =
@@ -268,13 +267,13 @@ let rec names p =
   | _ -> []
 
 (* What [e] does before it waits: the messages it sends, by their
-   constructors, and the ! functions it calls. What a function value does,
+   constructors, and the functions it calls. What a function value does,
    an @'s rest included, comes later. *)
 let rec before_waiting e =
   let own =
     match e.kind with
     | Send { kind = Var c | Call { func = { kind = Var c; _ }; _ }; _ } -> [ `Sends c ]
-    | Call { func = { kind = Var f; _ }; _ } when bang f -> [ `Calls f ]
+    | Call { func = { kind = Var f; _ }; _ } -> [ `Calls f ]
     | _ -> []
   in
   match e.kind with Fn _ -> [] | _ -> own @ List.concat_map before_waiting (children e)
@@ -498,11 +497,6 @@ let rename f ?(call = Fun.id) ?(bound = []) ?(unseen = false) e =
       | Platform p -> Platform { p with native = go' p.native; js = go' p.js }
       | Call { func; args } -> (
           match func.kind with
-          (* A ! added to a call of a local function. *)
-          | Var n
-            when bang n && (not (List.mem n bound)) && List.mem (unbang n) bound ->
-              let func = { func with kind = Var (unbang n); origin = Some "!" } in
-              Call { func; args = List.map go' args }
           | Var n when not (List.mem n bound) ->
               (call { e with kind = Call { func = go' func; args = List.map go' args } })
                 .kind

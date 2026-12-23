@@ -34,10 +34,10 @@ let program =
 |}
 
 (* A view follows the names of all the program's files: here a module's,
-   changed by its own ! function, from the window's handler. *)
+   changed by its own function, from the window's handler. *)
 let steps = {|(ns steps)
 (let n::U32 0)
-(fn step! [] (update! n inc))
+(fn step [] (update! n inc))
 |}
 
 let several =
@@ -45,7 +45,7 @@ let several =
 (let screen @(result/or-stop @(window/open {:title "custom" :width 3 :height 2 :scale 1})
                              window/describe-error))
 (on (window/Frame _ _)
-  (steps/step!)
+  (steps/step)
   (if (= steps/n 3) @(window/close screen) unit))
 (view screen [steps/n])
 |}

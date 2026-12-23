@@ -472,8 +472,8 @@ check("set! changes the page", await until(async () => (await text(".count")) ==
 check("a value the program cannot take is rejected",
   await heard("type error:", ask('(set! total "a lot")')), true);
 check("and the page is unchanged", await state(), ["100", "2"]);
-ask("@(count-by! +)");
-check("a ! function is like a click", await until(async () => (await text(".count")) === "102"), true);
+ask("@(count-by +)");
+check("a function that acts is like a click", await until(async () => (await text(".count")) === "102"), true);
 check("what goes wrong is a value", await heard('(Err "no") : (Result a String)',
   ask('@(task/succeed (Err "no"))')), true);
 check("result/or-stop ends the submission with the error",
@@ -500,7 +500,7 @@ check("saving the file brings its own back", await until(async () => (await text
 check("with the state", await state(), ["102", "3"]);
 check("and its own definitions", await text(".error"), null);
 check("the REPL goes on with the new code", await heard('"total 102" : String',
-  ask('(fn shown! [] (str "total " total))\n(shown!)')), true);
+  ask('(let shown (str "total " total))\nshown')), true);
 
 // A type a macro writes changes when its file is saved.
 console.log("changing types:");
@@ -528,14 +528,14 @@ const typed = (value, type) => `${value} : ${type}`;
 check("the file leaves it open", await heard(typed("{:lines [], :picked None}",
   "{:lines [?model], :picked (Option ?model1)}"), ask("model")), true);
 ask('(set! model :lines ["from the prompt"])');
-ask("(pick! 1)");
+ask("(pick 1)");
 check("the prompt fixes it", await heard(typed('{:lines ["from the prompt"], :picked (Some 1)}',
   "{:lines [String], :picked (Option Int)}"), ask("model")), true);
 since = rewrite(openVas, "(let model", "\n(let model");
 check("saving the file keeps it", await heard("open.vas: reloaded, state kept", since), true);
 check("as the prompt fixed it", await heard(typed('{:lines ["from the prompt"], :picked (Some 1)}',
   "{:lines [String], :picked (Option Int)}"), ask("model")), true);
-since = rewrite(openVas, "(Some n)))", "(Some n)))\n(fn total! [] (sum (:lines model)))");
+since = rewrite(openVas, "(Some n)))", "(Some n)))\n(fn add [] (update! model :lines #(conj % 1)))");
 check("a file that fixes it otherwise starts the page again",
   await heard("open.vas: started again, because `model` changed type", since), true);
 await heard("page connected", since);
@@ -555,7 +555,7 @@ const totalIs = (shown) => until(async () => (await total()) === shown);
 check("the module loads from beside the page", await total(), "total 0");
 await click("Buy");
 await click("Buy");
-check("the view follows the module's names, changed by its ! function",
+check("the view follows the module's names, changed by its function",
   await total(), "total 6");
 ask('(set! cart/items [{:name "cake" :price 5}])');
 check("and by the prompt", await totalIs("total 5"), true);
@@ -578,14 +578,14 @@ check("and keeps running", await total(), "total $6");
 since = rewrite(cartVas, "(fn total [items tax]", "(fn total [items]");
 check("fixing it starts the page again", await heard(restarted, since), true);
 await heard("page connected", since);
-since = rewrite(mainVas, "(on Empty (cart/clear!))", "(on Empty (set! cart/items []))");
+since = rewrite(mainVas, "(on Empty (cart/clear))", "(on Empty (set! cart/items []))");
 check("another file cannot change the module's names",
   await heard("type error: `cart/items` changes only in its own file", since), true);
-since = rewrite(mainVas, "(on Empty (set! cart/items []))", "(on Empty (cart/clear!))");
+since = rewrite(mainVas, "(on Empty (set! cart/items []))", "(on Empty (cart/clear))");
 await heard("main.vas: reloaded", since);
 await click("Buy");
 await click("Empty");
-check("it calls one of the module's ! functions", await total(), "total $0");
+check("it calls the module's functions, which change them", await total(), "total $0");
 
 // A save restarts the values computed from a line that changed, through the
 // functions that read them; a saved module starts the page again.
@@ -820,7 +820,7 @@ await open("/fixtures/platform/index.html");
 await heard("page connected", since);
 const saysPage = (shown) => until(async () => (await text("#app")) === shown);
 check("the page runs its own clauses", await saysPage("page 0"), true);
-ask("@(save! 7)");
+ask("@(save 7)");
 check("from the prompt too", await saysPage("page 7"), true);
 check("which reads what it saved", await heard('"7" : String', ask("@(saved)")), true);
 check("which has no native name",

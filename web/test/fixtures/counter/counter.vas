@@ -34,15 +34,15 @@
                 (Err "The step must be greater than zero."))]
     [None     (Err "The step must be a whole number.")]))
 
-(fn count-by! [op]
+(fn count-by [op]
   (match (parse-step step-text)
     [(Err _) unit]
     [(Ok step)
-     (set! total (op total step))
-     @(save total)]))
+    (set! total (op total step))
+    @(save total)]))
 
-(on Increment @(count-by! +))
-(on Decrement @(count-by! -))
+(on Increment @(count-by +))
+(on Decrement @(count-by -))
 (on Reset
   (set! total 0)
   @(save total))

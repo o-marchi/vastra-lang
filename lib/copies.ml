@@ -892,16 +892,8 @@ let top ~global ~state ~key ~line ~text (t : top) =
         in
         let st = see_all st func.span f in
         let st, v = apply ~types:(List.map typed args) st e.span s f vs names in
-        (* A function whose name ends in ! may read and change the state, as may
-           one given a ! function, with the ! at the call. One of the file's
-           whose type nothing made act only reads it. *)
-        let changes =
-          match (func.kind, typed func) with
-          | Var _, Some (Fun (_, _, (Con ("plain", []) | Var _))) when local = None ->
-              false
-          | Var x, _ -> String.ends_with ~suffix:"!" x || func.origin = Some "!"
-          | _ -> false
-        in
+        (* A call that acts may read and change the state. *)
+        let changes = !(e.acts) <> Never in
         if changes && !own then (checkpoint ~writes:true st e.span (may_change e.span), v)
         else (
           if changes then inside_changes := true;

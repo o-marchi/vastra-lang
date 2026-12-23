@@ -215,12 +215,10 @@ let opened = ref None (* the last result's source and value, for Ctrl+O *)
 
 (* The newest result while it may change: kept in the live area and
    asked for again each second, then printed as it last was when the next
-   submission comes. Only a quick one with no call that acts (!) and no task
-   run (@), so that asking again does nothing else. *)
+   submission comes. Only a quick one, for which asking again does nothing else. *)
 type held = { source : string; mutable rows : Look.cell list list; mutable asked : float }
 
 let held = ref None
-let settles source = not (String.contains source '!' || String.contains source '@')
 
 let freeze () =
   Option.iter (fun h -> Screen.print (h.rows @ [ [] ])) !held;
@@ -610,7 +608,7 @@ let refresh_watch respond =
   List.iter
     (fun w ->
       later
-        (fun () -> respond "peek" w.expr)
+        (fun () -> respond "again" w.expr)
         (fun parts ->
           (match parts with
           | [ Session.Outcome (Evaluated { value; _ }) ] -> (
@@ -622,24 +620,24 @@ let refresh_watch respond =
           w.parts <- parts))
     !watching
 
-(* :watch EXPR again stops it. Asking again must do nothing else, so an
-   expression that acts (!) or runs a task (@) is refused. *)
+(* :watch EXPR again stops it. *)
 let watch respond expr =
   let expr = String.trim expr in
   let was = List.exists (fun w -> w.expr = expr) !watching in
-  if not (was || settles expr) then
-    let why =
-      "only an expression with no ! and no @ can be watched:"
-      ^ " asking again must do nothing else"
-    in
-    Screen.print [ cross () @ Look.text (ink ()) why; [] ]
-  else (
-    watching :=
-      if was then List.filter (fun w -> w.expr <> expr) !watching
-      else !watching @ [ { expr; parts = []; changed = false } ];
-    if not was then refresh_watch respond;
-    let said = (if was then "no longer watching " else "watching ") ^ expr in
-    Screen.print [ Area.indent @ Look.text (muted ()) said; [] ])
+  let say text = Screen.print [ Area.indent @ Look.text (muted ()) text; [] ] in
+  if was then (
+    watching := List.filter (fun w -> w.expr <> expr) !watching;
+    say ("no longer watching " ^ expr))
+  else
+    later
+      (fun () -> respond "again" expr)
+      (function
+        | [ (Session.Problem p as part) ] when part = Session.not_asked ->
+            Screen.print [ cross () @ Look.text (ink ()) p.message; [] ]
+        | _ ->
+            watching := !watching @ [ { expr; parts = []; changed = false } ];
+            refresh_watch respond;
+            say ("watching " ^ expr))
 
 (* The answer to submission [id], unless Ctrl+C stopped waiting for it. *)
 let finish respond id source parts =
@@ -659,7 +657,7 @@ let finish respond id source parts =
         else r
       in
       (match parts with
-      | [ Outcome (Evaluated _) ] when elapsed < 0.2 && settles source && List.length rows <= 8 ->
+      | [ Outcome (Evaluated _) ] when elapsed < 0.2 && List.length rows <= 8 ->
           held := Some { source; rows; asked = Unix.gettimeofday () }
       | _ -> Screen.print (List.mapi took rows @ [ [] ]));
       refresh_watch respond
@@ -671,9 +669,10 @@ let refresh_held respond now =
   | Some h when !busy = None && now -. h.asked > 1. ->
       h.asked <- now;
       later
-        (fun () -> respond "peek" h.source)
+        (fun () -> respond "again" h.source)
         (fun parts ->
           match (!held, parts) with
+          | Some h', [ part ] when h' == h && part = Session.not_asked -> freeze ()
           | Some h', [ (Session.Outcome (Evaluated _) as o) ] when h' == h ->
               h.rows <- part_rows h.source o
           | _ -> ())

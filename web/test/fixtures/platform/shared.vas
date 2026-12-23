@@ -2,10 +2,10 @@
                      [vastra.storage :as storage]
                      [terminal :as terminal]))
 (let width 0)
-(fn save! [n]
+(fn save [n]
   (platform
     [:js     (let _ @(storage/write "width" (str n)))
-             (set! width n)]
+            (set! width n)]
     [:native (set! width (terminal/wider n))]))
 (fn saved []
   (platform [:js     (match @(storage/read "width") [(Ok (Some s)) s] [_ "none"])]

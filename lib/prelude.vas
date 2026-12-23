@@ -94,7 +94,7 @@
 ; A vector the build never copies; it takes v as a write does.
 (native buffer (Fn [a] (Buffer a)))
 ; These call their function once for each element, in order, so they take an
-; action, and act when it does: (map hit! enemies).
+; action, and act when it does: (map hit enemies).
 (native map (Fn (Fn! a b) [a] [b]))
 (native map-indexed (Fn (Fn! Int a b) [a] [b]))
 (native filter (Fn (Fn! a Bool) [a] [a]))
@@ -217,7 +217,7 @@
 (native macro/later-dropping (Fn (Task Unit) (Task Running)))
 ; Stops a running task where it waits: it never goes on, and its later clauses
 ; never run. Stopping one that has ended does nothing.
-(native stop! (Fn! Running Unit))
+(native stop (Fn! Running Unit))
 ; A running task that has ended, for a name to start with.
 (native task/ended Running)
 ; Parallel work is pure code: these give what map and filter give, and a

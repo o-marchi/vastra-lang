@@ -13,7 +13,7 @@
 (let waiting urls)
 (let results ["waiting"])
 
-(fn fetch! [url]
+(fn fetch [url]
   (let result @(http/get-text url))
   (update! waiting (fn [left] (remove (fn [u] (= u url)) left)))
   result)
@@ -27,7 +27,7 @@
   (html/element "ul" [(html/class class)] (map (fn [t] (html [:li (html/text t)])) texts)))
 
 (let _
-  @(later (task/concurrent (map fetch! urls))
+  @(later (task/concurrent (map fetch urls))
     [answers::[(Result String http/Error)] (set! results (map describe answers))]))
 
 (view "#app" (html [:div (items "waiting" waiting) (items "results" results)]))

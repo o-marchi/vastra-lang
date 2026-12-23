@@ -9,16 +9,16 @@
 (let greeting "")
 (let area 0)
 
-(fn start! []
+(fn start []
   (with [hello::String @(js/call greet "printed")
-         a::Int        @(shapes.area 3 4)]
+        a::Int        @(shapes.area 3 4)]
     [Ok
-     (set! greeting hello)
-     (set! area a)]
+    (set! greeting hello)
+    (set! area a)]
     [(Err why) unit]))
 
 (let _
-  @(later (start!)))
+  @(later (start)))
 
 (view "#app"
   (html [:main

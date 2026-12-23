@@ -26,7 +26,7 @@ let special_forms =
     "view";
     "set!";
     "update!";
-    "send!";
+    "send";
     "ns";
     "quote";
     "quasiquote";
@@ -107,6 +107,17 @@ let is_upper name =
   in
   base <> "" && base.[0] >= 'A' && base.[0] <= 'Z'
 
+(* What a call does is in its type, so no name but set! and update! ends in !. *)
+let no_bang name span =
+  if bang name then
+    let edit text = if text = name then Some (unbang name) else None in
+    let d =
+      syntax ~why:"set-names" span
+        (Printf.sprintf
+           "`%s` cannot be used as a name: only set! and update! end in !" name)
+    in
+    Diagnostic.fail (if name = "!" then d else Diagnostic.fix (Edit (span, edit)) d)
+
 let check_variable name span =
   if name = "nil" then
     Diagnostic.fail
@@ -120,7 +131,8 @@ let check_variable name span =
     Diagnostic.fail
       (syntax ~why:"not-a-value" span
         (Printf.sprintf "`%s` is a macro and cannot be used as a value" name)
-      |> Diagnostic.note (Printf.sprintf "call it directly, as in (%s ...)" name))
+      |> Diagnostic.note (Printf.sprintf "call it directly, as in (%s ...)" name));
+  no_bang name span
 
 (* A name with dots, as window.innerWidth, reaches into the JavaScript value named
    before them: that name, and the ones after. *)
@@ -166,6 +178,7 @@ let binding (node : Reader.node) =
         "start the name with a lowercase letter"
   | Symbol name ->
       no_dot node.span name;
+      no_bang name node.span;
       name_at name node.span
   | List [ { form = Symbol "::"; _ }; _; _ ] -> misplaced_type node
   | _ -> fail node.span "expected a name (a symbol) here"
@@ -265,6 +278,10 @@ let is_ok (clause : Reader.node) =
 let is_name (node : Reader.node) =
   match node.form with Symbol n -> n <> "_" && not (is_upper n) | _ -> false
 
+let only_asks =
+  "it runs for values its clause doesn't take: do this before the match, or in the \
+   clause's lines"
+
 (* A clause of a match that starts with an operation, as (> v 3): a condition,
    whose clause takes the values it is true of. *)
 let is_condition (node : Reader.node) =
@@ -345,31 +362,11 @@ let no_clauses (form : Reader.node) =
     "a value that may fail is unwrapped with match, or with with for several steps: \
      (match (parse-age text) [(Ok age) age] [(Err why) 0])"
 
-(* A call on a line, of [called], is most often a task that needs its @. *)
-let nothing span called =
-  let d =
-    syntax ~why:"body-lines" span "this line does nothing: its value is not used"
-    |> Diagnostic.note
-         "a body's last form gives its value; the lines before it name values with let, \
-          and change them with set!"
-  in
-  Diagnostic.fail
-    (match called with
-    | Some f when f = "later" || not (List.mem f special_forms) ->
-        Diagnostic.note
-          "a task on a line runs with @ before it: @(console/print \"hi\")" d
-    | _ -> d)
-
-let head (form : Reader.node) =
-  match form.form with List ({ form = Symbol f; _ } :: _) -> Some f | _ -> None
-
-(* Whether [node] has a ! in it, as a function that acts does. *)
-let rec has_bang (node : Reader.node) =
-  match node.form with
-  | Symbol s -> bang s
-  | List items | Vector items -> List.exists has_bang items
-  | Map entries -> List.exists (fun (_, v) -> has_bang v) entries
-  | _ -> false
+(* A line that does nothing. Infer finds the calls that do. *)
+let nothing span =
+  fail_usage ~why:"body-lines" span "this line does nothing: its value is not used"
+    "a body's last form gives its value; the lines before it name values with let, and \
+     change them with set!"
 
 (* A change that no later line reads does nothing. Infer checks a set! line's,
    after what a function holds of it. *)
@@ -424,9 +421,9 @@ let rec analyze (node : Reader.node) : expr =
       expression_body node.span what [] rest
   | List ({ form = Symbol "later"; _ } :: rest) -> analyze (later node rest)
   | List ({ form = Symbol "with"; _ } :: rest) -> with_ node rest
-  | List [ { form = Symbol "send!"; _ }; message ] -> make (Send (analyze message))
-  | List ({ form = Symbol "send!"; _ } :: _) ->
-      fail_usage node.span "send! takes one message" "for example: (send! (Tick now))"
+  | List [ { form = Symbol "send"; _ }; message ] -> make (Send (analyze message))
+  | List ({ form = Symbol "send"; _ } :: _) ->
+      fail_usage node.span "send takes one message" "for example: (send (Tick now))"
   | List ({ form = Symbol "par/let"; _ } :: rest) ->
       make (scoped (fun () -> par_let node.span rest))
   | List ({ form = Symbol "if"; _ } :: rest) -> make (if_ node.span rest)
@@ -652,6 +649,7 @@ and line own (form : Reader.node) =
   in
   (* _ names what isn't wanted: it is never one of the body's names. *)
   let defines (b : binding) = if b.name = "_" then [] else [ b.name ] in
+  let ran () = (named (name_at ran form.span) (analyze form), [], [ ran ]) in
   let fresh (b : binding) =
     if List.mem b.name own && b.name <> "_" then
       fail_usage ~why:"body-lines" b.name_span
@@ -694,15 +692,18 @@ and line own (form : Reader.node) =
         | _ -> d)
   | List ({ form = Symbol ("if" | "cond" | "match" | "platform" | "do"); _ } :: _) ->
       branch_line form
-  (* A line that changes the file's names: a set!, or a call that shows a !, which
-     infer checks does; or one that runs a task and goes on when it ends; or a with,
-     whose steps may. *)
-  | List [ { form = Symbol "await"; _ }; _ ] | List ({ form = Symbol "with"; _ } :: _) ->
-      (named (name_at ran form.span) (analyze form), [], [ ran ])
-  | List ({ form = Symbol f; _ } :: args)
-    when bang f || ((not (List.mem f special_forms)) && List.exists has_bang args) ->
-      (named (name_at ran form.span) (analyze form), [], [ ran ])
-  | _ -> nothing form.span (head form)
+  (* A line that may change the file's names: a set!, a send or a call, which infer
+     checks does; or one that runs a task and goes on when it ends; or a with, whose
+     steps may. *)
+  | List
+      ({ form = Symbol ("await" | "with" | "later" | "send" | "set!" | "update!"); _ }
+      :: _)
+    ->
+      ran ()
+  | List ({ form = Symbol f; _ } :: _) when List.mem f special_forms -> nothing form.span
+  | List ({ form = Keyword _; _ } :: _) -> nothing form.span
+  | List (_ :: _) -> ran ()
+  | _ -> nothing form.span
 
 (* The new value a change gives the name [n]: set!'s, from a value, or
    update!'s, from a function of the old one, with or without a path. *)
@@ -895,7 +896,7 @@ and branch_line (form : Reader.node) =
       if forms = [] then fail form.span "do needs a body";
       let b = lines [] forms in
       join form [ b ] (fun value -> (fst b (value ())).kind)
-  | _ -> nothing form.span (head form)
+  | _ -> nothing form.span
 
 (* The names the branches of a line change: each branch gives them as its
    [value], one name as itself and more in a map, and they are named again
@@ -904,7 +905,7 @@ and join (form : Reader.node) branches build =
   let names = List.fold_left (fun names (_, more) -> merge names more) [] branches in
   let acts = List.mem ran names in
   let names = List.filter (( <> ) ran) names in
-  if names = [] && not acts then nothing form.span (head form);
+  if names = [] && not acts then nothing form.span;
   let made kind = fresh ?origin:form.origin form.span kind in
   let var n = made (Var n) in
   let value () =
@@ -1085,8 +1086,7 @@ and condition (node : Reader.node) =
   if acts e then
     fail_usage ~why:"matching-types" node.span
       "a condition only asks: it can't wait or change anything"
-      "it runs for values its clause doesn't take: do this before the match, or in the \
-       clause's lines"
+      only_asks
   else e
 
 (* The clauses of a match, cond, platform, with or later, each [pattern line ...]:
@@ -1216,6 +1216,7 @@ let type_name (node : Reader.node) =
         (Printf.sprintf "`%s` is how a function's type is written" name)
   | Symbol name when is_upper name ->
       no_dot node.span name;
+      no_bang name node.span;
       name_at name node.span
   | _ ->
       fail_usage node.span "a type name must start with an uppercase letter"
@@ -1398,7 +1399,9 @@ let ns (node : Reader.node) (rest : Reader.node list) =
       | { form = Keyword "refer"; _ } :: { form = Vector names; _ } :: more ->
           let name (n : Reader.node) =
             match n.form with
-            | Symbol s -> s
+            | Symbol s ->
+                no_bang s n.span;
+                s
             | _ -> fail ~why:"modules" n.span "expected a name to refer"
           in
           options { r with refer = r.refer @ List.map name names } more
@@ -1417,8 +1420,10 @@ let ns (node : Reader.node) (rest : Reader.node list) =
     match node.form with
     | Vector [ ({ form = Symbol local; _ } as n); { form = Str spec; _ } ]
       when dotted n.span local = None ->
+        no_bang local n.span;
         { local; spec = Some spec; import_at = node.span }
     | Symbol local when dotted node.span local = None ->
+        no_bang local node.span;
         { local; spec = None; import_at = node.span }
     | _ ->
         fail_usage ~why:"modules" node.span "expected a name, or [name \"module\"]"

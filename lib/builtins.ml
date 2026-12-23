@@ -167,7 +167,7 @@ let race_tasks tasks k =
                   within outer (fun () -> k result)))))
     tasks
 
-(* later: the task runs in a running of its own, which only stop! or the
+(* later: the task runs in a running of its own, which only `stop` or the
    program's end stops. When it ends, the handler gets its value and
    runs as the program's, as a handler does. *)
 let later task handler =
@@ -563,11 +563,11 @@ let all =
                   Diagnostic.fail (Diagnostic.make Runtime Diagnostic.nowhere why)
               | _ -> wrong "result/or-stop")
       | _ -> wrong "result/or-stop");
-    fn "stop!" (function
+    fn "stop" (function
       | [ Running r ] ->
           stop r;
           Unit
-      | _ -> wrong "stop!");
+      | _ -> wrong "stop");
     ("task/ended", Running { stopped = true; waits = Hashtbl.create 0 });
     (* Files, the console and the command line (modules vastra.file, vastra.console, vastra.cli). *)
     fn "vastra.file/read-text" (function

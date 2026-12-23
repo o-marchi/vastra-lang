@@ -448,7 +448,8 @@ let typed_answer page vas request arg =
     | Some i -> String.sub request i (String.length request - i)
     | None -> ""
   in
-  let peek = String.starts_with ~prefix:"peek" request in
+  let again = request = "again" in
+  let peek = again || String.starts_with ~prefix:"peek" request in
   let problem = function Session.Problem _ -> true | _ -> false in
   let checked =
     Mutex.protect checking (fun () ->
@@ -457,7 +458,8 @@ let typed_answer page vas request arg =
             let s = l.session in
             let state = s.state in
             (* Checked as a peek: what becomes *1 waits for the page's answer. *)
-            let parts = Session.respond s ("peek" ^ width) arg in
+            let asked = if again then request else "peek" ^ width in
+            let parts = Session.respond s asked arg in
             let asked = (s.results, (if peek then [] else s.notes), s.changed) in
             if List.exists problem parts then Error parts
             else
@@ -504,7 +506,7 @@ let printed_answer page vas request arg =
   let session () = Option.map (fun l -> l.session) (Hashtbl.find_opt lives vas) in
   let unknown = [ Session.refused "this page's program is not known yet" ] in
   match List.hd (String.split_on_char ' ' request) with
-  | "eval" | "peek" -> typed_answer page vas request arg
+  | "eval" | "peek" | "again" -> typed_answer page vas request arg
   | "dir" ->
       let names =
         Mutex.protect checking (fun () ->

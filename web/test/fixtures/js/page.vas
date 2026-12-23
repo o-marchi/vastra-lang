@@ -25,29 +25,29 @@
 
 (js/receive Msg [(Err why) (set! problem why)])
 
-(fn clicked! [] (set! clicks (inc clicks)))
-(fn detailed! [event] (set! problem (:detail event)))
+(fn clicked [] (set! clicks (inc clicks)))
+(fn detailed [event] (set! problem (:detail event)))
 
-(fn problem! [why] (set! greeting (js/describe-error why)))
+(fn failed [why] (set! greeting (js/describe-error why)))
 
-(fn start! []
+(fn start []
   (let detail
-    (js/callback detailed! [event::{:detail String}] [(Err why) (set! problem why)]))
+    (js/callback detailed [event::{:detail String}] [(Err why) (set! problem why)]))
   (let picks (js/message Picked [(Err why) (set! problem why)]))
   (with [hello::String @(js/call greet "page")
-         a::Int        @(shapes.area 3 4)
-         button        @(document.getElementById "plain")
-         _             @(button.addEventListener "click" (js/callback clicked! []))
-         misfit        @(document.getElementById "misfit")
-         _             @(misfit.addEventListener "click" detail)
-         _             @(js/set window.pick picks)]
+        a::Int        @(shapes.area 3 4)
+        button        @(document.getElementById "plain")
+        _             @(button.addEventListener "click" (js/callback clicked []))
+        misfit        @(document.getElementById "misfit")
+        _             @(misfit.addEventListener "click" detail)
+        _             @(js/set window.pick picks)]
     [Ok
-     (set! greeting hello)
-     (set! area a)]
-    [(Err why) (problem! why)]))
+    (set! greeting hello)
+    (set! area a)]
+    [(Err why) (failed why)]))
 
 (let _
-  @(later (start!)))
+  @(later (start)))
 
 (view "#app"
   (html [:div

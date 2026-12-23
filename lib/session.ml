@@ -95,6 +95,7 @@ type t = {
       (* the one being loaded is the other platform's: it is checked, and is not in
          the program *)
   mutable splits : bool; (* whether the code checked so far has a platform in it *)
+  mutable acts : bool; (* whether an expression checked since acts, or runs a task *)
   mutable expressions : (string option * string) list;
       (* the text of the user's top-level expressions in the last accepted submission,
          each with the file it is in (None at the prompt) *)
@@ -187,7 +188,7 @@ let own_changes s st (top : Ast.top) =
               (Diagnostic.make ~why:"set-names" Type span
                  (Printf.sprintf "`%s` changes only in its own file" (short st n))
               |> Diagnostic.note (Printf.sprintf "it is defined at %s:%d" owner line)
-              |> Diagnostic.note "call one of that file's ! functions to change it")
+              |> Diagnostic.note "call one of that file's functions to change it")
         | _ -> ())
     | _ -> ());
     List.iter go (Ast.children e)
@@ -311,6 +312,11 @@ let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
   own_changes s st top;
+  (Infer.definition :=
+     fun f ->
+       match Env.find_opt f st.defs with
+       | Some { top = Def { value; _ }; _ } -> Some value
+       | _ -> None);
   let scheme, env =
     Infer.check_expr ~disputed:s.disputed ~platform:s.platform
       ~use:(use st top text at) st.env top
@@ -329,12 +335,6 @@ let operator st (call : Ast.expr) =
       match Env.find_opt op st.defs with
       | Some { user = true; _ } -> call
       | _ -> Analyze.operator op call)
-  (* A ! added to a call of a function that acts through what it is given. *)
-  | Call ({ func = { kind = Var n; _ } as func; _ } as c)
-    when Ast.bang n && (not (defined st n)) && defined st (resolve st (Ast.unbang n)) ->
-      let plain = resolve st (Ast.unbang n) in
-      let func = { func with kind = Var plain; origin = Some "!" } in
-      { call with kind = Call { c with func } }
   | _ -> call
 
 let resolve_top st (top : Ast.top) : Ast.top =
@@ -1174,7 +1174,9 @@ and run_top s st text node top =
   | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
   | Expr e when only_checked s || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
-      dropped s st scheme node.span ~runs:(match e.kind with Run _ -> true | _ -> false);
+      let runs = match e.kind with Run _ -> true | _ -> false in
+      dropped s st scheme node.span ~runs;
+      if runs || Ast.acts e then s.acts <- true;
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
       ( st,
@@ -1447,7 +1449,10 @@ and run_nodes s st source nodes =
           s.trace <- Option.map (List.map ended) s.trace
       | _ -> ())
     !stood_in;
-  ({ !st with ahead = outer }, List.rev_map (fun i -> Option.get outcomes.(i)) !ran)
+  let env = !st.env in
+  List.iter (fun check -> check env) (List.rev env.undecided);
+  let st = { !st with ahead = outer; env = { env with undecided = [] } } in
+  (st, List.rev_map (fun i -> Option.get outcomes.(i)) !ran)
 
 (* An ES module, or what the platform has, named in this module as a js/Value. *)
 and import s st (i : Ast.import) =
@@ -1760,23 +1765,27 @@ let one_match s st file =
         match p.pat with PCtor (k, _) -> k = c | PWild | PVar _ -> true | _ -> false)
       ons
   in
-  let rec sends seen e =
-    List.concat_map
-      (function
-        | `Sends c -> [ c ]
-        | `Calls f when not (List.mem f seen) -> (
-            match Env.find_opt f st.defs with
-            | Some { top = Def { value = { kind = Fn l; _ }; _ }; _ } ->
-                sends (f :: seen) l.body
-            | _ -> [])
-        | `Calls _ -> [])
-      (Ast.before_waiting e)
+  let sends e =
+    let seen = Hashtbl.create 8 in
+    let rec go e =
+      List.concat_map
+        (function
+          | `Sends c -> [ c ]
+          | `Calls f when not (Hashtbl.mem seen f) -> (
+              Hashtbl.add seen f ();
+              match Env.find_opt f st.defs with
+              | Some { top = Def { value = { kind = Fn l; _ }; _ }; _ } -> go l.body
+              | _ -> [])
+          | `Calls _ -> [])
+        (Ast.before_waiting e)
+    in
+    go e
   in
   let next i =
     let _, h, _ = List.nth ons i in
     List.filter_map
       (fun c -> Option.map (fun j -> (c, j)) (taker c))
-      (Option.fold (Ast.handler_body h) ~none:[] ~some:(sends []))
+      (Option.fold (Ast.handler_body h) ~none:[] ~some:sends)
   in
   let name i =
     match (let p, _, _ = List.nth ons i in p.pat) with
@@ -1963,6 +1972,7 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       check_only = false;
       definitions_only = false;
       elsewhere = false;
+      acts = false;
       expressions = [];
       file = None;
       source = "";
@@ -2211,6 +2221,12 @@ type part = Outcome of outcome | Problem of problem | Note of string | Output of
 let refused message =
   Problem { label = ""; message; start = 0; stop = 0; notes = []; text = message }
 
+(* What the REPL asks for again by itself, watched or shown last, only reads. *)
+let not_asked =
+  refused
+    "only an expression that changes nothing and runs no task can be watched: asking \
+     again must do nothing else"
+
 let problem source (d : Diagnostic.t) =
   let here = d.file = None && d.span.start >= 0 in
   Problem
@@ -2230,7 +2246,7 @@ let text = function
 
 (* A REPL request: the same whether the session is here or in a web page.
    A request may end with the width to lay what it shows out for: "eval 100". *)
-let respond s request arg =
+let rec respond s request arg =
   (* A Ctrl+C is for what was running when it came. *)
   Atomic.set Eval.stop false;
   let request, width =
@@ -2255,6 +2271,10 @@ let respond s request arg =
       match eval_source s arg with
       | Ok outcomes -> List.map (fun o -> Outcome o) outcomes
       | Error d -> [ problem arg d ])
+  | "again" ->
+      s.acts <- false;
+      ignore (check s arg);
+      if s.acts then [ not_asked ] else respond s "peek" arg
   | "check" -> (
       match check s arg with
       | Ok outcomes -> List.map (fun o -> Outcome o) outcomes

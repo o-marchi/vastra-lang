@@ -38,10 +38,9 @@ let reserved =
     "yield"; "await"; "import"; "export"; "super"; "null"; "true"; "false"; "try";
     "catch"; "finally"; "throw"; "while"; "break"; "continue"; "enum"; "static" ]
 
-(* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, count-by! → countBy_:
-   a ! is a _, as other signs are, so index! and index stay apart. Signs that
-   would leave nothing, or one sign for another, are words: f+, f*, f- and f/
-   are fPlus, f_, fMinus and fSlash. *)
+(* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, as other signs are a _.
+   Signs that would leave nothing, or one sign for another, are words: f+, f*, f-
+   and f/ are fPlus, f_, fMinus and fSlash. *)
 let camel name =
   let question = String.ends_with ~suffix:"?" name in
   let name = if question then String.sub name 0 (String.length name - 1) else name in
@@ -577,7 +576,7 @@ let program ~show ?(typed = []) ?entry path source =
   let writes_here (e : expr) =
     match e.kind with
     | Set _ | Update _ | Change _ | Send _ | Run _ | Await _ | Task_of _ -> true
-    | Call { func = { kind = Var f; _ }; _ } -> String.ends_with ~suffix:"!" f || gives_task f
+    | Call { func; _ } -> !(e.acts) <> Never || (match func.kind with Var f -> gives_task f | _ -> false)
     | _ -> false
   in
   let rec writes e = writes_here e || List.exists writes (Ast.children e) in
@@ -594,8 +593,7 @@ let program ~show ?(typed = []) ?entry path source =
       if !live_page then Hashtbl.create 1
       else
         small_functions entries ~eligible:(fun n ->
-            Hashtbl.mem own n && Hashtbl.find_opt how n <> Some Compile.Cell && (not (gives_task n))
-            && not (String.ends_with ~suffix:"!" n))
+            Hashtbl.mem own n && Hashtbl.find_opt how n <> Some Compile.Cell && not (gives_task n))
     in
     let written scope e = floated ~writes ~touches (inline small [] scope e) in
     List.map
@@ -707,7 +705,7 @@ let program ~show ?(typed = []) ?entry path source =
     List.iter (fun (n, _, _) -> Hashtbl.replace bouncy n ()) fresh;
     if fresh <> [] then settle_bouncy ()
   in
-  (* A name given its value by a call, as (let jump-twice! (twice jump!)) is,
+  (* A name given its value by a call, as (let jump-twice (twice jump)) is,
      holds whatever the call made: a function that may hand a call back. *)
   List.iter
     (fun (top, _, _) ->

@@ -29,7 +29,7 @@ type t =
   | Global of t ref * Ast.num list
     (* a global function used as a value: its cell, and the types it is used
        at. Calls run the cell's current definition, whose type never changes. *)
-  | Running of running (* a task later started, which stop! stops *)
+  | Running of running (* a task later started, which `stop` stops *)
 
 (* [name] is set by def/defn: the function can call itself by it. Closures do
    not capture global names: those are looked up when used (late binding), in
@@ -132,7 +132,7 @@ let same_place a b = match (a, b) with Str x, Str y -> x = y | _ -> a == b
 (* Set by the evaluator, so built-ins can call functions they are given. *)
 let apply : (t -> t list -> t) ref = ref (fun _ _ -> raise (Internal "apply is not set"))
 
-(* The messages send! gave, which wait for the handler running to end. *)
+(* The messages `send` gave, which wait for the handler running to end. *)
 let outbox : t Queue.t = Queue.create ()
 
 (* Gives [event] to the first handler that takes it, as one match does, and
