@@ -83,15 +83,18 @@ let sorted compare a =
   Array.stable_sort compare b;
   b
 
-let quot_int a b = if Z.equal b Z.zero then none else some (Int (Z.div a b))
+let quot_int a b = if Z.equal b Z.zero then none else some (Int (Z.ediv a b))
 let mod_int a b = if Z.equal b Z.zero then none else some (Int (Z.erem a b))
-let quot_fixed f a b = if b = 0 then none else some (fixed_value f (wrap f (a / b)))
+
+let remainder a b =
+  let r = a mod b in
+  if r < 0 then r + abs b else r
+
+let quot_fixed f a b =
+  if b = 0 then none else some (fixed_value f (wrap f ((a - remainder a b) / b)))
 
 let mod_fixed f a b =
-  if b = 0 then none
-  else
-    let r = a mod b in
-    some (fixed_value f (wrap f (if r < 0 then r + abs b else r)))
+  if b = 0 then none else some (fixed_value f (wrap f (remainder a b)))
 
 (* bit/shift-left ([dir] 1) and bit/shift-right ([dir] -1), as Builtins.shift. *)
 let shift_int dir x n =

@@ -1507,7 +1507,7 @@ let program ~show ?(typed = []) ?entry path source =
     | "option/or", [ { kind = Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; ({ kind = Int k; _ } as b) ] }; _ }; _ ]
       when not (Z.equal k Z.zero) ->
         let r = range_of a in
-        if Z.gt k Z.zero && r.lo >= 0. && safe r && (op = "mod" || int32 r) then
+        if Z.gt k Z.zero && if op = "mod" then r.lo >= 0. && safe r else int32 r then
           if op = "mod" then (p "%s %% %s" (go ~level:mul a) (go ~level:(mul + 1) b), mul)
           else (p "Math.floor(%s / %s)" (go ~level:mul a) (go ~level:(mul + 1) b), call)
         else

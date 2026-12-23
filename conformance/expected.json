@@ -1041,7 +1041,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "size : Int\nside : Int\nrow : (Fn Int Int)\ncolumn : (Fn Int Int)\n4 : Int\n-4 : Int\n1019 : Int\n"
+    "stdout": "size : Int\nside : Int\nrow : (Fn Int Int)\ncolumn : (Fn Int Int)\n4 : Int\n-5 : Int\n1019 : Int\n"
   },
   "a-name-holding-a-buffer-shows-it": {
     "exit": 0,
@@ -2037,7 +2037,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "size : Int\nsquares : Int\nwrapped : Int\nunsure : Int\nsquare-of : (Fn Int Int Int)\n[128 121 7 16383 128] : [Int]\nhalf : (Fn integer integer)\n[4 -4 0] : [Int]\n"
+    "stdout": "size : Int\nsquares : Int\nwrapped : Int\nunsure : Int\nsquare-of : (Fn Int Int Int)\n[128 121 7 16383 128] : [Int]\nhalf : (Fn integer integer)\n[4 -5 0] : [Int]\n"
   },
   "an-int-from-a-float-near-2-to-the-31-is-the-same-either-side": {
     "exit": 0,
@@ -4215,19 +4215,31 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "cells : (Fn [Int] a [[Int]])\n[[2 1 -5 2 -17 0] [-2 7 5 1 17 0] [0 0 0 0 0 0] [0 7 0 2 1 0] [147573952589676412928 0 -393530540239137101141 1 -1180591620717411303424 0] [-147573952589676412928 0 393530540239137101141 2 1180591620717411303424 0] [-576460752303423488 0 1537228672809129301 2 4611686018427387904 0] [576460752303423487 7 -1537228672809129301 0 -4611686018427387903 0]] : [[Int]]\n"
+    "stdout": "cells : (Fn [Int] a [[Int]])\n[[2 1 -5 2 -17 0] [-3 7 6 1 17 0] [0 0 0 0 0 0] [-1 7 1 2 1 0] [147573952589676412928 0 -393530540239137101141 1 -1180591620717411303424 0] [-147573952589676412928 0 393530540239137101142 2 1180591620717411303424 0] [-576460752303423488 0 1537228672809129302 2 4611686018427387904 0] [576460752303423487 7 -1537228672809129301 0 -4611686018427387903 0]] : [[Int]]\n"
   },
   "quot-and-mod-by-an-int-kept-from-zero-divide-as-ints": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "cells : (Fn Int [[Int]])\n[[5 -1 5 1 3] [0 -1 0 1 3] [1 0 1 0 3] [2 0 2 0 3] [3 0 3 0 3] [4 0 4 0 3] [5 0 5 0 3] [0 0 0 0 0] [1 0 1 0 1] [2 0 2 0 0] [3 0 3 0 99] [4 0 4 0 0] [5 0 5 0 1] [0 1 0 -1 0] [1 1 1 -1 3]] : [[Int]]\n"
+    "stdout": "cells : (Fn Int [[Int]])\n[[5 -2 5 2 3] [0 -1 0 1 3] [1 -1 1 1 3] [2 -1 2 1 3] [3 -1 3 1 3] [4 -1 4 1 3] [5 -1 5 1 3] [0 0 0 0 0] [1 0 1 0 1] [2 0 2 0 0] [3 0 3 0 99] [4 0 4 0 0] [5 0 5 0 1] [0 1 0 -1 0] [1 1 1 -1 3]] : [[Int]]\n"
+  },
+  "quot-matches-mod-in-every-signed-width": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "both : (Fn integer integer [(Option integer)])\n[(Some -128) (Some 0)] : [(Option I8)]\n[(Some -2) (Some 126)] : [(Option I8)]\n[(Some 3) (Some 2)] : [(Option I16)]\n[(Some -214748365) (Some 2)] : [(Option I32)]\n[(Some 35) (Some 5)] : [(Option U8)]\nrow : (Fn I32 I32)\n[-2 -1 -1 0 1] : [I32]\n"
   },
   "quot-takes-whole-numbers": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: `quot` takes an integer, and this is a Float\n --> quot-takes-whole-numbers.vas:1:7\n  |\n1 | (quot 7.5 2)\n  |       ^^^\n  = in argument 1 of `quot`\n",
     "stdout": ""
+  },
+  "quot-times-the-divisor-plus-the-mod-is-the-number": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "(Some -1) : (Option Int)\n(Some 5) : (Option Int)\n[[(Some -2) (Some 9)] [(Some -1) (Some 0)] [(Some -1) (Some 9)] [(Some 0) (Some 0)] [(Some 0) (Some 9)] [(Some 1) (Some 0)]] : [[(Option Int)]]\n[[(Some -4) (Some 1)] [(Some 4) (Some 1)] [(Some -1) (Some 3)] [(Some 1) (Some 3)] [(Some -7) (Some 0)] [(Some 7) (Some 0)]] : [[(Option Int)]]\nagree? : (Fn integer integer Bool)\nfar : Int\n[[true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true] [true true true true true true]] : [[Bool]]\ncolumn : (Fn integer integer)\n[-2 -1 -1 0 0 1] : [Int]\nleft : (Fn integer [integer] [integer])\n[-2 -1 -1 0 0] : [Int]\n0.0 : Float\n"
   },
   "quote-and-quasiquote": {
     "exit": 0,
@@ -4401,7 +4413,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "day : Int\nhour : (Fn Int Int)\nhalf : (Fn integer integer)\nmix : (Fn integer integer integer)\nspread : (Fn integer Int integer)\n7195 : Int\n100 : Int\n-3 : Int\n-253 : Int\n22271 : Int\n-384 : Int\n737869762948382064640 : Int\n"
+    "stdout": "day : Int\nhour : (Fn Int Int)\nhalf : (Fn integer integer)\nmix : (Fn integer integer integer)\nspread : (Fn integer Int integer)\n7195 : Int\n100 : Int\n-4 : Int\n-253 : Int\n22271 : Int\n-384 : Int\n737869762948382064640 : Int\n"
   },
   "repeat-makes-a-vector": {
     "exit": 0,

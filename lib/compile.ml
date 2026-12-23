@@ -111,6 +111,10 @@ let[@inline] z_index i n =
   if z_small i then (let i = z_int i in if i >= 0 && i < n then i else -1) else -1
 let[@inline] z_to_float a = if z_small a then float_of_int (z_int a) else Z.to_float a
 let[@inline] z_div a k = if z_small a then z_of (z_int a / k) else Z.div a (Z.of_int k)
+(* The quot of a number that may be negative; k isn't 0. *)
+let[@inline] ediv a k = if a < 0 then (a + 1) / k - (if k > 0 then 1 else -1) else a / k
+let[@inline] z_ediv a k =
+  if z_small a then z_of (ediv (z_int a) k) else Z.ediv a (Z.of_int k)
 let[@inline] z_erem a k =
   if z_small a then (let x = z_int a mod k in z_of (if x < 0 then x + abs k else x))
   else Z.erem a (Z.of_int k)
@@ -4111,20 +4115,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     match o.kind with
     | Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; b ] }
       when nonzero (divisor env b) -> (
-        let k = Option.get (divisor env b) in
+        let k = Option.get (divisor env b) and negative = (range a).lo < 0. in
         match (gen env a, gen env b) with
         (* By -1, the smallest int's quotient is past the largest. *)
         | (a, RInt), _ when Z.fits_int k && not (Z.equal k Z.minus_one) ->
-            let f = if op = "mod" then "erem" else "div" in
+            let f =
+              if op = "mod" then "erem" else if negative then "ediv" else "div"
+            in
             Some (p "(z_%s %s (%s))" f a (Z.to_string k), RInt)
         | (a, RInt), _ ->
-            Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "div") a (z k), RInt)
+            Some (p "(Z.%s %s %s)" (if op = "mod" then "erem" else "ediv") a (z k), RInt)
         | (a, RSmall), _ when Z.fits_int k ->
             let x = name "x" and k = Z.to_string k in
             let value =
               if op = "mod" then
                 p "(let %s = %s mod (%s) in if %s < 0 then %s + abs (%s) else %s)"
                   x a k x x k x
+              else if negative then p "(ediv %s (%s))" a k
               else p "(%s / (%s))" a k
             in
             Some (value, RSmall)
@@ -4134,6 +4141,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               if op = "mod" then
                 p "(let %s = %s mod %s in if %s < 0 then %s + abs %s else %s)" x a b x x b
                   x
+              else if negative then p "(ediv %s %s)" a b
               else p "(%s / %s)" a b
             in
             Some (wrap f value, RFixed f)
@@ -4141,12 +4149,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* By an int the ranges keep from 0, and from -1, whose quotient may not fit. *)
     | Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; b ] }
       when (let k = range b in (not k.nan) && (k.lo >= 1. || k.hi <= -2.)) -> (
+        let negative = (range a).lo < 0. in
         match (gen env a, gen env b) with
         | (a, RSmall), (b, RSmall) ->
             let x = name "x" and d = name "d" and m = name "m" in
             let value =
               if op = "mod" then
                 p "let %s = %s mod %s in if %s < 0 then %s + abs %s else %s" m x d m m d m
+              else if negative then p "ediv %s %s" x d
               else p "%s / %s" x d
             in
             Some (p "(let %s = %s in let %s = %s in %s)" x a d b value, RSmall)

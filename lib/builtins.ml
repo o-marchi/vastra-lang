@@ -340,7 +340,7 @@ let all =
       | [ Float x ] -> Float (Float.neg x)
       | [ Fixed (f, x) ] -> Fixed (f, Num.wrap f (Int32.neg x))
       | _ -> wrong "-");
-    int_div "quot" Z.div;
+    int_div "quot" Z.ediv;
     int_div "mod" Z.erem;
     fn "=" (function [ a; b ] -> Bool (Value.equal a b) | _ -> wrong "=");
     compare "<" ( < ) ( < );

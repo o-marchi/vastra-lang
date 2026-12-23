@@ -2649,6 +2649,34 @@ two
 (fn sign [n] (match n [-1 "minus one"] [0 "zero"] [_ "other"]))
 (sign -1)
 
+;;; file: quot-times-the-divisor-plus-the-mod-is-the-number
+(quot -5 10)
+(mod -5 10)
+(map (fn [x] [(quot x 10) (mod x 10)]) [-11 -10 -1 0 9 10])
+(map (fn [d] [(quot -7 d) (mod -7 d)]) [2 -2 10 -10 1 -1])
+(fn agree? [a b]
+  (= a (+ (* b (option/or (quot a b) 0)) (option/or (mod a b) 0))))
+(let far (bit/shift-left 1 70))
+(map (fn [a] (map (fn [b] (agree? a b)) [3 -3 8 -8 far (- far)]))
+  [7 -7 -8 0 far (- far) 9007199254740991 -9007199254740991 -4611686018427387904])
+; Where the build knows the divisor, and what the number may be.
+(fn column [x] (option/or (quot x 16) 0))
+(map column [-17 -16 -1 0 15 16])
+(fn left [i seen]
+  (if (= i 5) seen (left (inc i) (conj seen (option/or (quot (- i 3) 2) 0)))))
+(left 0 [])
+(to-float (option/or (quot 1 -8) 9))
+
+;;; file: quot-matches-mod-in-every-signed-width
+(fn both [a b] [(quot a b) (mod a b)])
+(both (to-i8 -128) -1)
+(both (to-i8 -128) 127)
+(both (to-i16 -7) -3)
+(both (to-i32 -2147483648) 10)
+(both (to-u8 250) 7)
+(fn row [y::I32] (option/or (quot y 8) 0))
+(map row [-9 -8 -1 7 8])
+
 ;;; file: quot-takes-whole-numbers
 (quot 7.5 2)
 

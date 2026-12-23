@@ -223,7 +223,8 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
           Some (within 0. (Float.max (Float.abs k.lo) (Float.abs k.hi) -. 1.))
         else
           let q = divide (range_of a) k in
-          Some { q with lo = Float.trunc q.lo; hi = Float.trunc q.hi }
+          let whole = if k.lo > 0. then Float.floor else Float.ceil in
+          Some { q with lo = whole q.lo; hi = whole q.hi }
     | _ -> None
   in
   let fns = Hashtbl.create 64 in
