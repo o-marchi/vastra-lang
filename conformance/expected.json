@@ -83,6 +83,12 @@
     "stderr": "syntax error: `x` is set here but never read after: this line does nothing\n --> a-change-nothing-reads.vas:2:3\n  |\n2 |   (set! x 2)\n  |   ^^^^^^^^^^\n  = a change is seen by the lines after it in its body\n",
     "stdout": ""
   },
+  "a-changing-name-holds-a-function": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "press : (Fn Int Int)\nswap : (Fn! Unit)\n2 : Int\nunit : Unit\n0 : Int\n"
+  },
   "a-changing-names-type-must-be-known": {
     "exit": 1,
     "mode": "file",
@@ -299,6 +305,12 @@
     "stderr": "",
     "stdout": "table : [Int]\nat : (Fn Float Int)\nupto : (Fn Float Int)\nunder : (Fn Float Int)\nnan : Float\n[10 10 50 50 -2 -2] : [Int]\n[10 -2 50 -1 -2] : [Int]\n[50 -3 10 -2 40] : [Int]\n"
   },
+  "a-fn-goes-where-a-fn!-does": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `presses` takes a [(Fn Int Int)], and this is a [(Fn! Int Int)]\n  | (presses [hit])\n  |          ^^^^^\n  = in argument 1 of `presses`\n  = (Fn Int Int) does not match (Fn! Int Int)\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\ntype error: this changes the file's names, and `par/map` takes a function that changes nothing\n  | (par/map (either inc false) [1 2])\n  |          ^^^^^^^^^^^^^^^^^^\ntype error: at :press: expected (Fn Int Int), found (Fn! Int Int)\n  | (set! kept :press hit)\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = `kept` keeps its type: set! and update! cannot change it\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\ntype error: at :press: expected (Fn Int Int), found (Fn! Int Int)\n  | (let p::Plain b)\n  |               ^\n  = as written: `p::Plain`\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\n",
+    "stdout": "vastra> score : Int\nvastra> hit : (Fn! Int Int)\nvastra> type Button\nvastra> button : (Fn (Fn Int Int) {:press (Fn Int Int)})\nvastra> b : {:press (Fn! Int Int)}\nvastra> 4 : Int\nvastra> either : (Fn (Fn Int Int) Bool (Fn! Int Int))\nvastra> all : (Fn (Fn Int Int) [(Fn! Int Int)])\nvastra> presses : (Fn! [(Fn Int Int)] [Int])\nvastra> [2 0] : [Int]\nvastra> vastra> vastra> vastra> [2 3] : [Int]\nvastra> kept : {:press (Fn Int Int)}\nvastra> unit : Unit\nvastra> vastra> type Plain\nvastra> vastra> vastra> \n"
+  },
   "a-frame-let-go-in-a-branch-is-written-into": {
     "exit": 0,
     "mode": "file",
@@ -418,12 +430,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "twice : (Fn (Fn! a a) a a)\nsquare : (Fn number number)\nkeep : (Fn a a)\npaint : (Fn [a] Int a [a])\neach : (Fn a (Fn! a number a) number a)\n100000000000000000000 : Int\n7 : Int\n9223372037000250000 : Int\n[0 300 600] : [Int]\n[0 1180591620717411303424 2361183241434822606848] : [Int]\n"
-  },
-  "a-function-promised-to-change-nothing-stays-so": {
-    "exit": 0,
-    "mode": "repl",
-    "stderr": "type error: at :press: expected (Fn! Int Int), found (Fn Int Int)\n  | (let b::Button (button inc))\n  |                ^^^^^^^^^^^^\n  = as written: `b::Button`\n  = a Fn stays one where it is passed on: write Fn! in its type\n",
-    "stdout": "vastra> score : Int\nvastra> type Button\nvastra> button : (Fn (Fn Int Int) {:press (Fn Int Int)})\nvastra> vastra> button : (Fn (Fn! Int Int) {:press (Fn Int Int)})\nvastra> b : {:press (Fn! Int Int)}\nvastra> vastra> \n"
   },
   "a-function-reads-a-let-below-it": {
     "exit": 0,

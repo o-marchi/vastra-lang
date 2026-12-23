@@ -660,13 +660,33 @@ score
 (type Fn {:x Int})
 (enum Kind Fn Variable)
 
-;;; repl: a-function-promised-to-change-nothing-stays-so
+;;; repl: a-fn-goes-where-a-fn!-does
 (let score 0)
+(fn hit [points] (set! score (+ score points)) score)
 (type Button {:press (Fn! Int Int)})
 (fn button [f::(Fn Int Int)] {:press f})
 (let b::Button (button inc))
-(fn button [f::(Fn! Int Int)] {:press f})
-(let b::Button (button inc))
+((:press b) 3)
+(fn either [f::(Fn Int Int) hits] (if hits hit f))
+(fn all [f::(Fn Int Int)] [f hit])
+(fn presses [fs::[(Fn Int Int)]] (let gs::[(Fn! Int Int)] fs) (map #(% 1) gs))
+(presses [inc dec])
+; What it holds is still a Fn.
+(presses [hit])
+(par/map (either inc false) [1 2])
+(par/map (:press (button inc)) [1 2])
+(let kept (button inc))
+(set! kept :press dec)
+(set! kept :press hit)
+(type Plain {:press (Fn Int Int)})
+(let p::Plain b)
+
+;;; file: a-changing-name-holds-a-function
+(let press inc)
+(fn swap [] (set! press dec))
+(press 1)
+(swap)
+(press 1)
 
 ;;; file: what-a-function-promises-about-the-functions-it-takes
 map

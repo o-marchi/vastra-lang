@@ -1510,7 +1510,12 @@ let doing c (e : Ast.expr) =
     | _ -> List.find_map (go who) (Ast.children e)
   in
   let called =
-    match e.kind with Var f | Call { func = { kind = Var f; _ }; _ } -> Some f | _ -> None
+    match e.kind with
+    | Var f -> Some f
+    | Call { func = { kind = Var f; _ }; _ }
+      when acting f || not (Env.mem f c.env.vars) ->
+        Some f
+    | _ -> None
   in
   Option.value (go None e) ~default:(says called "changes the file's names")
 
@@ -1678,6 +1683,49 @@ let lookup c (e : Ast.expr) name =
                   and a let before the match names the value"
                  d))
 
+(* [ty] with [change] of whether each function in it acts. One is [given] when it is
+   what another takes; those it is given in turn stay as they are. *)
+let rec kinds c change ?(given = false) ty =
+  let go = kinds c change ~given in
+  match resolve c ty with
+  | Fun (params, ret, action) ->
+      let params =
+        if given then params else List.map (kinds c change ~given:true) params
+      in
+      Fun (params, go ret, change ~given (resolve c action))
+  | Con ((("Vector" | "Buffer" | "Option" | "Result" | "Dict" | "Task") as n), ts) ->
+      Con (n, List.map go ts)
+  | Record row -> Record (go row)
+  | Row_extend (key, t, rest) -> Row_extend (key, go t, go rest)
+  | _ -> ty
+
+(* The type of a value of type [ty] where it is used: a Fn in it goes where a Fn! does,
+   since values don't change, and where it takes a Fn! it may be given a Fn. *)
+let either_kind c ty =
+  let found = ref false in
+  let change ~given action =
+    let either = action = if given then acts else plain in
+    found := !found || either;
+    if either then fresh c else action
+  in
+  let either = kinds c change ty in
+  if !found then either else ty
+
+(* A function that a definition of type [ty] holds or gives, and nothing made act,
+   changes nothing. One that acts when what it takes does shares its variable. *)
+let settle_kinds c ty =
+  let own = ref [] in
+  let note ~given action =
+    (match action with Var v when not given -> own := v :: !own | _ -> ());
+    action
+  in
+  ignore (kinds c note ty);
+  let all = variables_in (deep c ty) and free = quantified c ty in
+  let times v vs = List.length (List.filter (( = ) v) vs) in
+  List.iter
+    (fun v -> if List.mem v free && times v all = times v !own then unify c (Var v) plain)
+    (List.sort_uniq compare !own)
+
 let with_locals c bindings f =
   let saved = c.locals in
   c.locals <- List.rev_append bindings c.locals;
@@ -1756,12 +1804,11 @@ let rec replace_all old updated text =
 (* Type syntax: Int, [a], (Fn a b c), {:key T}. [var] resolves a lowercase name.
    Fn! acts. One [given] to another function may be of either kind, and what takes it
    acts when it does, sharing its variable, unless it runs it [later]; a plain Fn
-   given takes no action. Elsewhere [plain] makes what Fn does. [error] makes a
-   Result's error, where it can be left out. *)
+   given takes no action. [error] makes a Result's error, where it can be left out. *)
 let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
-    ?(plain = fun () -> plain) ?error env var (node : Reader.node) =
+    ?error env var (node : Reader.node) =
   let parse_type ?(given = given) ?(taken = taken) =
-    parse_type ~given ~taken ~later ~plain ?error env var
+    parse_type ~given ~taken ~later ?error env var
   in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
@@ -1816,8 +1863,7 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
             taken := true;
             either ()
         | "Fn!" -> acts
-        | _ when given -> Types.plain
-        | _ -> if !its && not later then either () else plain ()
+        | _ -> if !its && not (given || later) then either () else plain
       in
       Fun (params, parse_type ~taken:(if given then taken else its) result, action)
   | List ({ form = Symbol (("->" | "->!" | "->?") as arrow); span; _ } :: _) ->
@@ -2853,7 +2899,7 @@ and infer_kind c expected (e : Ast.expr) =
       | [], result -> result
       | fields, result -> Fun (fields, result, fresh c))
   | Var name ->
-      let t = lookup c e name in
+      let t = either_kind c (lookup c e name) in
       if name = "vastra.window/open" then
         e.typed <- In_module (Option.value c.env.scope.module_ ~default:"");
       t
@@ -3807,11 +3853,6 @@ let native_scheme ?later env (node : Reader.node) =
         vars := (name, (g, constr)) :: !vars;
         Gen g
   in
-  let functions = ref 0 in
-  let plain () =
-    incr functions;
-    var ("Fn" ^ string_of_int !functions) node.span
-  in
   (* (Told T): what the type written on a let tells the native, else T. *)
   let told = ref None in
   let rec untold (n : Reader.node) =
@@ -3822,12 +3863,12 @@ let native_scheme ?later env (node : Reader.node) =
     | List items -> { n with form = List (List.map untold items) }
     | _ -> n
   in
-  let ty = parse_type ?later ~plain env var (untold node) in
+  let ty = parse_type ?later env var (untold node) in
   let told =
     Option.map
       (fun t ->
         let g = match var "told" node.span with Gen g -> g | _ -> assert false in
-        (g, parse_type ~plain env var t))
+        (g, parse_type env var t))
       !told
   in
   let a = Array.make (List.length !vars) None in
@@ -4251,6 +4292,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   (match top with On { handler; waits; _ } -> handles c env handler ~waits ty | _ -> ());
   settle c;
   c.level <- 0;
+  (match top with Def _ -> settle_kinds c ty | _ -> ());
   let numeric v =
     let k, asks = asks (snd (state c v)) in
     let whole a = (not a.rest) && a.value = Var v in
