@@ -1835,6 +1835,12 @@
     "stderr": "",
     "stdout": "one\ntwo\n3\nfour\nstopped\n"
   },
+  "a-written-fn!-that-takes-no-action": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: this is written with Fn!, but takes only a function that changes nothing\n  | (fn all [f::(Fn! Int Int) xs] (par/map f xs))\n  |             ^^^^^^^^^^^^^\n  = it is used where nothing may change, as by par/map or in a view\n  try: (fn all [f::(Fn Int Int) xs] (par/map f xs))\ntype error: this is written with Fn!, but takes only a function that changes nothing\n  | (fn all [button::{:press (Fn! Int Int) | _} xs] (par/map (:press button) xs))\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it is used where nothing may change, as by par/map or in a view\n  try: (fn all [button::{:press (Fn Int Int) | _} xs] (par/map (:press button) xs))\ntype error: this is written with Fn!, but takes only a function that changes nothing\n  | (let all::(Fn (Fn! Int Int) [Int] [Int]) par/map)\n  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it is used where nothing may change, as by par/map or in a view\n  try: (let all::(Fn (Fn Int Int) [Int] [Int]) par/map)\ntype error: this is written with Fn!, but takes only a function that changes nothing\n  | (fn size [test::(Fn! Int Bool) v] (match v [(test v) \"yes\"] [_ \"no\"]))\n  |                 ^^^^^^^^^^^^^^\n  = it is used where nothing may change, as by par/map or in a view\n  try: (fn size [test::(Fn Int Bool) v] (match v [(test v) \"yes\"] [_ \"no\"]))\n",
+    "stdout": "vastra> vastra> vastra> vastra> vastra> all : (Fn (Fn! Int Int) [Int] [Int])\nvastra> vastra> [2 0] : [Int]\nvastra> vastra> \n"
+  },
   "a-written-type-is-only-for-its-own-value": {
     "exit": 0,
     "mode": "file",

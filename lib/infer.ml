@@ -1737,6 +1737,10 @@ let signature env key =
           (Env.find ty env.types).ctors)
       (Env.find_opt key env.ctors)
 
+let rec replace_all old updated text =
+  Option.fold (Diagnostic.replace_word old updated text) ~none:text
+    ~some:(replace_all old updated)
+
 (* Type syntax: Int, [a], (Fn a b c), {:key T}. [var] resolves a lowercase name.
    Fn! acts. One [given] to another function may be of either kind, and what takes it
    acts when it does, sharing its variable, unless it runs it [later]; a plain Fn
@@ -1806,11 +1810,10 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
       Fun (params, parse_type ~taken:(if given then taken else its) result, action)
   | List ({ form = Symbol (("->" | "->!" | "->?") as arrow); span; _ } :: _) ->
       let fn = if arrow = "->!" || (arrow = "->?" && given) then "Fn!" else "Fn" in
-      let rec every old updated text =
-        Option.fold (Diagnostic.replace_word old updated text) ~none:text
-          ~some:(every old updated)
+      let others text =
+        replace_all "->" "Fn" text
+        |> replace_all "->!" "Fn!" |> replace_all "->?" "Fn!"
       in
-      let others text = every "->" "Fn" text |> every "->!" "Fn!" |> every "->?" "Fn!" in
       let fix text = Option.map others (Diagnostic.replace_word arrow fn text) in
       Diagnostic.fail
         (Diagnostic.make ~why:"written-types" Syntax span
@@ -1852,9 +1855,9 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
   | _ -> fail "expected a type here"
 
 (* A written type: each _ in it is a type of its own, which inference finds,
-   and number or the like one type of those that can do what it says. *)
-let written_type ?given c (w : Reader.node) =
-  let vars = Hashtbl.create 2 in
+   and number or the like one type of those that can do what it says. [vars] gets
+   what each word stands for. *)
+let written_type ?given ?(vars = Hashtbl.create 2) c (w : Reader.node) =
   let missing v span =
     let otherwise d =
       let part = String.length v = 1 && w.span <> span in
@@ -1985,12 +1988,21 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
   in
   go ty
 
+(* A Fn! written on what a function is given, where only a Fn can go. *)
+let takes_no_action (w : Reader.node) =
+  Diagnostic.fail
+    (Diagnostic.make ~why:"acts" Type w.span
+       "this is written with Fn!, but takes only a function that changes nothing"
+    |> Diagnostic.note "it is used where nothing may change, as by par/map or in a view"
+    |> Diagnostic.fix (Edit (w.span, fun text -> Some (replace_all "Fn!" "Fn" text))))
+
 (* The type of a name of type [ty], checked against the one written on it. A native
    whose answer that fixes is told it, and a named map that holds itself keeps its
    name. *)
 let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) ty span =
   Option.fold w ~none:ty ~some:(fun w ->
-      let t = written_type ?given c w in
+      let vars = Hashtbl.create 2 in
+      let t = written_type ?given ~vars c w in
       if outside c ty <> None && resolve c t <> resolve c ty then
         Diagnostic.fail
           (if outside c ty = Some "JSON" then
@@ -2015,6 +2027,12 @@ let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) 
       let so_far ((d, _, _) as native) = (native, deep c d) in
       let waiting = List.map so_far (List.filter may_fix c.telling) in
       unify_at c t ty span (site (name ^ Reader.to_source w));
+      Option.iter
+        (fun either ->
+          (* A function given to one whose type takes a Fn may say it takes both. *)
+          if given = None || resolve c either <> plain then
+            later c (fun () -> if resolve c either = plain then takes_no_action w))
+        (Hashtbl.find_opt vars "Fn!");
       List.iter
         (fun (((d, otherwise, (e : Ast.expr)) as native), before) ->
           if known c d then (

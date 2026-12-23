@@ -624,6 +624,15 @@ score
 score
 (kept)
 
+;;; repl: a-written-fn!-that-takes-no-action
+(fn all [f::(Fn! Int Int) xs] (par/map f xs))
+(fn all [button::{:press (Fn! Int Int) | _} xs] (par/map (:press button) xs))
+(let all::(Fn (Fn! Int Int) [Int] [Int]) par/map)
+(fn size [test::(Fn! Int Bool) v] (match v [(test v) "yes"] [_ "no"]))
+(fn all [f::(Fn! Int Int) xs] (map f xs))
+; What takes it hands it one that changes nothing, which a Fn! takes too.
+(map (fn [f::(Fn! Int Int)] (f 1)) [inc dec])
+
 ;;; file: a-function-given-one-that-acts-acts
 (let score 0)
 (fn hit [points] (set! score (+ score points)) score)
