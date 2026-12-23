@@ -714,6 +714,22 @@ score
 (let moves {:jump hit})
 (par/map (:jump moves) [1 2])
 
+;;; repl: par/let-binds-nothing-that-acts
+(enum Msg Seen)
+(on Seen unit)
+(let score 0)
+(fn hit [points] (set! score (+ score points)) score)
+(par/let [a (hit 1) b (hit 2)] (+ a b))
+(par/let [a 1 b (do (set! score 5) 2)] (+ a b))
+(par/let [a (map hit [1 2]) b 2] b)
+(par/let [a (do (send Seen) 1) b 2] b)
+(fn both [f] (par/let [a (f 1) b (f 2)] (+ a b)))
+(both inc)
+(both hit)
+; What it binds may be a function that acts, and its body may act.
+(par/let [run hit points (inc 4)] (run points))
+score
+
 ;;; repl: a-condition-says-what-changes
 (let seen 0)
 (fn big [n] (set! seen n) (> n 3))

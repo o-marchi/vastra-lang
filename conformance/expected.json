@@ -4025,6 +4025,12 @@
     "stderr": "",
     "stdout": "#<fn par/reduce> : (Fn (Fn a a a) a [a] a)\n4999950000 : Int\n0 : Int\n7 : Int\n\"((a b) (c (d e)))\" : String\n0.0 : Float\n1.0 : Float\n12.090146129863427 : Float\n"
   },
+  "par/let-binds-nothing-that-acts": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `hit` changes `score`, and the bindings of par/let run together\n  | (par/let [a (hit 1) b (hit 2)] (+ a b))\n  |             ^^^^^^^\n  = make the change before the par/let, or in its body\ntype error: this changes `score`, and the bindings of par/let run together\n  | (par/let [a 1 b (do (set! score 5) 2)] (+ a b))\n  |                     ^^^^^^^^^^^^^^\n  = make the change before the par/let, or in its body\ntype error: `hit` changes `score`, and the bindings of par/let run together\n  | (par/let [a (map hit [1 2]) b 2] b)\n  |             ^^^^^^^^^^^^^^^\n  = make the change before the par/let, or in its body\ntype error: this sends a message, and the bindings of par/let run together\n  | (par/let [a (do (send Seen) 1) b 2] b)\n  |                 ^^^^^^^^^^^\n  = make the change before the par/let, or in its body\ntype error: `hit` changes `score`, and `both` takes a function that changes nothing\n  | (both hit)\n  |       ^^^\n",
+    "stdout": "vastra> type Msg\nvastra> on Seen\nvastra> score : Int\nvastra> hit : (Fn! Int Int)\nvastra> vastra> vastra> vastra> vastra> both : (Fn (Fn number number1) number1)\nvastra> 5 : Int\nvastra> vastra> vastra> 5 : Int\nvastra> 5 : Int\nvastra> vastra> \n"
+  },
   "par/map-takes-no-action": {
     "exit": 1,
     "mode": "file",

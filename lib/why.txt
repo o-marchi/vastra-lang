@@ -7,8 +7,9 @@ before and after.
 A function acts when it changes the file's names, sends a message or stops a
 task, itself or through a function it calls. A call of it shows nothing: its
 type says it, with Fn!. Where nothing may change it is refused: in a view, in
-a clause's condition, and as what par/map, sort-by and update are given. One
-that acts only through a function it is given acts when that one does.
+a clause's condition, in what par/let binds, and as what par/map, sort-by and
+update are given. One that acts only through a function it is given acts when
+that one does.
 
   (fn hit [points] (set! score (+ score points)))    ; hit : (Fn! Int Unit)
   (map hit [1 2 3])                                  ; this call acts
@@ -735,12 +736,13 @@ goes in the code the macro gives.
 
 ## parallel
 par/let runs its bindings together, and ^name is the parallel version of
-name. Bindings that run together can't use each other or wait for a
-task; what one needs is named in a let around them.
+name. Bindings that run together can't use each other, wait for a task or
+change the file's names; what one needs is named in a let around them.
 
   (par/let [a (f x) b (g a)] (+ a b))             ; refused: b uses a
   (let a (f x))
   (par/let [b (g a) c (h x)] (+ b c))
+  (par/let [a (hit 1) b (hit 2)] (+ a b))         ; refused: hit changes score
 
 ## depth
 A call in tail position, the last thing a function does, doesn't grow the

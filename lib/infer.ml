@@ -191,11 +191,14 @@ type site =
   | Gives of string (* a function's parameters and the type written after them *)
   | Untold of string (* a native no written type told *)
 
+(* Code that changes nothing, inside code that may: what its error says of it. *)
+type quiet = { why : string; only : string; note : string }
+
 (* A call that may act, as written. *)
 type call = {
   made : Ast.expr;
   action : Types.t; (* whether it acts *)
-  asks : bool; (* in the condition of a clause *)
+  quiet : quiet option; (* where it is, if nothing may change there *)
   mutable line : Types.t option; (* what it gives, as a line of a body, which drops it *)
 }
 
@@ -226,7 +229,7 @@ type checker = {
   mutable acts : Types.t; (* whether the function being inferred acts *)
   mutable calls : call list; (* its calls that may act, newest first *)
   mutable params : (string * scheme) list; (* the parameters of the functions around *)
-  mutable asking : bool; (* in the condition of a clause *)
+  mutable quiet : quiet option; (* the code is where nothing may change *)
   (* The functions around, up to the first with a name; none in code that isn't in one
      with a name, as a handler's, which reads every name. *)
   mutable readers : around list;
@@ -276,7 +279,7 @@ let checker ?(errors = Hashtbl.create 1) ?platform env =
     acts = Types.plain;
     calls = [];
     params = [];
-    asking = false;
+    quiet = None;
     readers = [];
     last = [];
     undecided = [];
@@ -1511,22 +1514,31 @@ let doing c (e : Ast.expr) =
   in
   Option.value (go None e) ~default:(says called "changes the file's names")
 
+let condition_only =
+  { why = "matching-types"; only = "a condition only asks"; note = Analyze.only_asks }
+
+let together =
+  {
+    why = "parallel";
+    only = "the bindings of par/let run together";
+    note = "make the change before the par/let, or in its body";
+  }
+
 (* A call or a change where only reading is allowed. *)
-let read_only c ?(asks = false) (e : Ast.expr) =
+let read_only c quiet (e : Ast.expr) =
   let fail why message note =
     Diagnostic.fail (Diagnostic.make ~why Type e.span message |> Diagnostic.note note)
   in
-  match c.place with
-  | _ when asks ->
-      fail "matching-types" (doing c e ^ ", and a condition only asks") Analyze.only_asks
-  | Macro_body ->
+  match (quiet, c.place) with
+  | Some { why; only; note }, _ -> fail why (doing c e ^ ", and " ^ only) note
+  | None, Macro_body ->
       fail "quasiquote" "a macro cannot change the file's names"
         "a macro runs while code is read, before the program does"
-  | View_body ->
+  | None, View_body ->
       fail "views" (doing c e ^ ", and a view only reads")
         "it is drawn after every change, so a change in it would set itself off again; \
          a button in it sends a message, and a handler makes the change"
-  | Top | In_fn _ -> ()
+  | None, (Top | In_fn _) -> ()
 
 (* Refuses a function that acts, given to one, [by], whose type takes a Fn. *)
 let changes_nothing c param (arg : Ast.expr) found by =
@@ -1542,7 +1554,7 @@ let changes_nothing c param (arg : Ast.expr) found by =
 
 (* A set!, an update! or a send: the function it is in acts. *)
 let changes_names c e =
-  read_only c e;
+  read_only c c.quiet e;
   unify c c.acts acts
 
 (* [check] told whether any of [actions] acts, once this form is checked, or the last
@@ -1562,12 +1574,12 @@ let decided c actions check =
    call that may act is held to not. *)
 let settle c =
   let calls = List.rev c.calls and params = c.params in
-  let does k = resolve c k.action = acts in
+  let does (k : call) = resolve c k.action = acts in
   let only_reads = c.place = View_body || c.place = Macro_body in
   List.iter
-    (fun k ->
-      if k.asks || only_reads then
-        if does k then read_only c ~asks:k.asks k.made else unify c k.action plain)
+    (fun (k : call) ->
+      if k.quiet <> None || only_reads then
+        if does k then read_only c k.quiet k.made else unify c k.action plain)
     calls;
   if List.exists does calls then unify c c.acts acts;
   if resolve c c.acts <> acts then
@@ -2973,10 +2985,11 @@ and infer_kind c expected (e : Ast.expr) =
   | Copy { value; _ } -> infer c value
   | Let { bindings; body; how } -> let_ c ?expected ~how e bindings body
   (* A par/let's bindings use none of each other's names (Analyze). *)
-  | Par_let { bindings; body } -> let_ c ?expected ~how:Names e bindings body
+  | Par_let { bindings; body } ->
+      let_ c ?expected ~quiet:(Some together) ~how:Names e bindings body
   | If { condition; then_branch; else_branch } ->
-      let asks = c.asking || else_branch.kind = Pass in
-      let ty = infer_condition c ~asks condition in
+      let quiet = if else_branch.kind = Pass then Some condition_only else c.quiet in
+      let ty = quietly c quiet (fun () -> infer c condition) in
       unify_at c bool ty condition.span (Condition e.origin);
       let branch b = (b, fun () -> infer ?expected c b) in
       joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
@@ -3251,7 +3264,8 @@ and by_types c expected (e : Ast.expr) subject (scrutinee : Ast.expr) clauses =
       | Var x when List.mem_assoc x c.locals -> [ (x, mono value) ]
       | _ -> []
     in
-    let t = with_locals c named (fun () -> infer_condition c ~asks:true condition) in
+    let t = with_locals c named (fun () ->
+        quietly c (Some condition_only) (fun () -> infer c condition)) in
     unify_at c bool t condition.span (Condition (Some "match"));
     value
   in
@@ -3347,7 +3361,7 @@ and narrowed c (scrutinee : Ast.expr) { p; t; test; _ } body =
   let q = { p with pat = PVar name; written = None } in
   (q, [ (name, mono (settled t)) ], body)
 
-and let_ c ?expected ~how (e : Ast.expr) bindings body =
+and let_ c ?expected ?(quiet = c.quiet) ~how (e : Ast.expr) bindings body =
   let saved = c.locals in
   List.iter
     (fun ((b : Ast.binding), (value : Ast.expr)) ->
@@ -3356,14 +3370,15 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
       c.making <- [];
       (match value.kind with Fn _ -> c.naming <- Some b.name | _ -> ());
       let ty =
-        match how with
-        | Changes ->
-            let ty = changed c e b value in
-            Analyze.unread b.name e.span body;
-            ty
-        (* Within its body its name is monomorphic, as a top-level one's is. *)
-        | Recursive -> calls_itself c b (mono (fresh c)) value
-        | Names -> binding_value c b value
+        quietly c quiet (fun () ->
+            match how with
+            | Changes ->
+                let ty = changed c e b value in
+                Analyze.unread b.name e.span body;
+                ty
+            (* Within its body its name is monomorphic, as a top-level one's is. *)
+            | Recursive -> calls_itself c b (mono (fresh c)) value
+            | Names -> binding_value c b value)
       in
       (match c.calls with
       | call :: _ when b.name = Analyze.ran && call.made == value -> call.line <- Some ty
@@ -3384,12 +3399,12 @@ and let_ c ?expected ~how (e : Ast.expr) bindings body =
   c.locals <- saved;
   ty
 
-(* The type of a condition: a clause's only [asks]. *)
-and infer_condition c ~asks condition =
-  let asking = c.asking in
-  c.asking <- asks;
-  let ty = infer c condition in
-  c.asking <- asking;
+(* The type [make] finds for code where nothing may change, if [quiet] says so. *)
+and quietly c quiet make =
+  let around = c.quiet in
+  c.quiet <- quiet;
+  let ty = make () in
+  c.quiet <- around;
   ty
 
 (* The type of a function that may call itself, [self] being its type there. *)
@@ -3572,11 +3587,11 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
       c.bound <- (p, t) :: c.bound)
     l.params params;
   let origin' = c.origin and around = c.around in
-  let place = c.place and asking = c.asking and readers = c.readers in
+  let place = c.place and quiet = c.quiet and readers = c.readers in
   let acted = c.acts and calls = c.calls and params_around = c.params in
   c.acts <- fresh c;
   c.calls <- [];
-  c.asking <- false;
+  c.quiet <- None;
   let schemes = List.map (fun (n, t) -> (n, mono t)) params in
   (match origin with
   (* A function @ makes runs when the task does, as part of the one written. *)
@@ -3615,7 +3630,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.calls <- calls;
   c.params <- params_around;
   c.place <- place;
-  c.asking <- asking;
+  c.quiet <- quiet;
   c.readers <- readers;
   c.around <- around;
   c.origin <- origin';
@@ -3648,7 +3663,7 @@ and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
   | _ -> ());
   (match resolve c func_ty with
   | Fun (_, _, action) ->
-      c.calls <- { made = e; action; asks = c.asking; line = None } :: c.calls
+      c.calls <- { made = e; action; quiet = c.quiet; line = None } :: c.calls
   | _ -> ());
   ret
 
