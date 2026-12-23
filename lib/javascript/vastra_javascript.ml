@@ -154,9 +154,12 @@ let rec is_task (n : Reader.node) =
 
 and gives_task (n : Reader.node) =
   match n.form with
-  | List ({ form = Symbol ("->" | "->!" | "->?"); _ } :: rest) -> (
+  | List ({ form = Symbol ("Fn" | "Fn!"); _ } :: rest) -> (
       match List.rev rest with last :: _ -> is_task last | [] -> false)
   | _ -> false
+
+let is_fn ty =
+  String.starts_with ~prefix:"(Fn " ty || String.starts_with ~prefix:"(Fn! " ty
 
 let read_type ty = match Reader.read_all ty with Ok [ n ] -> Some n | _ -> None
 
@@ -2165,7 +2168,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Expr e when !again = Typed -> (
           (* A function known by name shows it; any other, #<fn>. *)
           let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
-          let fn = String.starts_with ~prefix:"(->" ty in
+          let fn = is_fn ty in
           let as_shown t v =
             match e.kind with
             | Keyword k -> js_string (":" ^ k)
@@ -2188,8 +2191,8 @@ let program ~show ?(typed = []) ?entry path source =
             match e.kind with
             | _ when String.starts_with ~prefix:"(Task " ty -> js_string "#<task>"
             | Keyword k -> js_string (":" ^ k)
-            | Var n when String.starts_with ~prefix:"(->" ty -> js_string ("#<fn " ^ written_as n ^ ">")
-            | _ when String.starts_with ~prefix:"(->" ty -> js_string "#<fn>"
+            | Var n when is_fn ty -> js_string ("#<fn " ^ written_as n ^ ">")
+            | _ when is_fn ty -> js_string "#<fn>"
             | _ -> show_value ~names:true ~quoted:true (type_of e) (fst (expr [] e))
           in
           line (p "console.log(%s + %s);" value (js_string (" : " ^ ty)))

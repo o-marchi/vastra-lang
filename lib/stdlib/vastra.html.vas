@@ -4,9 +4,9 @@
   (Attribute String String)
   (Flag String Bool)
   (OnClick msg)
-  (OnInput (-> String msg))
+  (OnInput (Fn String msg))
   (OnSubmit msg)
-  (OnPointer String (-> {:x Float, :y Float, :time Float} msg)))
+  (OnPointer String (Fn {:x Float, :y Float, :time Float} msg)))
 
 (type (Html msg)
   (Element String [(Attribute msg)] [(Html msg)])
@@ -42,7 +42,7 @@
 
 ; A child of html: an element, a String as text, or a list of children as
 ; deep as needed, its items going in its place.
-(native child (-> child [(Html msg)]))
+(native child (Fn child [(Html msg)]))
 
 ; [k1 v1 k2 v2] → [(f k1 v1) (f k2 v2)]
 (fn html-pairs [f parts]

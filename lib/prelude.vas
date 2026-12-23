@@ -10,125 +10,125 @@
 (native unit Unit)
 
 ; Numbers
-(native + (-> number number number))
-(native - (-> number number number))
-(native * (-> number number number))
-(native / (-> Float Float Float))
+(native + (Fn number number number))
+(native - (Fn number number number))
+(native * (Fn number number number))
+(native / (Fn Float Float Float))
 ; (- x), negating as C's -x does: a Float's sign flips, a fixed width wraps.
-(native macro/negate (-> number number))
-(native quot (-> integer integer (Option integer)))
-(native mod (-> integer integer (Option integer)))
-(native to-float (-> integer Float))
+(native macro/negate (Fn number number))
+(native quot (Fn integer integer (Option integer)))
+(native mod (Fn integer integer (Option integer)))
+(native to-float (Fn integer Float))
 ; From a Float, the fraction is dropped, toward zero.
-(native to-int (-> number Int))
+(native to-int (Fn number Int))
 ; Fixed-width integers: a whole number wraps, as C's casts do; a Float
 ; drops its fraction and clamps, past an edge the edge.
-(native to-u8 (-> number U8))
-(native to-u16 (-> number U16))
-(native to-u32 (-> number U32))
-(native to-i8 (-> number I8))
-(native to-i16 (-> number I16))
-(native to-i32 (-> number I32))
+(native to-u8 (Fn number U8))
+(native to-u16 (Fn number U16))
+(native to-u32 (Fn number U32))
+(native to-i8 (Fn number I8))
+(native to-i16 (Fn number I16))
+(native to-i32 (Fn number I32))
 ; Bits: an Int has endless bits. A shift by a negative amount goes the
 ; other way.
-(native bit/and (-> integer integer integer))
-(native bit/or (-> integer integer integer))
-(native bit/xor (-> integer integer integer))
-(native bit/not (-> integer integer))
-(native bit/shift-left (-> integer Int integer))
-(native bit/shift-right (-> integer Int integer))
+(native bit/and (Fn integer integer integer))
+(native bit/or (Fn integer integer integer))
+(native bit/xor (Fn integer integer integer))
+(native bit/not (Fn integer integer))
+(native bit/shift-left (Fn integer Int integer))
+(native bit/shift-right (Fn integer Int integer))
 ; Rounding chooses the direction, and the result stays a Float.
-(native round (-> Float Float))
-(native floor (-> Float Float))
-(native ceil (-> Float Float))
-(native truncate (-> Float Float))
+(native round (Fn Float Float))
+(native floor (Fn Float Float))
+(native ceil (Fn Float Float))
+(native truncate (Fn Float Float))
 ; Correctly rounded on every target; a negative gives NaN.
-(native sqrt (-> Float Float))
+(native sqrt (Fn Float Float))
 ; The nearest number a 32-bit float holds, as C's (float) and JavaScript's
 ; Math.fround round to it: for data kept in single precision.
-(native float/single (-> Float Float))
+(native float/single (Fn Float Float))
 ; A fixed width's lowest value has no positive: it stays itself, as in C.
-(native abs (-> number number))
+(native abs (Fn number number))
 
 ; Comparison
-(native = (-> equatable equatable Bool))
-(native < (-> comparable comparable Bool))
-(native > (-> comparable comparable Bool))
-(native <= (-> comparable comparable Bool))
-(native >= (-> comparable comparable Bool))
-(native max (-> comparable comparable comparable))
-(native min (-> comparable comparable comparable))
-(native not (-> Bool Bool))
+(native = (Fn equatable equatable Bool))
+(native < (Fn comparable comparable Bool))
+(native > (Fn comparable comparable Bool))
+(native <= (Fn comparable comparable Bool))
+(native >= (Fn comparable comparable Bool))
+(native max (Fn comparable comparable comparable))
+(native min (Fn comparable comparable comparable))
+(native not (Fn Bool Bool))
 (fn not= [a b] (not (= a b)))
 
 ; Text
-(native to-string (-> a String))
-(native pr-str (-> a String))
-(native string-append (-> String String String))
-(native string/length (-> String Int))
-(native string/split (-> String String [String]))
-(native string/lines (-> String [String]))
-(native string/join (-> String [String] String))
-(native string/trim (-> String String))
-(native string/blank? (-> String Bool))
-(native string/to-int (-> String (Option Int)))
-(native string/pad-left (-> String Int String))
-(native string/pad-right (-> String Int String))
-(native string/fixed (-> Float Int String))
+(native to-string (Fn a String))
+(native pr-str (Fn a String))
+(native string-append (Fn String String String))
+(native string/length (Fn String Int))
+(native string/split (Fn String String [String]))
+(native string/lines (Fn String [String]))
+(native string/join (Fn String [String] String))
+(native string/trim (Fn String String))
+(native string/blank? (Fn String Bool))
+(native string/to-int (Fn String (Option Int)))
+(native string/pad-left (Fn String Int String))
+(native string/pad-right (Fn String Int String))
+(native string/fixed (Fn Float Int String))
 ; Lowercase, without 0x. A fixed width gives all its digits, as bits; an
 ; Int the digits it needs, with a sign.
-(native string/hex (-> integer String))
+(native string/hex (Fn integer String))
 
 ; Vectors
-(native count (-> [a] Int))
-(native empty? (-> [a] Bool))
-(native conj (-> [a] a [a]))
-(native cons (-> a [a] [a]))
-(native vector/concat (-> [a] [a] [a]))
-(native nth (-> [a] Int (Option a)))
-(native first (-> [a] (Option a)))
-(native take (-> Int [a] [a]))
-(native drop (-> Int [a] [a]))
-(native range (-> Int Int [Int]))
-(native repeat (-> Int a [a]))
+(native count (Fn [a] Int))
+(native empty? (Fn [a] Bool))
+(native conj (Fn [a] a [a]))
+(native cons (Fn a [a] [a]))
+(native vector/concat (Fn [a] [a] [a]))
+(native nth (Fn [a] Int (Option a)))
+(native first (Fn [a] (Option a)))
+(native take (Fn Int [a] [a]))
+(native drop (Fn Int [a] [a]))
+(native range (Fn Int Int [Int]))
+(native repeat (Fn Int a [a]))
 ; A vector the build never copies; it takes v as a write does.
-(native buffer (-> [a] (Buffer a)))
+(native buffer (Fn [a] (Buffer a)))
 ; These call their function once for each element, in order, so they take an
 ; action, and act when it does: (map hit! enemies).
-(native map (->? (->? a b) [a] [b]))
-(native map-indexed (->? (->? Int a b) [a] [b]))
-(native filter (->? (->? a Bool) [a] [a]))
-(native remove (->? (->? a Bool) [a] [a]))
-(native reduce (->? (->? b a b) b [a] b))
-(native sort (-> [comparable] [comparable]))
+(native map (Fn (Fn! a b) [a] [b]))
+(native map-indexed (Fn (Fn! Int a b) [a] [b]))
+(native filter (Fn (Fn! a Bool) [a] [a]))
+(native remove (Fn (Fn! a Bool) [a] [a]))
+(native reduce (Fn (Fn! b a b) b [a] b))
+(native sort (Fn [comparable] [comparable]))
 ; Calls its key and its order any number of times, so they take no action.
-(native sort-by (-> (-> a comparable) (-> comparable comparable Bool) [a] [a]))
-(native frequencies (-> [comparable] (Dict comparable Int)))
+(native sort-by (Fn (Fn a comparable) (Fn comparable comparable Bool) [a] [a]))
+(native frequencies (Fn [comparable] (Dict comparable Int)))
 
 ; Dictionaries: keys are comparable, entries come sorted by key.
 (native dict/empty (Dict comparable v))
-(native dict/insert (-> comparable v (Dict comparable v) (Dict comparable v)))
-(native dict/get (-> comparable (Dict comparable v) (Option v)))
-(native dict/count (-> (Dict k v) Int))
-(native dict/entries (-> (Dict k v) [{:key k :value v}]))
+(native dict/insert (Fn comparable v (Dict comparable v) (Dict comparable v)))
+(native dict/get (Fn comparable (Dict comparable v) (Option v)))
+(native dict/count (Fn (Dict k v) Int))
+(native dict/entries (Fn (Dict k v) [{:key k :value v}]))
 
 ;; Forms: code as data, for macros.
 (type FormView
   (IntView Int) (FloatView Float) (BoolView Bool) (StringView String)
   (SymbolView String) (KeywordView String)
   (ListView [Form]) (VectorView [Form]) (MapView [Form]))
-(native form/view (-> Form FormView))
-(native form/symbol (-> String Form))
-(native form/string (-> String Form))
-(native form/int (-> Int Form))
-(native form/list (-> [Form] Form))
-(native form/vector (-> [Form] Form))
+(native form/view (Fn Form FormView))
+(native form/symbol (Fn String Form))
+(native form/string (Fn String Form))
+(native form/int (Fn Int Form))
+(native form/list (Fn [Form] Form))
+(native form/vector (Fn [Form] Form))
 ; Keys and values in turn, as MapView gives them.
-(native form/map (-> [Form] Form))
+(native form/map (Fn [Form] Form))
 ; A form the macro built, placed where a given form was written: errors found
 ; in it point there.
-(native form/at (-> Form Form Form))
-(native gensym (-> String Form))
+(native form/at (Fn Form Form Form))
+(native gensym (Fn String Form))
 
 ;; Macros. A failing macro returns (Err text): the first line is the message,
 ;; the next ones are notes. Helpers are named macro/... so user definitions do
@@ -193,40 +193,40 @@
 
 ;; Tasks: work to do, run only when the runtime runs it, which gives a value.
 ;; Work that can go wrong gives a Result.
-(native task/succeed (-> a (Task a)))
-; These call their function when the task runs, so they take an action, and
-; making the task changes nothing.
-(native task/map (-> (Task a) (->? a b) (Task b)))
-(native task/and-then (-> (Task a) (->? a (Task b)) (Task b)))
+(native task/succeed (Fn a (Task a)))
+; These call their function when the task runs, which :later says, so they take
+; an action, and making the task changes nothing.
+(native task/map (Fn (Task a) (Fn! a b) (Task b)) :later)
+(native task/and-then (Fn (Task a) (Fn! a (Task b)) (Task b)) :later)
 ; Runs every task, one at a time, and gives their values in order.
-(native task/all (-> [(Task a)] (Task [a])))
+(native task/all (Fn [(Task a)] (Task [a])))
 ; Starts every task, so tasks waiting for requests wait together. Each runs
 ; to the end, and it gives every task's value, in the tasks' order.
-(native task/concurrent (-> [(Task a)] (Task [a])))
+(native task/concurrent (Fn [(Task a)] (Task [a])))
 ; The value of the first task to end; the others stop. A call takes two or
 ; more, written out. Each starts when the one before waits, so in a tie the
 ; first written wins.
-(native task/race (-> (Task a) (Task a) (Task a)))
+(native task/race (Fn (Task a) (Task a) (Task a)))
 ; The same for a vector built while the program runs: (Some value), or None at
 ; once when it is empty.
-(native task/first-of (-> [(Task a)] (Task (Option a))))
+(native task/first-of (Fn [(Task a)] (Task (Option a))))
 ; later: starts the task and gives back the running task at once; when the
 ; task ends, the handler gets its value, and runs as a handler does.
-(native macro/later (-> (Task a) (->? a (Task Unit)) (Task Running)))
+(native macro/later (Fn (Task a) (Fn! a (Task Unit)) (Task Running)) :later)
 ; later without clauses: a task whose value is Unit.
-(native macro/later-dropping (-> (Task Unit) (Task Running)))
+(native macro/later-dropping (Fn (Task Unit) (Task Running)))
 ; Stops a running task where it waits: it never goes on, and its later clauses
 ; never run. Stopping one that has ended does nothing.
-(native stop! (->! Running Unit))
+(native stop! (Fn! Running Unit))
 ; A running task that has ended, for a name to start with.
 (native task/ended Running)
 ; Parallel work is pure code: these give what map and filter give, and a
 ; native build runs their parts on every core, so they take no action.
-(native par/map (-> (-> a b) [a] [b]))
-(native par/filter (-> (-> a Bool) [a] [a]))
+(native par/map (Fn (Fn a b) [a] [b]))
+(native par/filter (Fn (Fn a Bool) [a] [a]))
 ; Combines in a tree that halves the vector, whatever the number of cores, so it
 ; gives one result everywhere, though not always reduce's (adding Floats).
-(native par/reduce (-> (-> a a a) a [a] a))
+(native par/reduce (Fn (Fn a a a) a [a] a))
 
 ; Option
 (fn option/map [f o] (match o [(Some x) (Some (f x))] [None None]))
@@ -250,7 +250,7 @@
 (fn result/ok? [r] (match r [(Ok _) true] [(Err _) false]))
 (fn result/err? [r] (match r [(Ok _) false] [(Err _) true]))
 ; Native, because building vectors one conj at a time copies them each time.
-(native result/partition (-> [(Result a e)] {:ok [a] :err [e]}))
+(native result/partition (Fn [(Result a e)] {:ok [a] :err [e]}))
 ; (Ok v) gives v; (Err why) stops the program there, with (describe why)
 ; shown as a runtime error.
-(native result/or-stop (-> (Result a e) (-> e String) (Task a)))
+(native result/or-stop (Fn (Result a e) (Fn e String) (Task a)))

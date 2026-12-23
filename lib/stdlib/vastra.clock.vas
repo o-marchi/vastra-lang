@@ -11,7 +11,7 @@
 
 ; Waits that long, without holding up the rest of the program; zero or less
 ; returns at once.
-(native sleep (-> Float (Task Unit)))
+(native sleep (Fn Float (Task Unit)))
 
 ; (Some answer), or None when the time runs out first; the task then stops.
 (fn timeout [seconds task]

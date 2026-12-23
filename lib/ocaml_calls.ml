@@ -22,7 +22,7 @@ let rec kind (n : Reader.node) =
    or None for a type that cannot cross. *)
 let signature (n : Reader.node) =
   match n.form with
-  | List ({ form = Symbol "->"; _ } :: (_ :: _ as rest)) -> (
+  | List ({ form = Symbol "Fn"; _ } :: (_ :: _ as rest)) -> (
       let ks = List.map kind rest in
       if List.mem None ks then None
       else

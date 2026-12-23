@@ -512,6 +512,72 @@ score
 (run {:jump jump!})
 score
 
+;;; file: a-functions-type-is-written-with-fn
+(-> 3 inc str)
+(let score 0)
+(fn hit! [points] (set! score (+ score points)))
+(fn area [w h] (* w h))
+(type Button {:label String :press (Fn! Int Unit) :next (Fn Int Int)})
+(let button::Button {:label "Hit" :press hit! :next inc})
+; A function that changes nothing goes where one that may is taken.
+(let quiet::Button {:label "Quiet" :press (fn [n] unit) :next inc})
+(let next::(Fn Int Int) (:next button))
+(let zero::(Fn Int) (fn [] 0))
+(fn adder [n]::(Fn Int Int) (fn [m] (+ n m)))
+[(next 1) (zero) ((adder 2) 3)]
+
+;;; file: a-parameter-written-fn!-takes-both-kinds
+(let score 0)
+(fn hit! [points] (set! score (+ score points)) score)
+(fn twice [f::(Fn! Int Int) x::Int]::Int (f (f x)))
+(fn press [button::{:press (Fn! Int Int) | _}] ((:press button) 1))
+(fn keep [f::(Fn! Int Int) x] (fn [] (f x)))
+(let run::(Fn (Fn! Int Int) Int Int) twice)
+(twice inc 5)
+(par/map (fn [x] (twice inc x)) [1 2])
+(press {:press inc})
+(run hit! 1)
+score
+; It only keeps hit!, so nothing changes until what it gave is called.
+(let kept! (keep hit! 5))
+score
+(kept!)
+
+;;; file: a-function-given-one-that-acts-acts
+(let score 0)
+(fn hit! [points] (set! score (+ score points)) score)
+(fn twice [f::(Fn! Int Int) x::Int]::Int (f (f x)))
+(par/map (fn [x] (twice hit! x)) [1 2])
+
+;;; repl: a-function-defined-again-with-the-same-type-may-run-what-it-is-given
+(let score 0)
+(fn hit! [points] (set! score (+ score points)) score)
+(fn run [f::(Fn! Int Int) x::Int]::Int (f x))
+(fn go! [] (run hit! 1))
+(fn run [f::(Fn! Int Int) x::Int]::Int x)
+:type go!
+(fn run [f::(Fn! Int Int) x::Int]::Int (f x))
+:type go!
+
+;;; repl: an-arrow-in-a-type-is-refused
+(let f::(-> Int Int) inc)
+(type Button {:label String :press (->! Int Unit)})
+(let f::(->? (->? Int Int) Int Int) (fn [g x] (g x)))
+(fn double [x::Int]::(-> Int Int) (fn [y] (* x y)))
+(ocaml cube-root (-> Float Float) "Float.cbrt")
+(let f::Fn inc)
+(let f::(Fn) inc)
+(type Fn {:x Int})
+(type Kind Fn Variable)
+
+;;; repl: a-function-promised-to-change-nothing-stays-so
+(let score 0)
+(type Button {:press (Fn! Int Int)})
+(fn button [f::(Fn Int Int)] {:press f})
+(let b::Button (button inc))
+(fn button [f::(Fn! Int Int)] {:press f})
+(let b::Button (button inc))
+
 ;;; file: what-a-function-promises-about-the-functions-it-takes
 map
 reduce
@@ -595,7 +661,7 @@ score
 
 ;;; file: a-type-holds-an-action
 (let n 0)
-(type Move (Move (->! Unit)))
+(type Move (Move (Fn! Unit)))
 (fn bump! [] (set! n (inc n)))
 (let m (Move bump!))
 (match m [(Move run) (run!)])
@@ -603,7 +669,7 @@ n
 
 ;;; file: a-types-plain-function-takes-no-action
 (let n 0)
-(type Step (Step (-> Int Int)))
+(type Step (Step (Fn Int Int)))
 (Step inc)
 (Step (fn [x] (set! n x) x))
 
@@ -1274,7 +1340,7 @@ Circle
   (fn go [w n] (if (= n 0) (describe w) (go w (- n 1))))
   (str (go v 3) ", " (go "z" 50000)))
 (counted 5)
-(let f::(-> Int String) describe)
+(let f::(Fn Int String) describe)
 (f 3)
 
 ;;; file: match-on-types-of-numbers
@@ -1405,7 +1471,7 @@ seen
     [xs::[_]            (str (count xs) " of something")]
     [o::(Option Int)    (str "maybe " (+ 1 (option/or o 0)))]
     [o::(Option _)      (str "some " (option/some? o))]
-    [f::(-> Int _)      (str "gives " (f 3))]
+    [f::(Fn Int _)      (str "gives " (f 3))]
     [_                  "the rest"]))
 (holds [1 2])
 (holds ["a" "b"])
@@ -2011,7 +2077,7 @@ seen
 ;;; repl: match-on-types-and-a-name-holding-one
 (fn describe [v] (match v [s::String "text"] [n::Int "number"]))
 (let f describe)
-(let f::(-> Int String) describe)
+(let f::(Fn Int String) describe)
 (f 3)
 describe
 (*1 "z")
@@ -2164,7 +2230,7 @@ unit
 (do (let x (type T A)) x)
 
 ;;; file: native-not-allowed
-(native hack (-> Int Int))
+(native hack (Fn Int Int))
 
 ;;; file: uppercase-binding
 (let Answer 42)
@@ -4070,7 +4136,7 @@ unless
 (fn next [n] (let k::Int (+ n 1)) k)
 (fn parse [s] (match (string/to-int s) [(Some n::Int) n] [None 0]))
 (parse "12")
-(fn twice [f::(-> Int Int) x] (f (f x)))
+(fn twice [f::(Fn Int Int) x] (f (f x)))
 (twice inc 1)
 (let named::{:name String | _} {:name "Ada" :born 1815})
 (par/let [a::Int 1 b::Int 2] (+ a b))
@@ -4679,7 +4745,7 @@ fork
 (least -1)
 (fn late [x] (fn [] (json/encode x)))
 ((late {:a None}))
-(let write::(-> [Int] String) json/encode)
+(let write::(Fn [Int] String) json/encode)
 (write [1])
 
 ;;; repl: json-encode-refuses-what-has-no-form
@@ -5697,7 +5763,7 @@ par/reduce
 (map (fn [n] (+ n step)) [1 2 3])
 (match (platform [:native (Some 1)] [:js None]) [(Some n) n] [None 0])
 ;;;; file: in-javascript
-greeting : (-> a String)
+greeting : (Fn a String)
 "Hi Ana, from a page" : String
 step : Int
 [11 12 13] : [Int]
@@ -5716,9 +5782,9 @@ step : Int
   n)
 (natively-more 1)
 ;;;; file: in-javascript
-sizes : (-> number [number])
+sizes : (Fn number [number])
 [6 5] : [Int]
-natively-more : (-> number number)
+natively-more : (Fn number number)
 1 : Int
 
 ;;; run: a-task-on-one-platform-is-a-task-on-both
@@ -5925,7 +5991,7 @@ a page
 (fn [never] (task/succeed never))
 
 ;;; file: types-holding-functions-are-not-equatable
-(type Handler (Handler (-> Int Int)))
+(type Handler (Handler (Fn Int Int)))
 (= (Handler inc) (Handler inc))
 
 ;;; file: es-modules-need-javascript
@@ -5968,10 +6034,10 @@ person.name
 
 ;;; file: a-program-calls-ocaml-values-it-names
 (ns numbers (:target :native))
-(ocaml cube-root (-> Float Float) "Float.cbrt")
+(ocaml cube-root (Fn Float Float) "Float.cbrt")
 (ocaml pi Float "Float.pi")
-(ocaml digits (-> Int String) "string_of_int")
-(ocaml biggest (-> [Int] Int) "Array.fold_left max min_int")
+(ocaml digits (Fn Int String) "string_of_int")
+(ocaml biggest (Fn [Int] Int) "Array.fold_left max min_int")
 (cube-root 64.0)
 pi
 (digits 1234)
@@ -5980,36 +6046,36 @@ pi
 cube-root
 
 ;;; file: an-ocaml-value-is-only-native
-(ocaml cube-root (-> Float Float) "Float.cbrt")
+(ocaml cube-root (Fn Float Float) "Float.cbrt")
 (fn side [volume] (cube-root volume))
 
 ;;; file: a-program-calls-an-ocaml-value-natively
-(ocaml cube-root (-> Float Float) "Float.cbrt")
+(ocaml cube-root (Fn Float Float) "Float.cbrt")
 (fn side [volume] (platform [:native (cube-root volume)] [:js 0.0]))
 (side 64.0)
 ;;;; file: in-javascript
-cube-root : (-> Float Float)
-side : (-> Float Float)
+cube-root : (Fn Float Float)
+side : (Fn Float Float)
 0.0 : Float
 
 ;;; file: an-ocaml-expression-is-called-whole
 (ns sums (:target :native))
-(ocaml add (-> Int Int Int) "fun a b -> a + b")
+(ocaml add (Fn Int Int Int) "fun a b -> a + b")
 (add 2 3)
 
 ;;; run: an-exception-in-ocaml-stops-the-program
 read.vas
 ;;;; file: read.vas
 (ns read (:target :native) (:require [vastra.console :as console]))
-(ocaml parse-int (-> String Int) "int_of_string")
+(ocaml parse-int (Fn String Int) "int_of_string")
 @(console/print (str (parse-int "42")))
 @(console/print (str (parse-int "forty-two")))
 
 ;;; file: an-ocaml-value-of-another-type-is-refused
-(ocaml wrong (-> Int Int) "Float.cbrt")
+(ocaml wrong (Fn Int Int) "Float.cbrt")
 
 ;;; file: a-type-that-cannot-cross-to-ocaml-is-refused
-(ocaml first (-> (Option Int) Int) "Option.get")
+(ocaml first (Fn (Option Int) Int) "Option.get")
 
 ;;; file: a-desktop-window-shows-a-page
 (ns d (:target :native) (:require [vastra.desktop :as desktop]))
@@ -7884,7 +7950,7 @@ screens.vas
 (ns app (:require [vastra.console :as console]))
 (fn hello! [m] @(console/print m))
 (fn sum! [a b c] @(console/print (str "sum " (+ a b c))) (+ a b c))
-(type Screen {:log (->! String (Task Unit)) :add (->! Int Int Int (Task Int))})
+(type Screen {:log (Fn! String (Task Unit)) :add (Fn! Int Int Int (Task Int))})
 (let loud::Screen {:log hello! :add sum!})
 (let quiet::Screen {:log (fn [m] (task/succeed unit)) :add (fn [a b c] (task/succeed 0))})
 (fn log! [m] (let f! (:log loud)) @(f! m))

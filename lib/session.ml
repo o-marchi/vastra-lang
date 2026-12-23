@@ -363,8 +363,7 @@ let resolve_top st (top : Ast.top) : Ast.top =
       in
       let shape = Option.map (resolve_type ~own:name.name st) shape in
       Type { name = named name; params; ctors = List.map ctor ctors; shape }
-  | Native { name; ty; ocaml } ->
-      Native { name = named name; ty = resolve_type st ty; ocaml }
+  | Native n -> Native { n with name = named n.name; ty = resolve_type st n.ty }
   | On o -> On { o with handler = Ast.rename (resolve st) ~call o.handler }
   | View v ->
       View
@@ -916,12 +915,12 @@ and run_top s st text node top =
       match run_types s st [ (text, node, top) ] with
       | st, [ outcome ] -> (st, outcome)
       | _ -> assert false)
-  | Native { name; ty; ocaml } ->
+  | Native { name; ty; later; ocaml } ->
       let st =
         if ocaml = None then st
         else { st with only = Env.add name.name [ "native" ] st.only }
       in
-      let scheme = Infer.native_scheme st.env ty in
+      let scheme = Infer.native_scheme ~later st.env ty in
       let value =
         match (ocaml, List.assoc_opt name.name (Builtins.all @ !Builtins.extra)) with
         | Some _, _ when Ocaml_calls.signature ty = None ->

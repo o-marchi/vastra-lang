@@ -4916,7 +4916,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         ("", define name.name code r ^ say shown text)
     (* A program's own native: the OCaml value, called directly, so OCaml's
        compiler checks the type the program gives it. *)
-    | Native { name; ty; ocaml = Some (path, _) } -> (
+    | Native { name; ty; ocaml = Some (path, _); _ } -> (
         let rec rep : Ocaml_calls.kind -> rep = function
           | Float -> RFloat
           | Int -> RInt

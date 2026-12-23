@@ -1238,11 +1238,16 @@ let explain c error expected found span site =
     match innermost error with
     | Mismatch (x, y) -> (
         match (zonk c x, zonk c y) with
-        | Con (x, []), Con (y, []) -> (Num.is_name x && Num.is_name y && x <> y, false)
-        | Fun (_, _, e), Fun (_, _, f) ->
-            (false, e <> f && List.mem e [ plain; acts ] && List.mem f [ plain; acts ])
-        | _ -> (false, false))
-    | _ -> (false, false)
+        | Con (x, []), Con (y, []) -> (Num.is_name x && Num.is_name y && x <> y, None)
+        | Fun (_, _, e), Fun (_, _, f) when e = plain && f = acts ->
+            ( false,
+              Some
+                "a Fn changes nothing: the type of one that changes the file's names is \
+                 written with Fn!" )
+        | Fun (_, _, e), Fun (_, _, f) when e = acts && f = plain ->
+            (false, Some "a Fn stays one where it is passed on: write Fn! in its type")
+        | _ -> (false, None))
+    | _ -> (false, None)
   in
   let d =
     match (site, error) with
@@ -1251,10 +1256,7 @@ let explain c error expected found span site =
         note (Printf.sprintf "a function that gives a task says so: (Task %s)" wanted) d
     | _ -> d
   in
-  let d =
-    if acting then note "a function that acts can't go where a plain one, ->, is taken" d
-    else d
-  in
+  let d = Option.fold acting ~none:d ~some:(fun why -> note why d) in
   (* The rule for :why. *)
   Diagnostic.why
     (match (error, site) with
@@ -1281,7 +1283,7 @@ let explain c error expected found span site =
     | _, Pattern -> "patterns"
     | _, Platforms _ -> "platform"
     | _ when numbers -> "number-types"
-    | _ when acting -> "bang"
+    | _ when acting <> None -> "bang"
     | _ -> "one-type")
     d
 
@@ -1678,15 +1680,16 @@ let signature env key =
           (Env.find ty env.types).ctors)
       (Env.find_opt key env.ctors)
 
-(* Type syntax: Int, [a], (-> a b c), {:key T}. [var] resolves a lowercase name.
-   An arrow says whether its function acts: ->! does, ->? when the
-   functions given do. A plain -> [given] as an argument takes no action; one
-   that gives a function is plain, and fits where an action could go:
-   [plain] makes its variable. [error] makes a Result's error, where it can be left
-   out. *)
-let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?error env var
-    (node : Reader.node) =
-  let parse_type ?(given = given) = parse_type ~given ~plain ?error env var in
+(* Type syntax: Int, [a], (Fn a b c), {:key T}. [var] resolves a lowercase name.
+   Fn! acts. One [given] to another function may be of either kind, and what takes it
+   acts when it does, sharing its variable, unless it runs it [later]; a plain Fn
+   given takes no action. Elsewhere [plain] makes what Fn does. [error] makes a
+   Result's error, where it can be left out. *)
+let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
+    ?(plain = fun () -> plain) ?error env var (node : Reader.node) =
+  let parse_type ?(given = given) ?(taken = taken) =
+    parse_type ~given ~taken ~later ~plain ?error env var
+  in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
   in
@@ -1723,27 +1726,42 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?error env var
     | Some _ -> Con (key, Util.map_in_order (fun a -> parse_type a) args)
   in
   match node.form with
-  | Symbol name when Analyze.is_upper name -> named name []
-  | Symbol name -> var name node.span
   | Vector [ a ] -> vector (parse_type a)
   | Vector _ -> fail "a vector's type has one type in it, as in [Int]"
-  | List ({ form = Symbol ("->" | "->!" | "->?" as arrow); span; _ } :: (_ :: _ as parts))
-    -> (
+  | Symbol ("Fn" | "Fn!") | List [ { form = Symbol ("Fn" | "Fn!"); _ } ] ->
+      fail "a function's type says what it takes and then what it gives, as (Fn Int Int)"
+  | List ({ form = Symbol (("Fn" | "Fn!") as fn); span; _ } :: parts) ->
+      let result = List.nth parts (List.length parts - 1) in
+      let params = List.filter (( != ) result) parts in
+      (* Whether it takes a Fn!, or the function that gives it does. *)
+      let its = ref (!taken && not given) in
+      let params = Util.map_in_order (parse_type ~given:(not given) ~taken:its) params in
+      let either () = var "Fn!" span in
       let action =
-        match arrow with
-        | "->!" -> acts
-        | "->?" -> var "->?" span
-        | _ -> if given then Types.plain else plain ()
+        match fn with
+        | "Fn!" when given ->
+            taken := true;
+            either ()
+        | "Fn!" -> acts
+        | _ when given -> Types.plain
+        | _ -> if !its && not later then either () else plain ()
       in
-      let parts = List.mapi (fun i p -> (i = List.length parts - 1, p)) parts in
-      match
-        List.rev
-          (Util.map_in_order
-             (fun (last, p) -> parse_type ~given:(if last then given else not given) p)
-             parts)
-      with
-      | ret :: params -> Fun (List.rev params, ret, action)
-      | [] -> fail "expected a type here")
+      Fun (params, parse_type ~taken:(if given then taken else its) result, action)
+  | List ({ form = Symbol (("->" | "->!" | "->?") as arrow); span; _ } :: _) ->
+      let fn = if arrow = "->!" || (arrow = "->?" && given) then "Fn!" else "Fn" in
+      let rec every old updated text =
+        Option.fold (Diagnostic.replace_word old updated text) ~none:text
+          ~some:(every old updated)
+      in
+      let others text = every "->" "Fn" text |> every "->!" "Fn!" |> every "->?" "Fn!" in
+      let fix text = Option.map others (Diagnostic.replace_word arrow fn text) in
+      Diagnostic.fail
+        (Diagnostic.make ~why:"written-types" Syntax span
+           (Printf.sprintf "a function's type is written with %s" fn)
+        |> Diagnostic.note "-> passes a value along, and is no part of a type"
+        |> Diagnostic.fix (Edit (node.span, fix)))
+  | Symbol name when Analyze.is_upper name -> named name []
+  | Symbol name -> var name node.span
   | List ({ form = Symbol name; _ } :: args) when Analyze.is_upper name -> named name args
   | Map entries ->
       let seen = Hashtbl.create 8 in
@@ -1778,7 +1796,7 @@ let rec parse_type ?(given = false) ?(plain = fun () -> plain) ?error env var
 
 (* A written type: each _ in it is a type of its own, which inference finds,
    and number or the like one type of those that can do what it says. *)
-let written_type c (w : Reader.node) =
+let written_type ?given c (w : Reader.node) =
   let vars = Hashtbl.create 2 in
   let missing v span =
     let otherwise d =
@@ -1794,13 +1812,13 @@ let written_type c (w : Reader.node) =
     match (Hashtbl.find_opt vars v, List.assoc_opt v constraints) with
     | Some t, _ -> t
     | None, None when v = "_" -> fresh c
-    | None, None when v <> "->?" -> missing v span
+    | None, None when v <> "Fn!" -> missing v span
     | None, constr ->
         let t = fresh ?constr c in
         Hashtbl.add vars v t;
         t
   in
-  parse_type ~error:(fun () -> fresh c) c.env var w
+  parse_type ?given ~error:(fun () -> fresh c) c.env var w
 
 (* Data from outside, decoded by the type written on a name: Json, or a
    JavaScript value. What it is called in errors, if it is one. *)
@@ -1913,9 +1931,9 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
 (* The type of a name of type [ty], checked against the one written on it. A native
    whose answer that fixes is told it, and a named map that holds itself keeps its
    name. *)
-let written ?(site = fun w -> Written w) c name (w : Reader.node option) ty span =
+let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) ty span =
   Option.fold w ~none:ty ~some:(fun w ->
-      let t = written_type c w in
+      let t = written_type ?given c w in
       if outside c ty <> None && resolve c t <> resolve c ty then
         Diagnostic.fail
           (if outside c ty = Some "JSON" then
@@ -3453,7 +3471,7 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   in
   List.iter2
     (fun (p : Ast.binding) (_, t) ->
-      ignore (written c (shown c.env p.name ^ "::") p.written t p.name_span);
+      ignore (written ~given:true c (shown c.env p.name ^ "::") p.written t p.name_span);
       c.bound <- (p, t) :: c.bound)
     l.params params;
   let origin' = c.origin and around = c.around in
@@ -3666,7 +3684,7 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
 (* A native's type: every lowercase name is a variable; the words of [constraints],
    number and the others (optionally followed by digits), are constrained ones, and so
    is child, a child of the html (Html msg). *)
-let native_scheme env (node : Reader.node) =
+let native_scheme ?later env (node : Reader.node) =
   let vars = ref [] in
   let rec var name span =
     match List.assoc_opt name !vars with
@@ -3687,10 +3705,10 @@ let native_scheme env (node : Reader.node) =
         vars := (name, (g, constr)) :: !vars;
         Gen g
   in
-  let arrows = ref 0 in
+  let functions = ref 0 in
   let plain () =
-    incr arrows;
-    var ("->" ^ string_of_int !arrows) node.span
+    incr functions;
+    var ("Fn" ^ string_of_int !functions) node.span
   in
   (* (Told T): what the type written on a let tells the native, else T. *)
   let told = ref None in
@@ -3702,7 +3720,7 @@ let native_scheme env (node : Reader.node) =
     | List items -> { n with form = List (List.map untold items) }
     | _ -> n
   in
-  let ty = parse_type ~plain env var (untold node) in
+  let ty = parse_type ?later ~plain env var (untold node) in
   let told =
     Option.map
       (fun t ->
@@ -3792,6 +3810,7 @@ let new_types env (group : (string * definition) list) =
     let var v span =
       match List.assoc_opt v index with
       | Some i -> Gen i
+      | None when v = "Fn!" -> acts
       | None ->
           Diagnostic.fail
             (Diagnostic.make ~why:"unknown-name" Name span
@@ -3990,7 +4009,7 @@ let rec share c ty old =
         Record (row r)
     | _ -> ty
 
-(* A handler, of type (-> event (Option (-> r))): it takes window events,
+(* A handler, of type (Fn event (Option (Fn r))): it takes window events,
    or the messages the file's page handlers and views share. It ends with
    Unit, or with a task its @s made that gives Unit. *)
 let handles c env (handler : Ast.expr) ~waits ty =

@@ -999,6 +999,9 @@ let operator op (e : expr) =
 
 let type_name (node : Reader.node) =
   match node.form with
+  | Symbol (("Fn" | "Fn!") as name) ->
+      fail ~why:"written-types" node.span
+        (Printf.sprintf "`%s` is how a function's type is written" name)
   | Symbol name when is_upper name ->
       no_dot node.span name;
       name_at name node.span
@@ -1222,12 +1225,14 @@ let analyze_top ~trusted (node : Reader.node) =
         fail ~why:"top-level" node.span
           "native declarations are only allowed in the prelude";
       match rest with
-      | [ { form = Symbol name; span; _ }; ty ] ->
-          Native { name = name_at name span; ty; ocaml = None }
+      | { form = Symbol name; span; _ } :: ty
+        :: (([] | [ { form = Keyword "later"; _ } ]) as later) ->
+          Native { name = name_at name span; ty; later = later <> []; ocaml = None }
       | _ -> fail node.span "native needs a name and a type")
   | List ({ form = Symbol "ocaml"; _ } :: rest) -> (
       let native name span ty path packages =
-        Native { name = name_at name span; ty; ocaml = Some (path, packages) }
+        Native
+          { name = name_at name span; ty; later = false; ocaml = Some (path, packages) }
       in
       match rest with
       | [ { form = Symbol name; span; _ }; ty; { form = Str path; _ } ] ->
@@ -1239,5 +1244,5 @@ let analyze_top ~trusted (node : Reader.node) =
           native name span ty path [ package ]
       | _ ->
           fail_usage node.span "ocaml needs a name, a type and the OCaml value it is"
-            "for example: (ocaml cube-root (-> Float Float) \"Float.cbrt\")")
+            "for example: (ocaml cube-root (Fn Float Float) \"Float.cbrt\")")
   | _ -> Expr (analyze node)

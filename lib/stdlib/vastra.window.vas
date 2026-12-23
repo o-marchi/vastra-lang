@@ -25,8 +25,8 @@
 ; then the window's view is shown: 0xAARRGGBB, row by row from the top left,
 ; the alpha ignored. They run until the window closes.
 ; The title defaults to the module name and the scale to 1.
-(native open (-> {:title? String :width Int :height Int :scale? Int}
+(native open (Fn {:title? String :width Int :height Int :scale? Int}
                  (Task (Result Window Error))))
 
 ; Closes the window, which ends its frames.
-(native close (-> Window (Task Unit)))
+(native close (Fn Window (Task Unit)))

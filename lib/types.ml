@@ -247,7 +247,6 @@ type namer = {
   counts : (string, int) Hashtbl.t;
   constr_of : t -> constr option;
   shown : string -> string; (* a type's name as typed where it is shown *)
-  mutable given : t list; (* the acting variables of functions given as arguments *)
 }
 
 let namer ?(plain = false) ?(constr_of = fun _ -> None) ?(shown = Fun.id) () =
@@ -257,7 +256,6 @@ let namer ?(plain = false) ?(constr_of = fun _ -> None) ?(shown = Fun.id) () =
     counts = Hashtbl.create 4;
     constr_of;
     shown;
-    given = [];
   }
 
 (* The types a match lets [ty], or a variable in it, be: what is shown for it. *)
@@ -291,26 +289,12 @@ let one_of n ty =
   let asks v = match n.constr_of v with Some (Asked (_, asks)) -> asks | _ -> [] in
   List.find_map asked (List.concat_map asks (vars ty))
 
-(* Notes the acting variables of the functions [ty] takes, in what [n] shows. *)
-let rec takes n ?(given = false) = function
-  | Fun (ps, r, e) ->
-      if given && not (List.mem e n.given) then n.given <- e :: n.given;
-      List.iter (takes n ~given:(not given)) ps;
-      takes n ~given r
-  | Con (_, ts) -> List.iter (takes n ~given) ts
-  | Record r -> takes n ~given r
-  | Row_extend (_, t, r) ->
-      takes n ~given t;
-      takes n ~given r
-  | _ -> ()
-
-(* How an arrow shows whether its function acts: ->! acts, -> never
-   does, and ->? acts when the function it shares a variable with, one given
-   as an argument, does. *)
-let arrow n = function
-  | Con ("acts", []) -> "->!"
-  | (Var _ | Gen _) as e when List.mem e n.given -> "->?"
-  | _ -> "->"
+(* How a function shows: Fn! may change the state. One [given] to another shows
+   Fn! when it may be of either kind, and what takes it then acts when it does. *)
+let fn_name given = function
+  | Con ("acts", []) -> "Fn!"
+  | (Var _ | Gen _) when given -> "Fn!"
+  | _ -> "Fn"
 
 (* In an error, a part not known is _, and a number left open is number or
    integer, the literals that make it; what else a constraint allows is said
@@ -376,7 +360,8 @@ and var_name n v row =
 (* A row left open: more keys may follow. *)
 and row_tail n v = if n.plain then "..." else "| " ^ var_name n v true
 
-and doc_with n ty : Pretty.t =
+and doc_with ?(given = false) n ty : Pretty.t =
+  let doc_with ?(given = given) = doc_with ~given in
   let group opening items closing = Pretty.Group { opening; items; sep = " "; closing } in
   match ty with
   | (Var _ | Gen _) when n.plain && Hashtbl.find_opt n.names ty = None -> (
@@ -396,8 +381,8 @@ and doc_with n ty : Pretty.t =
       | name, args ->
           group ("(" ^ n.shown name ^ " ") (Util.map_in_order (doc_with n) args) ")")
   | Fun (params, ret, e) ->
-      let parts = Util.map_in_order (doc_with n) (params @ [ ret ]) in
-      group ("(" ^ arrow n e ^ " ") parts ")"
+      let params = Util.map_in_order (doc_with ~given:(not given) n) params in
+      group ("(" ^ fn_name given e ^ " ") (params @ [ doc_with n ret ]) ")"
   | Record row | ((Row_empty | Row_extend _) as row) ->
       let rec fields = function
         | Row_extend (key, field, rest) ->
@@ -415,15 +400,12 @@ and doc_with n ty : Pretty.t =
       in
       Group { opening = "{"; items; sep = ", "; closing }
 
-let show_with n ty =
-  takes n ty;
-  Pretty.flat (doc_with n ty)
+let show_with ?given n ty = Pretty.flat (doc_with ?given n ty)
 
 (* Two types with the fields that match written …, to show where they differ:
    each run of matching fields is one …. *)
-let rec differ n a b =
-  takes n a;
-  takes n b;
+let rec differ ?(given = false) n a b =
+  let differ ?(given = given) = differ ~given and show_with = show_with ~given in
   let rec join = function
     | [] -> ""
     | [ x ] -> x
@@ -465,8 +447,10 @@ let rec differ n a b =
       in
       (con (List.map fst parts), con (List.map snd parts))
   | Fun (ps, r, e), Fun (qs, s, f) when List.length ps = List.length qs ->
-      let parts = List.map2 (differ n) (ps @ [ r ]) (qs @ [ s ]) in
-      (call (arrow n e) (List.map fst parts), call (arrow n f) (List.map snd parts))
+      let parts = List.map2 (differ ~given:(not given) n) ps qs in
+      let parts = parts @ [ differ n r s ] in
+      ( call (fn_name given e) (List.map fst parts),
+        call (fn_name given f) (List.map snd parts) )
   | _ ->
       let a = show_with n a in
       (a, show_with n b)
@@ -477,12 +461,11 @@ let show_scheme ?plain ?shown ?width ?col (s : scheme) =
     | _ -> None
   in
   let n = namer ?plain ~constr_of ?shown () in
-  takes n s.ty;
   Pretty.render ?width ?col (doc_with n s.ty)
 
 (* The same type, as a redefinition keeps it. The fixed-width types a
    function's literals rule out are part of it, though they do not print, as
-   are the maps written out. *)
+   are the maps written out and what its functions act through. *)
 let same a b =
   let constraints s = s.vars in
   let ruled_out s =
@@ -504,7 +487,20 @@ let same a b =
     | Row_extend (_, t, r) -> unknowns t @ unknowns r
     | _ -> []
   in
+  let rec effects = function
+    | Fun (ps, r, e) -> e :: List.concat_map effects (r :: ps)
+    | Con (_, ts) -> List.concat_map effects ts
+    | Record r -> effects r
+    | Row_extend (_, t, r) -> effects t @ effects r
+    | _ -> []
+  in
+  let shared s =
+    let all = effects s.ty in
+    let first e = if e = acts || e = plain then None else List.find_index (( = ) e) all in
+    List.map (fun e -> (first e, if first e = None then e else unit)) all
+  in
   show_scheme a = show_scheme b
+  && shared a = shared b
   && ruled_out a = ruled_out b
   && constraints a = constraints b
   && unknowns a.ty = unknowns b.ty

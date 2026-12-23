@@ -5,7 +5,7 @@
 (native args (Task [String]))
 ; Ends the program with this status; at the prompt or in a page, it sets
 ; the status only.
-(native exit (-> Int (Task Unit)))
+(native exit (Fn Int (Task Unit)))
 
 (fn run
   "Runs (main args). If it gives an Err, prints (describe error) and exits with

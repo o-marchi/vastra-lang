@@ -123,7 +123,8 @@ what comes from outside, or what a reader needs to see. It is written with
 types that exist, _ for a part left to the checker, and number, integer,
 comparable, encodable and equatable for any type that can do what the word
 says. The error of a Result is left out, as the code says it, but not inside
-a type.
+a type. A function's type is Fn, then what it takes and, last, what it gives,
+and Fn! when it may change the file's names.
 
   (+ 1 2::Int)                      ; refused: a type inside an expression
   (let total::Int (+ 1 2))
@@ -138,6 +139,8 @@ a type.
   (fn read [text]::(Result Item) ...)
   (type Msg (Shown (Result Item)))  ; refused: which error?
   (type Msg (Shown (Result Item String)))
+  (let f::(-> Int String) str)      ; refused: -> passes a value along
+  (let f::(Fn Int String) str)
 
 ## maps
 A map pairs keywords with values: {:name "Bo" :age 31}. Its keys are
@@ -370,7 +373,7 @@ asks for.
 A name holds one type, so one given such a function says which.
 
   (let f describe)                  ; refused
-  (let f::(-> Int String) describe)
+  (let f::(Fn Int String) describe)
 
 ## unknown-name
 A name is defined in the file, a fn or a type anywhere in it and a let

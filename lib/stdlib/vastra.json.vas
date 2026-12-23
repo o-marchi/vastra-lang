@@ -8,13 +8,13 @@
   (JArray [Json])
   (JObject (Dict String Json)))
 
-(native parse (-> String (Result Json String)))
+(native parse (Fn String (Result Json String)))
 
 ; A Json value as the type written on its let, or why it isn't one: where and
 ; what, "in [1].gender: expected a string, found a number". With no type
 ; written, the Json value itself.
-(native decode (-> Json (Result (Told Json) String)))
+(native decode (Fn Json (Result (Told Json) String)))
 
 ; A value as JSON text: {:name "Ana" :age None} is {"name":"Ana","age":null}. A
 ; constructor is its outside word, and (Some x) is x itself.
-(native encode (-> encodable String))
+(native encode (Fn encodable String))

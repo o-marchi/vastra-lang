@@ -152,7 +152,13 @@ type top =
       ctors : ctor list;
       shape : Reader.node option; (* the map type it names instead *)
     }
-  | Native of { name : binding; ty : Reader.node; ocaml : (string * string list) option }
+  (* [later]: it runs what it is given after the call, not in it. *)
+  | Native of {
+      name : binding;
+      ty : Reader.node;
+      later : bool;
+      ocaml : (string * string list) option;
+    }
     (* [ocaml]: a program's own native, the OCaml value at that path, from
        those packages *)
   | Macro of {
@@ -293,7 +299,10 @@ let rec changes e =
   (match e.kind with Change { target = { kind = Var n; _ }; _ } -> [ n ] | _ -> [])
   @ List.concat_map changes (children e)
 
-let is_type n = String.contains n '/' || (n <> "" && n.[0] >= 'A' && n.[0] <= 'Z')
+(* Fn and Fn! are how a function's type is written, not the name of one. *)
+let is_type n =
+  n <> "Fn" && n <> "Fn!"
+  && (String.contains n '/' || (n <> "" && n.[0] >= 'A' && n.[0] <= 'Z'))
 
 (* A global name used: where, by code of which macro, and in which platform's clause. *)
 type use = { used : string; at : span; by : string option; clause : string option }

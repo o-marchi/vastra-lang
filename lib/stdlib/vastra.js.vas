@@ -24,28 +24,28 @@
 ; Each is told the type of its answer by the :: on the name it is given,
 ; (Ok answer::T); with none, the answer is a Value. A Promise is waited for.
 ; path: the names from the first value to what is read, called, made or set.
-(native read* (-> Value [String] (Task (Result (Told Value) Error))))
-(native call* (-> Value [String] [Value] (Task (Result (Told Value) Error))))
-(native new* (-> Value [String] [Value] (Task (Result (Told Value) Error))))
-(native set* (-> Value [String] Value (Task (Result Unit Error))))
+(native read* (Fn Value [String] (Task (Result (Told Value) Error))))
+(native call* (Fn Value [String] [Value] (Task (Result (Told Value) Error))))
+(native new* (Fn Value [String] [Value] (Task (Result (Told Value) Error))))
+(native set* (Fn Value [String] Value (Task (Result Unit Error))))
 
 ; A Value as the type written where it is named, or why it isn't one.
-(native decode (-> Value (Result (Told Value) String)))
+(native decode (Fn Value (Result (Told Value) String)))
 
 ; A value going to JavaScript, by the rules for JSON: maps become objects,
 ; vectors arrays, a constructor its outside word, None null.
-(native value (-> a Value))
+(native value (Fn a Value))
 
 ; A function of n Values JavaScript can call, with its first n arguments, the
 ; missing ones undefined. An action runs as a handler does, so the views are
 ; drawn again.
-(native callback* (-> Int f Value))
+(native callback* (Fn Int f Value))
 
 ; What a callback gives back: a value for JavaScript, or a task it runs. Its
 ; clause may give a value where f gives a task, as a with's clause may where
 ; the body waits.
 (type Reply)
-(native reply (-> a Reply))
+(native reply (Fn a Reply))
 
 ; Whether an argument is written js/Value, told by the name after the alias,
 ; which may be anything.
@@ -115,8 +115,8 @@
 ; values don't fit, the function given runs instead, with why. The checker
 ; tells each the constructor its first argument makes, or every one of the
 ; type it gives.
-(native message* (-> f (->! String a) Value))
-(native receive* (-> (-> m m) (->! String a) Unit))
+(native message* (Fn f (Fn! String a) Value) :later)
+(native receive* (Fn (Fn m m) (Fn! String a) Unit) :later)
 
 ; [(Err why) line ...] as (fn [why] line ...).
 (fn misfit [clause]
@@ -182,4 +182,4 @@
     [_            (Err usage)]))
 
 ; Any JavaScript value as Json, ready for vastra.decode.
-(native to-json (-> Value json/Json))
+(native to-json (Fn Value json/Json))
