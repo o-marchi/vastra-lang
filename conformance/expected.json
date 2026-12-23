@@ -215,6 +215,24 @@
     "stderr": "type error: `Reset`'s handler sends `Reset`, and would never stop\n --> a-cycle-through-a-function.vas:3:1\n  |\n3 | (on Reset (again))\n  | ^^^^^^^^^^^^^^^^^^\n  = a handler that waits first, with an @, is a retry, and is fine\n",
     "stdout": ""
   },
+  "a-decimal-number-is-not-every-float": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this match does not handle every case\n --> a-decimal-number-is-not-every-float.vas:1:17\n  |\n1 | (fn tag [price] (match price [2.5 \"low\"]))\n  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: _ (add a clause for it, or end with a _ clause)\n",
+    "stdout": ""
+  },
+  "a-decimal-number-is-not-every-float-among-types": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this match does not handle every case\n --> a-decimal-number-is-not-every-float-among-types.vas:1:14\n  |\n1 | (fn half [v] (match v [0.5 \"half\"] [String v]))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = missing: any other Float (add a clause for it, or end with a _ clause)\n",
+    "stdout": ""
+  },
+  "a-decimal-number-matched-twice": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this clause can never match\n --> a-decimal-number-matched-twice.vas:1:44\n  |\n1 | (fn tag [price] (match price [0.0 \"free\"] [-0.0 \"less\"] [_ \"other\"]))\n  |                                            ^^^^\n  = the clauses before it already match every value it would\n",
+    "stdout": ""
+  },
   "a-definition-that-changes-the-state-runs-though-nothing-uses-its-name": {
     "exit": 0,
     "mode": "file",
@@ -1065,7 +1083,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "syntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [(Some limit) \"at the limit\"] [None \"nothing\"]))\n  |                            ^^^^^\n  = use another name here, or compare with it: [(= v (Some limit)) ...]\nsyntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [[_ (Some limit)] \"at the limit\"] [_ \"nothing\"]))\n  |                               ^^^^^\n  = use another name here\nsyntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [{:size limit | _} \"at the limit\"] [_ \"nothing\"]))\n  |                             ^^^^^\n  = use another name here\nsyntax error: `x` already has a value, and a name in a pattern is a new one\n  | (fn at [v x] (match v [(Some x) x] [None 0]))\n  |                              ^\n  = use another name here, or compare with it: [(= v (Some x)) ...]\nsyntax error: `x` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (let x 3) (match (inc v) [[x 3] x] [_ 0]))\n  |                                       ^\n  = use another name here\nsyntax error: `n` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [(Some n) (match n [(Ok n) n] [_ 0])] [None 0]))\n  |                                             ^\n  = use another name here, or compare with it: [(= n (Ok n)) ...]\nsyntax error: `v` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [v::String v] [v::Int (str v)]))\n  |                      ^^^^^^^^^\n  = use another name here, or just the type, which `v` then has\n  try: (fn at [v] (match v [String v] [v::Int (str v)]))\nsyntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [limit::String limit] [_ \"nothing\"]))\n  |                      ^^^^^^^^^^^^^\n  = use another name here\nsyntax error: `n` already has a value, and a name in a pattern is a new one\n  | (fn at [v] (match v [(Some n) (map (fn [n] (match v [(Some n) n] [None 0])) [1])] [None []]))\n  |                                                            ^\n  = use another name here, or compare with it: [(= v (Some n)) ...]\nsyntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (on (Some limit) (set! limit 3))\n  |           ^^^^^\n  = use another name here\nsyntax error: `limit` already has a value, and a name in a pattern is a new one\n  | (on limit (set! limit 3))\n  |     ^^^^^\n  = use another name here\n",
-    "stdout": "vastra> limit : Int\nvastra> vastra> A pattern is _, a whole number, a String or a Bool, a type, a constructor like\n(Some x), a map like {:name n | _}, or a vector of an exact length. A name\ninside one is new, and names what is there, so it can't be one that has a value.\nA name alone is what it holds, as 3 is, and only _ takes the rest. Floats are\nnever written in one, since 0.1 + 0.2 is not 0.3: a clause can start with a\ncondition instead. A match takes every case, and a clause that can never match\nis refused, since one before it already took its values.\n\n  (let limit 10)\n  (match v [limit \"full\"] [_ \"room\"])\n  (match v [limit \"full\"])          ; refused: only 10 has a clause\n  (match v [(Some n) n] [None 0])   ; n is what is inside\n  (match v [(Some limit) 1] [_ 0])  ; refused: limit is 10\n  (match v [(= v (Some limit)) 1] [_ 0])\n  (match x [0.5 \"half\"] [_ \"other\"]) ; refused: a Float\n  (match x [(< x 0.5) \"below\"] [_ \"not\"])\n  (match flag [true \"yes\"])         ; refused: false is missing\n  (match flag [true \"yes\"] [false \"no\"])\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+    "stdout": "vastra> limit : Int\nvastra> vastra> A pattern is _, a number, a String or a Bool, a type, a constructor like\n(Some x), a map like {:name n | _}, or a vector of an exact length. A name\ninside one is new, and names what is there, so it can't be one that has a value.\nA name alone is what it holds, as 3 is, and only _ takes the rest. All of them\ncompare as = does, so 0.1 + 0.2 is not 0.3 in a match either. A match takes\nevery case, and a clause that can never match is refused, since one before it\nalready took its values.\n\n  (let limit 10)\n  (match v [limit \"full\"] [_ \"room\"])\n  (match v [limit \"full\"])          ; refused: only 10 has a clause\n  (match v [(Some n) n] [None 0])   ; n is what is inside\n  (match v [(Some limit) 1] [_ 0])  ; refused: limit is 10\n  (match v [(= v (Some limit)) 1] [_ 0])\n  (match x [0.5 \"half\"] [_ \"other\"])\n  (match x [(< x 0.5) \"below\"] [_ \"not\"])\n  (match flag [true \"yes\"])         ; refused: false is missing\n  (match flag [true \"yes\"] [false \"no\"])\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "a-name-inside-a-shape-that-another-module-gives": {
     "exit": 1,
@@ -1877,6 +1895,12 @@
     "stderr": "type error: `size` walks maps that hold more of themselves\n --> a-walk-without-its-name-gets-the-name.vas:2:11\n  |\n2 | (fn size [c] (+ 1 (reduce + 0 (map size (:replies c)))))\n  |           ^ each of its `:replies` goes back into `size`\n  = write the shape on the parameter: [c::Comment]\n",
     "stdout": ""
   },
+  "a-whole-number-in-a-match-is-no-float": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this pattern matches an integer, and the value matched is a Float\n --> a-whole-number-in-a-match-is-no-float.vas:1:13\n  |\n1 | (match 1.5 [2 \"two\"] [_ \"other\"])\n  |             ^\n  try: (match 1.5 [2.0 \"two\"] [_ \"other\"])\n",
+    "stdout": ""
+  },
   "a-window-runs-frames-until-it-closes": {
     "exit": 0,
     "mode": "run",
@@ -2608,12 +2632,6 @@
     "mode": "file",
     "stderr": "",
     "stdout": "faded : (Fn [Float] Int Float Float)\nbig : Float\n9.979999196175532e+37 : Float\nInfinity : Float\n16743662.0 : Float\n"
-  },
-  "floats-cannot-be-matched": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: this pattern matches an integer, and the value matched is a Float\n --> floats-cannot-be-matched.vas:1:13\n  |\n1 | (match 1.5 [2 \"two\"] [_ \"other\"])\n  |             ^\n",
-    "stdout": ""
   },
   "fn-docstring": {
     "exit": 0,
@@ -3383,6 +3401,12 @@
     "stderr": "type error: `Some` has 1 field, but the pattern gives 2\n --> match-constructor-arity.vas:1:18\n  |\n1 | (match (Some 1) [(Some a b) a] [None 0])\n  |                  ^^^^^^^^^^\n",
     "stdout": ""
   },
+  "match-decimal-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "tag : (Fn Float String)\n[\"low\" \"free\" \"free\" \"other\" \"other\" \"other\"] : [String]\n\"not 0.3\" : String\n\"that\" : String\n2.5 : Float\nlimit : Float\nat : (Fn Float String)\n[\"at the limit\" \"ten\" \"neither\"] : [String]\n"
+  },
   "match-duplicate-name-in-pattern": {
     "exit": 1,
     "mode": "file",
@@ -3390,10 +3414,10 @@
     "stdout": ""
   },
   "match-float-pattern": {
-    "exit": 1,
+    "exit": 0,
     "mode": "file",
-    "stderr": "syntax error: floats cannot be matched exactly\n --> match-float-pattern.vas:1:13\n  |\n1 | (match 1.5 [1.5 true] [_ false])\n  |             ^^^\n  = compare them with < or > instead\n",
-    "stdout": ""
+    "stderr": "",
+    "stdout": "true : Bool\n"
   },
   "match-literals-and-strings": {
     "exit": 0,
@@ -3454,6 +3478,12 @@
     "mode": "repl",
     "stderr": "type error: the type of `f` is not fully known\n  | (let f describe)\n  |      ^\n  = a match takes several types there, and a name holds one: write the type on it, as f::T\ntype error: `*2` takes a String, and this is a number\n  | (*2 3)\n  |     ^\n  = in argument 1 of `*2`\n",
     "stdout": "vastra> describe : (Fn String|Int String)\nvastra> vastra> f : (Fn Int String)\nvastra> \"number\" : String\nvastra> #<fn describe> : (Fn String|Int String)\nvastra> \"text\" : String\nvastra> vastra> vastra> \n"
+  },
+  "match-on-types-and-decimal-numbers": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "what : (Fn a String)\n[\"one and a half\" \"a Float\" \"an Int\" \"?\" \"?\"] : [String]\nwide : (Fn a String)\n[\"thin\" \"2.5\" \"2.0\"] : [String]\n"
   },
   "match-on-types-and-what-a-map-holds": {
     "exit": 0,

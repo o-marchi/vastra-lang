@@ -240,6 +240,7 @@ let rec pattern (node : Reader.node) =
     when not (is_upper name) ->
       make ~written:(Some t) (PVar (local n).name)
   | Int n | Hex n -> make (PInt n)
+  | Float f -> make (PFloat f)
   | Str s -> make (PStr s)
   | Bool b -> make (PBool b)
   | List ({ form = Symbol name; _ } :: args) when is_upper name ->
@@ -264,9 +265,6 @@ let rec pattern (node : Reader.node) =
       unique "key" (List.map (fun ((key, span), _) -> (":" ^ key, span)) parts);
       let parts = List.map (fun ((key, _), p) -> (key, p)) parts in
       make (PMap { parts; others = rest <> [] })
-  | Float _ ->
-      fail_usage ~why:"patterns" node.span "floats cannot be matched exactly"
-        "compare them with < or > instead"
   | _ ->
       fail_usage ~why:"patterns" node.span "this is not a pattern"
         "patterns are _, names, literals, types, constructors like (Some x), maps like \

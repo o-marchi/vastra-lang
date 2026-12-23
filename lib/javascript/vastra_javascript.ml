@@ -2081,6 +2081,7 @@ let program ~show ?(typed = []) ?entry path source =
     | PVar _ when pat.takes <> None -> fail "a match on a type not known here"
     | PVar n -> ([], [ (n, it) ])
     | PInt n -> ([ p "%s === %s" it (whole n) ], [])
+    | PFloat f -> ([ p "%s === %s" it (js_float f) ], [])
     | PStr s -> ([ p "%s === %s" it (js_string s) ], [])
     | PBool b -> ([ (if b then it else "!" ^ it) ], [])
     | PCtor (n, ps) ->

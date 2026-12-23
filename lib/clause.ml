@@ -23,7 +23,8 @@ let rec split ~names p =
       let ps, maps = each ps in
       ({ p with pat = PVector ps }, maps)
   | PVar _ when not names -> ({ p with pat = PWild; written = None }, [])
-  | (PInt _ | PStr _ | PBool _) when names -> ({ p with pat = PWild; written = None }, [])
+  | (PInt _ | PFloat _ | PStr _ | PBool _) when names ->
+      ({ p with pat = PWild; written = None }, [])
   | _ -> (p, [])
 
 let key value (k, p) = ((fun () -> at p (Get { key = k; record = value () })), p)

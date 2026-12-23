@@ -24,6 +24,7 @@ and pat =
   | PWild
   | PVar of string
   | PInt of Z.t
+  | PFloat of float
   | PStr of string
   | PBool of bool
   | PCtor of string * pattern list

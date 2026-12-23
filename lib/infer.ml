@@ -1279,6 +1279,10 @@ let explain c error expected found span site =
     | Gives _, Mismatch (a, b) when is_task (zonk c b) && not (is_task (zonk c a)) ->
         let wanted = show_with n (zonk c a) in
         note (Printf.sprintf "a function that gives a task says so: (Task %s)" wanted) d
+    | Pattern, Mismatch (a, b)
+      when zonk c a = con "Float" && show_with n (zonk c b) = "integer" ->
+        let decimal n = Some (Z.to_string (Z.of_string n) ^ ".0") in
+        Diagnostic.fix (Edit (span, decimal)) d
     | _ -> d
   in
   let d = Option.fold acting ~none:d ~some:(fun why -> note why d) in
@@ -1764,11 +1768,11 @@ let rec infer_pattern c binds (p : Ast.pattern) =
       List.iter (fun n -> binds := (n, mono t) :: !binds) (Ast.names p);
       c.matched <- (p, t) :: c.matched;
       t
-  (* Floats cannot be matched. *)
   | PInt n ->
       let t = fresh ~constr:Integer c in
       literal c t n;
       t
+  | PFloat _ -> con "Float"
   | PStr _ -> str
   | PBool _ -> bool
   | PCtor (name, args) ->

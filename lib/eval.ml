@@ -75,6 +75,7 @@ let rec matches (p : Ast.pattern) v binds =
   | PWild, _ -> Some binds
   | PVar name, _ -> Some ((name, v) :: binds)
   | PInt a, v -> if is_whole a v then Some binds else None
+  | PFloat a, Float b -> if a = b then Some binds else None
   | PStr a, Str b -> if a = b then Some binds else None
   | PBool a, Bool b -> if a = b then Some binds else None
   | PCtor (name, ps), Ctor (name', vs) when name = name' -> all ps vs binds

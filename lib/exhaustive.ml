@@ -10,6 +10,8 @@ let rec of_ast keys (p : Ast.pattern) =
   match p.pat with
   | PWild | PVar _ -> W
   | PInt n -> C (Z.to_string n, [])
+  (* -0.0 is 0.0, as = compares them. *)
+  | PFloat f -> C (Printf.sprintf "%h" (f +. 0.), [])
   | PStr s -> C ("\"" ^ Value.escape s ^ "\"", [])
   | PBool b -> C (string_of_bool b, [])
   | PCtor (name, args) -> C (name, List.map of_ast args)

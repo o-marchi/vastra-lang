@@ -4321,6 +4321,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           else (
             guards := "false" :: !guards;
             Some "_")
+      | PFloat f, RFloat ->
+          let v = name "x" in
+          guards := p "%s = (%h)" v f :: !guards;
+          Some v
       | PCtor (c, ps), RVariant i -> (
           match List.assoc_opt c (Dynarray.get variant_ctors i) with
           | Some fields when List.length fields = List.length ps ->
@@ -4346,6 +4350,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         let v = name "n" in
         guards := p "Value.is_whole %s %s" (z n) v :: !guards;
         v
+    | PFloat f ->
+        let v = name "x" in
+        guards := p "%s = (%h)" v f :: !guards;
+        p "Value.Float %s" v
     | PStr s -> p "Value.Str %S" s
     | PBool b -> p "Value.Bool %b" b
     | PCtor (n, ps) -> p "Value.Ctor (%S, [ %s ])" n (each ps)

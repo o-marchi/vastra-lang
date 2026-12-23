@@ -2697,8 +2697,33 @@ two
 ;;; file: quot-takes-whole-numbers
 (quot 7.5 2)
 
-;;; file: floats-cannot-be-matched
+;;; file: a-whole-number-in-a-match-is-no-float
 (match 1.5 [2 "two"] [_ "other"])
+
+;;; file: match-decimal-numbers
+(fn tag [price] (match price [2.5 "low"] [0.0 "free"] [_ "other"]))
+(map tag [2.5 0.0 -0.0 2.4 (sqrt -1.0) (/ 1.0 0.0)])
+(match (+ 0.1 0.2) [0.3 "0.3"] [_ "not 0.3"])
+(match (Some 2.5) [(Some 2.5) "that"] [(Some x) (str x)] [None "none"])
+(match [1.5 2.5] [[1.5 x] x] [_ 0.0])
+(let limit 2.5)
+(fn at [v::Float] (match v [limit "at the limit"] [10.0 "ten"] [_ "neither"]))
+(map at [2.5 10.0 3.0])
+
+;;; file: match-on-types-and-decimal-numbers
+(fn what [v] (match v [1.5 "one and a half"] [Float "a Float"] [Int "an Int"] [_ "?"]))
+[(what 1.5) (what 2.0) (what 2) (what "a") (what [1.5])]
+(fn wide [v] (match v [{:w 1.5 | _} "thin"] [{:w Float | _} (str (:w v))] [_ "?"]))
+[(wide {:w 1.5 :h 2}) (wide {:w 2.5}) (wide {:w 2})]
+
+;;; file: a-decimal-number-is-not-every-float-among-types
+(fn half [v] (match v [0.5 "half"] [String v]))
+
+;;; file: a-decimal-number-is-not-every-float
+(fn tag [price] (match price [2.5 "low"]))
+
+;;; file: a-decimal-number-matched-twice
+(fn tag [price] (match price [0.0 "free"] [-0.0 "less"] [_ "other"]))
 
 ;;; file: fixed-width-integers
 (to-u8 300)
