@@ -693,8 +693,13 @@ let all =
     ("vastra.console/read-line", Task (fun k -> wait read_line k));
     fn "vastra.http/fields*" (function
       | [ Record fields ] ->
-          let field (k, v) = entry (Str k) (Str (to_display v)) in
-          Vector (Array.map field fields)
+          let rec field (k, v) =
+            match v with
+            | Ctor ("None", []) -> None
+            | Ctor ("Some", [ v ]) -> field (k, v)
+            | v -> Some (entry (Str k) (Str (to_display v)))
+          in
+          Vector (Array.of_seq (Seq.filter_map field (Array.to_seq fields)))
       | _ -> wrong "fields*");
     fn "vastra.http/escaped*" (function
       | [ Str s ] ->

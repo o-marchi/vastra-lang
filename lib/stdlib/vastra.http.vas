@@ -18,7 +18,8 @@
 ; What a web form sends: its fields, URL-encoded.
 (enum Form (Form String))
 
-; A map's keys, each with its value as str writes it, and text as a URL holds it.
+; A map's keys, each with its value as str writes it, or what an Option holds, and no
+; key for None. And text as a URL holds it.
 (native fields* (Fn {| r} [{:key String :value String}]))
 (native escaped* (Fn String String))
 

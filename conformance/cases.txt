@@ -6151,6 +6151,15 @@ d.vas
 @(say (http/request http/Get "http://localhost:1/a" {:body "x"}))
 @(say (http/request http/Head "http://localhost:1/a" {:body (http/form {:a 1})}))
 
+;;; file: a-form-leaves-out-what-is-none
+(ns d (:require [vastra.http :as http]))
+(let filters::{:tag? String :page? Int :deep? [Int]} {:tag "ml" :deep [1 2]})
+(http/form filters)
+(http/form {:page (get ["a"] 4) :tag (Some (Some "c&c")) :size (Some 2.0)})
+(http/form {:page (get ["a"] 4)})
+(fn sent [fields] (http/form (set fields :more (Some true))))
+(sent {:name "Ana" :age (get [30] 0)})
+
 ;;; file: a-misspelt-option-of-a-request
 (ns d (:require [vastra.http :as http]))
 (http/post "/a" {:bdy 1})

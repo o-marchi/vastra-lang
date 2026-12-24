@@ -437,6 +437,12 @@
     "stderr": "type error: `presses` takes a [(Fn Int Int)], and this is a [(Fn! Int Int)]\n  | (presses [hit])\n  |          ^^^^^\n  = in argument 1 of `presses`\n  = (Fn Int Int) does not match (Fn! Int Int)\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\ntype error: this changes the file's names, and `par/map` takes a function that changes nothing\n  | (par/map (either inc false) [1 2])\n  |          ^^^^^^^^^^^^^^^^^^\ntype error: at :press: expected (Fn Int Int), found (Fn! Int Int)\n  | (set! kept :press hit)\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = `kept` keeps its type: set! and update! cannot change it\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\ntype error: at :press: expected (Fn Int Int), found (Fn! Int Int)\n  | (let p::Plain b)\n  |               ^\n  = as written: `p::Plain`\n  = a Fn changes nothing: the type of one that changes the file's names is written with Fn!\n",
     "stdout": "vastra> score : Int\nvastra> hit : (Fn! Int Int)\nvastra> type Button\nvastra> button : (Fn (Fn Int Int) {:press (Fn Int Int)})\nvastra> b : {:press (Fn! Int Int)}\nvastra> 4 : Int\nvastra> either : (Fn (Fn Int Int) Bool (Fn! Int Int))\nvastra> all : (Fn (Fn Int Int) [(Fn! Int Int)])\nvastra> presses : (Fn! [(Fn Int Int)] [Int])\nvastra> [2 0] : [Int]\nvastra> vastra> vastra> vastra> [2 3] : [Int]\nvastra> kept : {:press (Fn Int Int)}\nvastra> unit : Unit\nvastra> vastra> type Plain\nvastra> vastra> vastra> \n"
   },
+  "a-form-leaves-out-what-is-none": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\nfilters : {:tag (Option String), :deep (Option [Int]), :page (Option Int)}\n(http/Form \"tag=ml&deep=%5B1%202%5D\") : http/Form\n(http/Form \"tag=c%26c&size=2.0\") : http/Form\n(http/Form \"\") : http/Form\nsent : (Fn {| r} http/Form)\n(http/Form \"name=Ana&age=30&more=true\") : http/Form\n"
+  },
   "a-frame-let-go-in-a-branch-is-written-into": {
     "exit": 0,
     "mode": "file",

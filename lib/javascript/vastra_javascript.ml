@@ -1750,7 +1750,13 @@ let program ~show ?(typed = []) ?entry path source =
         (layout (value_of n ^ "(") (shape :: reaching xs) ")", call)
     | "vastra.http/fields*", [ x ] ->
         let row = match type_of x with Some (Types.Record row) -> row | _ -> Row_empty in
-        let show (k, t) = p "%s: (v) => %s" (key k) (shown ~quoted:false (Some t) "v") in
+        let rec text t v =
+          match t with
+          | Types.Con ("Option", [ t ]) ->
+              p "%s.tag === \"None\" ? null : %s" v (text t (v ^ "[0]"))
+          | t -> shown ~quoted:false (Some t) v
+        in
+        let show (k, t) = p "%s: (v) => %s" (key k) (text t "v") in
         let shows = String.concat ", " (List.map show (Types.fields row)) in
         (p "%s(%s, { %s })" (value_of n) (go x) shows, call)
     | "vastra.js/value", [ x ] -> js_value x
