@@ -15,6 +15,22 @@
 (greet {:name "Ana"})
 (greet {:name "Bo" :pet "cat"})
 
+;;; file: an-error-shows-what-in-a-function-reads-a-key
+(fn label [person] (str (:name person) ", " (inc (:age person))))
+(fn both [a b] (str (label (:person a)) " and " (label b)))
+(both {:person {:name "Bo"}} {:name "Ana" :age 3})
+
+;;; file: an-error-shows-what-in-a-function-fixes-a-type
+(fn half [n]
+  (let whole n)
+  (/ whole 2.0))
+(half "3")
+
+;;; file: an-error-shows-the-type-written-on-a-parameter
+(type Person {:name String :age Int})
+(fn label [person::Person] (str (:name person) ", " (:age person)))
+(label {:name "Bo" :age "3"})
+
 ;;; file: greet-missing-key
 (fn greet [person] (str "Hi " (:name person)))
 (greet {:nmae "Bo"})

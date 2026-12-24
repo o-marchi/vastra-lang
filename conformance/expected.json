@@ -302,7 +302,7 @@
   "a-disagreement-names-where-the-type-was-fixed": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `add` takes a String, and this is a number\n --> a-disagreement-names-where-the-type-was-fixed.vas:4:6\n  |\n4 | (add 42)\n  |      ^^\n  = in argument 1 of `add`\n  = `log` holds [String], fixed at a-disagreement-names-where-the-type-was-fixed.vas:3\n",
+    "stderr": "type error: `add` takes a String, and this is a number\n --> a-disagreement-names-where-the-type-was-fixed.vas:4:6\n  |\n2 | (fn add [line] (update! log (fn [l] (conj l line))))\n  |                         --- a String\n...\n4 | (add 42)\n  |      ^^ a number\n  = in argument 1 of `add`\n  = `log` holds [String], fixed at a-disagreement-names-where-the-type-was-fixed.vas:3\n",
     "stdout": ""
   },
   "a-dot-needs-javascript": {
@@ -1310,7 +1310,7 @@
   "a-named-map-meets-another-type": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `first-text` takes a Comment, and this is a [number]\n --> a-named-map-meets-another-type.vas:3:13\n  |\n3 | (first-text [1 2])\n  |             ^^^^^\n  = in argument 1 of `first-text`\n",
+    "stderr": "type error: `first-text` takes a Comment, and this is a [number]\n --> a-named-map-meets-another-type.vas:3:13\n  |\n2 | (fn first-text [c::Comment] (:text c))\n  |                 - a Comment\n3 | (first-text [1 2])\n  |             ^^^^^ a [number]\n  = in argument 1 of `first-text`\n",
     "stdout": ""
   },
   "a-native-given-as-a-function": {
@@ -2255,6 +2255,24 @@
     "stderr": "runtime error: evaluation is nested too deeply\n --> repl:2:9\n  |\n2 |   (+ 1 (forever n)))\n  |         ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": "vastra>   ...> forever : (Fn a number)\nvastra> vastra> vastra> \n"
   },
+  "an-error-shows-the-type-written-on-a-parameter": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: at :age: expected Int, found String\n --> an-error-shows-the-type-written-on-a-parameter.vas:3:8\n  |\n2 | (fn label [person::Person] (str (:name person) \", \" (:age person)))\n  |            ------ :age is an Int\n3 | (label {:name \"Bo\" :age \"3\"})\n  |        ^^^^^^^^^^^^^^^^^^^^^ :age is a String\n  = in argument 1 of `label`\n",
+    "stdout": ""
+  },
+  "an-error-shows-what-in-a-function-fixes-a-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `half` takes a Float, and this is a String\n --> an-error-shows-what-in-a-function-fixes-a-type.vas:4:7\n  |\n3 |   (/ whole 2.0))\n  |      ----- a Float\n4 | (half \"3\")\n  |       ^^^ a String\n  = in argument 1 of `half`\n",
+    "stdout": ""
+  },
+  "an-error-shows-what-in-a-function-reads-a-key": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: at :person: missing key :age\n --> an-error-shows-what-in-a-function-reads-a-key.vas:3:7\n  |\n2 | (fn both [a b] (str (label (:person a)) \" and \" (label b)))\n  |                            ----------- reads :age\n3 | (both {:person {:name \"Bo\"}} {:name \"Ana\" :age 3})\n  |       ^^^^^^^^^^^^^^^^^^^^^^ has :name\n  = in argument 1 of `both`\n",
+    "stdout": ""
+  },
   "an-exception-in-ocaml-stops-the-program": {
     "exit": 1,
     "mode": "run",
@@ -3068,13 +3086,13 @@
   "greet-missing-key": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `greet` reads :name, and this map has no :name\n --> greet-missing-key.vas:2:8\n  |\n2 | (greet {:nmae \"Bo\"})\n  |        ^^^^^^^^^^^^\n  = in argument 1 of `greet`\n  = expected: {:name _ ...}\n  = found:    {:nmae String}\n  try: (greet {:name \"Bo\"})\n",
+    "stderr": "type error: `greet` reads :name, and this map has no :name\n --> greet-missing-key.vas:2:8\n  |\n1 | (fn greet [person] (str \"Hi \" (:name person)))\n  |                                      ------ reads :name\n2 | (greet {:nmae \"Bo\"})\n  |        ^^^^^^^^^^^^ has :nmae\n  = in argument 1 of `greet`\n  try: (greet {:name \"Bo\"})\n",
     "stdout": ""
   },
   "greet-not-a-map": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `greet` takes a map {:name _ ...}, and this is a number\n --> greet-not-a-map.vas:2:8\n  |\n2 | (greet 42)\n  |        ^^\n  = in argument 1 of `greet`\n",
+    "stderr": "type error: `greet` takes a map {:name _ ...}, and this is a number\n --> greet-not-a-map.vas:2:8\n  |\n1 | (fn greet [person] (str \"Hi \" (:name person)))\n  |                                      ------ a map {:name _ ...}\n2 | (greet 42)\n  |        ^^ a number\n  = in argument 1 of `greet`\n",
     "stdout": ""
   },
   "greet-too-many-arguments": {
@@ -5198,7 +5216,7 @@
   "string-field-required": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: at :name: expected String, found number\n --> string-field-required.vas:2:8\n  |\n2 | (shout {:name 42})\n  |        ^^^^^^^^^^\n  = in argument 1 of `shout`\n",
+    "stderr": "type error: at :name: expected String, found number\n --> string-field-required.vas:2:8\n  |\n1 | (fn shout [person] (string-append (:name person) \"!\"))\n  |                                   -------------- :name is a String\n2 | (shout {:name 42})\n  |        ^^^^^^^^^^ :name is a number\n  = in argument 1 of `shout`\n",
     "stdout": ""
   },
   "strings": {

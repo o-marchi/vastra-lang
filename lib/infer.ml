@@ -681,6 +681,7 @@ and rewrite_row ?(unsure = false) c row key seen =
       let constr = fst (asks constr) in
       let f = fresh_at ?constr c level and rest = fresh_at ?constr c level in
       let f = if unsure then maybe f else f in
+      if c.checking.start >= 0 then Hashtbl.replace c.fixed v c.checking;
       put c v (Link (Row_extend (key, f, rest)));
       (f, rest)
   | Row_empty when unsure -> (maybe gone, Row_empty)
@@ -990,6 +991,45 @@ let described n = function
 
 let is_task = function Con ("Task", _) -> true | _ -> false
 
+(* The function a name of the program's is given, and whether the submission being
+   checked gives it, set by the session. *)
+let definition : (string -> (Ast.expr * bool) option) ref = ref (fun _ -> None)
+
+let inferred : (checker -> Ast.expr -> Types.t) ref = ref (fun _ _ -> assert false)
+
+(* Where in this submission the function [g] fixes the type of its argument [index], or
+   of what is at [path] in it: a use of the parameter, or the type written on it. With
+   [key], where it reads the last key of [path]. *)
+let fixed_by c g index ~key path =
+  match !definition g with
+  | Some (({ kind = Fn l; _ } as f), true) -> (
+      let c = checker ?platform:c.platform c.env in
+      let rec go at ty path =
+        match (ty, path) with
+        | Var v, _ -> (
+            match Dynarray.get c.table v with
+            | Link t ->
+                let here = Hashtbl.find_opt c.fixed v in
+                go (if here = None then at else here) t path
+            | Unbound _ -> at)
+        | Record row, _ :: _ -> go at row path
+        | Row_extend (k, _, _), [ last ] when k = last && key -> at
+        | Row_extend (k, t, _), first :: path when k = first -> go at t path
+        | Row_extend (_, _, rest), _ -> go at rest path
+        | _ -> at
+      in
+      let p = List.nth l.params index in
+      let written = Option.map (fun (t : Reader.node) -> t.span) p.written in
+      (* It is checked again, and an error in it looks into no other. *)
+      let known = !definition in
+      definition := Fun.const None;
+      let ty = try !inferred c (Ast.rename Fun.id ~unseen:true f) with _ -> unit in
+      definition := known;
+      match ty with
+      | Fun (types, _, _) -> go written (List.nth types index) path
+      | _ -> None)
+  | _ -> None
+
 let explain c error expected found span site =
   let n = namer_of c in
   let expected_at =
@@ -1069,6 +1109,16 @@ let explain c error expected found span site =
         ( Printf.sprintf "this pattern matches %s, and the value matched is %s" got want,
           true )
     | _ -> (mismatch, false)
+  in
+  let fixed_there =
+    match (site, error) with
+    | Argument { index; func = Some g; origin = None; _ }, Missing_key { key; _ } ->
+        fixed_by c g index ~key:true (path @ [ key ])
+    (* A match that takes several types has no one place. *)
+    | Argument { index; func = Some g; origin = None; _ }, Mismatch _
+      when one_of n (zonk c expected) = None ->
+        fixed_by c g index ~key:false path
+    | _ -> None
   in
   let where = String.concat " " (List.map (( ^ ) ":") path) in
   let at message =
@@ -1178,7 +1228,18 @@ let explain c error expected found span site =
               Printf.sprintf "`%s` reads :%s, and this map has no :%s" g key key
           | _ -> "missing key :" ^ key
         in
-        let d = both (at headline) in
+        let d =
+          if fixed_there = None then both (at headline)
+          else
+            let rec keys = function
+              | Record r -> keys r
+              | Row_extend (k, _, rest) -> (":" ^ k) :: keys rest
+              | _ -> []
+            in
+            let has = String.concat ", " (keys (zonk c found)) in
+            at headline
+            |> Diagnostic.caption ("has " ^ if has = "" then "no keys" else has)
+        in
         (* The typo is in what is underlined: a path's key, or else the map. *)
         match (Diagnostic.suggest key available, site) with
         | Some s, Changed_key _ -> Diagnostic.fix (Edit (span, fun _ -> Some (":" ^ s))) d
@@ -1302,7 +1363,13 @@ let explain c error expected found span site =
                true
            | _ -> false ->
         d |> Diagnostic.mark s want |> Diagnostic.caption got
-    | _ -> d
+    | _ -> (
+        match (fixed_there, error) with
+        | Some s, Missing_key { key; _ } -> Diagnostic.mark s ("reads :" ^ key) d
+        | Some s, _ when headed ->
+            let is t = if path = [] then t else where ^ " is " ^ t in
+            d |> Diagnostic.mark s (is want) |> Diagnostic.caption (is got)
+        | _ -> d)
   in
   let d = if restated && headed then d else { d with notes = context :: d.notes } in
   let d =
@@ -1579,9 +1646,6 @@ let dropped c (span : Reader.span) ty what =
         "take it with match or with, or drop it on purpose with (let _ ...)"
   | _ -> ()
 
-(* The function a name of the program's is given, set by the session. *)
-let definition : (string -> Ast.expr option) ref = ref (fun _ -> None)
-
 (* What a call that acts does, or a function given to one, for an error:
    `hit` changes `score`. *)
 let doing c (e : Ast.expr) =
@@ -1604,7 +1668,7 @@ let doing c (e : Ast.expr) =
         let who = if who = None then Some f else who in
         match !definition f with
         | None when f = "stop" -> Some (says who "stops a task")
-        | value -> Option.bind value (go who))
+        | value -> Option.bind value (fun (f, _) -> go who f))
     | _ -> List.find_map (go who) (Ast.children e)
   in
   let called =
@@ -4674,6 +4738,7 @@ let untyped c k name span =
         %s::T"
        asks name)
 
+let () = inferred := fun c e -> infer c e
 let numbers = List.map (fun t -> con (Num.name t)) Num.all
 
 let check ~general ~use ~disputed c (top : Ast.top) =

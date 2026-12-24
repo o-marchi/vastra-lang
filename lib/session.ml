@@ -356,7 +356,7 @@ let checked s st top text (span : Reader.span) =
   (Infer.definition :=
      fun f ->
        match Env.find_opt f st.defs with
-       | Some { top = Def { value; _ }; _ } -> Some value
+       | Some { top = Def { value; _ }; source; _ } -> Some (value, source = s.source)
        | _ -> None);
   let scheme, env =
     Infer.check_expr ~disputed:s.disputed ~platform:s.platform
