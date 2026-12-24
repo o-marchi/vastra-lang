@@ -6541,6 +6541,78 @@ item
 (both (next))
 n
 
+;;; file: a-parameter-passed-to-an-optional-key-is-the-value
+(fn greet [name options]
+  (str (option/or (:prefix options) "Hello") ", " name))
+(fn greet-ana [prefix] (greet "Ana" {:prefix prefix}))
+(greet-ana "Hey")
+(fn whole [prefix]
+  (let options {:prefix prefix})
+  (greet "Ana" options))
+(whole "Hey")
+(fn local [prefix]
+  (let hi (fn [p] (greet "Ana" {:prefix p})))
+  (let to (fn [name] (greet name {:prefix prefix})))
+  [(hi "Oi") (hi prefix) (to "Bia")])
+(local "Hey")
+(fn each [prefixes] (map #(greet "Ana" {:prefix %}) prefixes))
+(each ["Hey" "Oi"])
+(map #(greet "Ana" {:prefix %}) [(Some "Hey") None])
+(type Person {:name String :age? Int})
+(fn older [person::Person age] (set person :age age))
+(older {:name "Ana"} 42)
+(fn count-by [options] (option/or (:by options) 1))
+(fn by [n] (count-by {:by n}))
+(+ (by 4) 0.5)
+
+;;; file: a-parameter-used-as-an-option-stays-one
+;; Wherever in the function that is, or by the type written on it.
+(fn greet [name options]
+  (str (option/or (:prefix options) "Hello") ", " name))
+(fn before [prefix]
+  (let shown (option/or prefix "nothing"))
+  [shown (greet "Ana" {:prefix prefix})])
+(fn after [prefix]
+  (let line (greet "Ana" {:prefix prefix}))
+  [line (match prefix [None "nothing"] [(Some p) p])])
+(fn written [prefix::(Option String)] (greet "Ana" {:prefix prefix}))
+(before None)
+(after (Some "Hey"))
+[(written None) (written (Some "Hey"))]
+
+;;; file: a-key-passed-to-an-optional-key-may-be-missing
+(fn greet [name options]
+  (str (option/or (:prefix options) "Hello") ", " name))
+(fn invite [person] (greet (:name person) {:prefix (:nick person)}))
+(invite {:name "Ana"})
+(invite {:name "Ana" :nick "Hey"})
+(let bia {:name "Bia" :nick "Oi" :age 41})
+(invite bia)
+
+;;; file: a-function-passed-to-an-optional-key-may-act
+(let seen 0)
+(fn run [options] (match (:then options) [(Some f) (f 1)] [None 0]))
+(fn bump [n] (update! seen #(+ % n)) seen)
+(fn both [f]
+  (let first-one (run {:then f}))
+  [first-one (f 5)])
+(both bump)
+(both #(* % 2))
+seen
+
+;;; file: a-parameter-passed-to-an-optional-key-of-another-type
+(fn greet [name options]
+  (str (option/or (:prefix options) "Hello") ", " name))
+(fn wrong [prefix]
+  (let line (greet "Ana" {:prefix prefix}))
+  [line (str (inc prefix))])
+
+;;; file: an-option-given-where-the-value-goes
+(fn greet [name options]
+  (str (option/or (:prefix options) "Hello") ", " name))
+(fn greet-ana [prefix] (greet "Ana" {:prefix prefix}))
+(greet-ana (Some "Hey"))
+
 ;;; file: question-mark-in-a-map-value
 {:title? "Prof."}
 
@@ -7114,8 +7186,8 @@ model
 (add "started")
 (add 42)
 (let model {:lines [] :picked None}) (fn pick [n] (set! model :picked n))
-(pick (Some 1))
-(pick (Some "one"))
+(pick 1)
+(pick "one")
 
 ;;; file: a-disagreement-names-where-the-type-was-fixed
 (let log [])

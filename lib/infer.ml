@@ -187,6 +187,7 @@ type site =
   | No_else of string option
   | Key_access of string
   | Changed_key of string
+  | Given_key of string (* an optional one *)
   | Path_step
   | Path_index
   | Kept_element
@@ -220,6 +221,17 @@ type call = {
 
 (* A function around the code being checked, and whether it waits with @. *)
 type around = { named : string option; does : Types.t; mutable waits : bool }
+
+(* [passed], of type [its], given to the optional key [at_key] before anything says
+   whether it is the Option or what one holds, of type [inner]: see [decide]. [slot] is
+   what goes to the key then. *)
+type unsure = {
+  passed : Ast.expr;
+  its : Types.t;
+  inner : Types.t;
+  at_key : string;
+  slot : Ast.expr;
+}
 
 type checker = {
   platform : string option; (* the one checked for; none in a macro *)
@@ -262,6 +274,7 @@ type checker = {
   (* The natives waiting to be told a written type, with what they give
      otherwise. *)
   mutable telling : (Types.t * Types.t * Ast.expr) list;
+  mutable unsure : unsure list; (* the oldest first *)
   (* Where each variable was fixed, in this check: an error underlines it too,
      and the place being checked. *)
   fixed : (int, Reader.span) Hashtbl.t;
@@ -310,6 +323,7 @@ let checker ?(errors = Hashtbl.create 1) ?(trying = false) ?platform env =
     written = [];
     marks = [];
     telling = [];
+    unsure = [];
     fixed = Hashtbl.create 8;
     checking = Diagnostic.nowhere;
     met = [];
@@ -1105,6 +1119,8 @@ let explain c error expected found span site =
         (Printf.sprintf "this gives %s %s, and nothing %s" got here there, false)
     | _, Element ->
         (Printf.sprintf "this element is %s, and the one before %s" got want, true)
+    | _, Given_key k ->
+        (Printf.sprintf ":%s takes %s, and this is %s" k want got, true)
     | _, Pattern ->
         ( Printf.sprintf "this pattern matches %s, and the value matched is %s" got want,
           true )
@@ -1325,6 +1341,7 @@ let explain c error expected found span site =
           (if p = "js" then "native" else "js")
     | Key_access k -> Printf.sprintf "(:%s m) needs a map with the key :%s" k k
     | Changed_key k -> Printf.sprintf "this path goes through :%s, so the map needs it" k
+    | Given_key k -> Printf.sprintf "this goes to the optional key :%s" k
     | Path_step -> "a step like this goes into a vector, by index"
     | Path_index -> "this step is a vector's index, an Int"
     | Kept_element -> "a change inside a vector keeps its elements' type"
@@ -2734,6 +2751,75 @@ let rec wrap c ty =
       number k || List.exists plain asks
   | _ -> true
 
+(* [e], of type [ty], as it goes to an optional key: in a Some unless it is an Option,
+   which [decide] settles where nothing says so yet. *)
+let optional c key (e : Ast.expr) ty =
+  if option c ty <> None then (e, ty)
+  else if wrap c ty then some c e ty
+  else
+    let inner = fresh c and slot = Ast.fresh e.span e.kind in
+    c.unsure <- c.unsure @ [ { passed = e; its = ty; inner; at_key = key; slot } ];
+    (slot, Con ("Option", [ inner ]))
+
+(* Whether [v] is what a key holds in a map whose other keys nothing says, as d in
+   (:nick d). *)
+let in_open_map c v =
+  let rec has row =
+    match resolve c row with
+    | Row_extend (_, t, rest) -> resolve c t = Var v || has rest
+    | _ -> false
+  in
+  let is = function
+    | Link (Record row | (Row_extend _ as row)) -> row_tail c row <> None && has row
+    | _ -> false
+  in
+  Seq.exists is (Dynarray.to_seq c.table)
+
+(* Settles what was given to optional keys: what is an Option goes as it is, and any
+   other value in a Some. One that nothing said more of by the end of the function, or
+   with [all] of the form, is the value, so that a parameter passed on is given plainly.
+   What a map's key holds is the Option, as the map given may then lack the key. *)
+let rec decide ?(all = false) c =
+  let said u = option c u.its <> None || wrap c u.its in
+  let due u =
+    match resolve c u.its with Var v -> all || level_of c v > c.level | _ -> true
+  in
+  let settle u =
+    c.unsure <- List.filter (( != ) u) c.unsure;
+    let as_option =
+      match resolve c u.its with
+      | Var v when not (said u) -> in_open_map c v
+      | t -> option c t <> None
+    in
+    let holds = Con ("Option", [ u.inner ]) in
+    let e =
+      if as_option then (
+        unify_at c holds u.its u.passed.span (Given_key u.at_key);
+        u.passed)
+      else (
+        unify_at c u.inner u.its u.passed.span (Given_key u.at_key);
+        fst (some c u.passed u.its))
+    in
+    (* Once what checks note on it is written. *)
+    let fill _ =
+      u.slot.kind <- e.kind;
+      u.slot.typed <- e.typed;
+      u.slot.origin <- e.origin;
+      u.slot.acts <- e.acts
+    in
+    c.last <- fill :: c.last;
+    decide ~all c
+  in
+  match (List.find_opt said c.unsure, List.find_opt due c.unsure) with
+  | Some u, _ | None, Some u -> settle u
+  | None, None ->
+      (* What the Option holds is as open as the value is. *)
+      let keep u =
+        let level = match resolve c u.its with Var v -> level_of c v | _ -> c.level in
+        ignore (occurs c (-1) level u.inner)
+      in
+      List.iter keep c.unsure
+
 (* A key's default, of type [ty], as if it were written in a map at [span]. *)
 let default_value c span ty = function
   | Whole n ->
@@ -2747,9 +2833,8 @@ let default_value c span ty = function
 
 let complete c span ~given:defaults expected fields =
   let given (key, (value, ty)) =
-    if Option.bind (List.assoc_opt key expected) (option c) <> None && wrap c ty
-    then (key, some c value ty)
-    else (key, (value, ty))
+    if Option.bind (List.assoc_opt key expected) (option c) = None then (key, (value, ty))
+    else (key, optional c key value ty)
   in
   let missing (key, ty) =
     let ty = unmarked ty in
@@ -2779,7 +2864,7 @@ let rec needs_fields c expected ty =
         | None -> option c t <> None || List.mem_assoc key given
         | Some actual ->
             let inner = option c t in
-            (inner <> None && wrap c actual)
+            (inner <> None && option c actual = None)
             || needs_fields c (Option.value inner ~default:t) actual
       in
       List.exists needs (map_fields ~marked:true c expected)
@@ -3992,6 +4077,7 @@ and let_ c ?expected ?(quiet = c.quiet) ~how (e : Ast.expr) bindings body =
       let made = c.making in
       c.making <- made @ making;
       c.level <- c.level - 1;
+      decide c;
       (match value.kind with Fn _ -> generic c value ty | _ -> monomorphic c ty);
       (* What a native waits to be told is one type too. *)
       List.iter (fun (d, _, _) -> ignore (occurs c (-1) c.level d)) c.telling;
@@ -4086,8 +4172,8 @@ and set_at c (e : Ast.expr) target path last ~adds =
       let expected = field_hint c last old in
       let ty = infer ~expected c last in
       match List.rev path with
-      | Ast.Key _ :: _ when option c old <> None && wrap c ty ->
-          let value, ty = some c last ty in
+      | Ast.Key (key, _) :: _ when option c old <> None ->
+          let value, ty = optional c key last ty in
           e.kind <- Set { target; path; value };
           ty
       | _ -> ty)
@@ -4887,6 +4973,7 @@ let check ~general ~use ~disputed c (top : Ast.top) =
       unify_at c otherwise d e.span (Untold f))
     c.telling;
   (match top with On { handler; waits; _ } -> handles c env handler ~waits ty | _ -> ());
+  decide ~all:true c;
   settle c;
   c.level <- 0;
   (match top with Def _ -> settle_kinds c ty | _ -> ());
@@ -5087,6 +5174,7 @@ let check_macro env (params : Ast.binding list) (rest : Ast.binding option)
            rest)
   in
   let result = with_locals c bindings (fun () -> infer c body) in
+  decide ~all:true c;
   settle c;
   (try unify c form result
    with Unify _ -> (

@@ -314,8 +314,8 @@
   "a-disagreement-names-what-fixed-the-type": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: `add` takes a String, and this is a number\n  | (add 42)\n  |      ^^\n  = in argument 1 of `add`\n  = `log` holds [String], fixed by (add \"started\")\ntype error: `pick` takes an (Option Int), and this is an (Option String)\n  | (pick (Some \"one\"))\n  |       ^^^^^^^^^^^^\n  = in argument 1 of `pick`\n  = Int does not match String\n  = `model` holds {:lines [_], :picked (Option Int)}, fixed by (pick (Some 1))\n",
-    "stdout": "vastra> log : [?log]\nadd : (Fn! ?log Unit)\nvastra> unit : Unit\nvastra> vastra> model : {:lines [?model], :picked (Option ?model1)}\npick : (Fn! (Option ?model) Unit)\nvastra> unit : Unit\nvastra> vastra> vastra> \n"
+    "stderr": "type error: `add` takes a String, and this is a number\n  | (add 42)\n  |      ^^\n  = in argument 1 of `add`\n  = `log` holds [String], fixed by (add \"started\")\ntype error: `pick` takes an Int, and this is a String\n  | (pick \"one\")\n  |       ^^^^^\n  = in argument 1 of `pick`\n  = `model` holds {:lines [_], :picked (Option Int)}, fixed by (pick 1)\n",
+    "stdout": "vastra> log : [?log]\nadd : (Fn! ?log Unit)\nvastra> unit : Unit\nvastra> vastra> model : {:lines [?model], :picked (Option ?model1)}\npick : (Fn! ?model Unit)\nvastra> unit : Unit\nvastra> vastra> vastra> \n"
   },
   "a-disagreement-names-where-the-type-was-fixed": {
     "exit": 1,
@@ -587,6 +587,12 @@
     "stderr": "",
     "stdout": "type Best\nscan : (Fn [Float] (Fn! a Int a) a Int a)\nbetter : (Fn {:at Int, :score Float} [Float] Float Int {:at Int, :score Float})\nbest : (Fn [Float] Float {:at Int, :score Float})\n{:at 1, :score 3.75} : {:at Int, :score Float}\n{:at -1, :score -1000.0} : {:at Int, :score Float}\n"
   },
+  "a-function-passed-to-an-optional-key-may-act": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "seen : Int\nrun : (Fn {:then (Option (Fn! number number1)) | r} number1)\nbump : (Fn! Int Int)\nboth : (Fn (Fn! number number1) [number1])\n[1 6] : [Int]\n[2 10] : [Int]\n6 : Int\n"
+  },
   "a-function-passed-to-one-that-calls-it-takes-that-calls-numbers": {
     "exit": 0,
     "mode": "file",
@@ -790,6 +796,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Pile\ntype Tally\ngrow : (Fn {:count Int, :items [Int]} number {:count Int, :items [Int]})\n{:count 3000000084000000882000004116000007203, :items [1 2]} : {:count Int, :items [Int]}\ntally : (Fn [Float] {:count Int, :sum Float} Int {:count Int, :sum Float})\n{:count 2, :sum 3.0} : {:count Int, :sum Float}\ntype Box\ndoubled : (Fn {:n number | r} {:n number | r})\n[{:n 55340232221128654848, :label \"a\"} {:n -92233720368547758080, :label \"b\"}] : [{:n Int, :label String}]\n30064771072 : Int\n"
+  },
+  "a-key-passed-to-an-optional-key-may-be-missing": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "greet : (Fn a {:prefix (Option String) | r} String)\ninvite : (Fn {:name a, :nick (Option String) | r} String)\n\"Hello, Ana\" : String\n\"Hey, Ana\" : String\nbia : {:name String, :nick String, :age Int}\n\"Oi, Bia\" : String\n"
   },
   "a-key-set-in-a-map-told-apart-by-type": {
     "exit": 0,
@@ -1511,6 +1523,18 @@
     "stderr": "",
     "stdout": "doubling : (Fn number number1 number)\ncarry : (Fn a number a)\n1180591620717411303424 : Int\n1180591620717411303424 : Int\n5 : Int\n"
   },
+  "a-parameter-passed-to-an-optional-key-is-the-value": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "greet : (Fn a {:prefix (Option String) | r} String)\ngreet-ana : (Fn String String)\n\"Hey, Ana\" : String\nwhole : (Fn String String)\n\"Hey, Ana\" : String\nlocal : (Fn String [String])\n[\"Oi, Ana\" \"Hey, Ana\" \"Hey, Bia\"] : [String]\neach : (Fn [String] [String])\n[\"Hey, Ana\" \"Oi, Ana\"] : [String]\n[\"Hey, Ana\" \"Hello, Ana\"] : [String]\ntype Person\nolder : (Fn {:name String, :age (Option Int)} a {:name String, :age (Option a)})\n{:name \"Ana\", :age (Some 42)} : {:name String, :age (Option Int)}\ncount-by : (Fn {:by (Option number) | r} number)\nby : (Fn number number)\n4.5 : Float\n"
+  },
+  "a-parameter-passed-to-an-optional-key-of-another-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: :prefix takes a String, and this is a number\n --> a-parameter-passed-to-an-optional-key-of-another-type.vas:4:35\n  |\n4 |   (let line (greet \"Ana\" {:prefix prefix}))\n  |                                   ^^^^^^\n",
+    "stdout": ""
+  },
   "a-parameter-stays-when-a-function-the-call-calls-changes-the-state": {
     "exit": 0,
     "mode": "file",
@@ -1528,6 +1552,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "score : Int\nwrite : (Fn! Int Int)\nboth : (Fn a a [a])\n[[1 5] [5 6]] : [[Int]]\nkeeper : (Fn number (Fn number))\nkept : (Fn! [Int])\n[6 7] : [Int]\nlocal : (Fn! [Int])\n[7 8] : [Int]\n"
+  },
+  "a-parameter-used-as-an-option-stays-one": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "greet : (Fn a {:prefix (Option String) | r} String)\nbefore : (Fn (Option String) [String])\nafter : (Fn (Option String) [String])\nwritten : (Fn (Option String) String)\n[\"nothing\" \"Hello, Ana\"] : [String]\n[\"Hey, Ana\" \"Hey\"] : [String]\n[\"Hello, Ana\" \"Hey, Ana\"] : [String]\n"
   },
   "a-parameter-written-fn!-takes-both-kinds": {
     "exit": 0,
@@ -2535,6 +2565,12 @@
     "exit": 1,
     "mode": "file",
     "stderr": "type error: Float.cbrt is not an OCaml value of this type\n --> an-ocaml-value-of-another-type-is-refused.vas:1:8\n  |\n1 | (ocaml wrong (Fn Int Int) \"Float.cbrt\")\n  |        ^^^^^\n  = This expression has type int but an expression was expected of type\n         float\n",
+    "stdout": ""
+  },
+  "an-option-given-where-the-value-goes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `greet-ana` takes a String, and this is an (Option String)\n --> an-option-given-where-the-value-goes.vas:4:12\n  |\n4 | (greet-ana (Some \"Hey\"))\n  |            ^^^^^^^^^^^^\n  = in argument 1 of `greet-ana`\n",
     "stdout": ""
   },
   "an-option-of-a-named-record-meets-one-written-out": {
