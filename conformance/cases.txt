@@ -6181,6 +6181,13 @@ d.vas
 (enum Mood Calm Busy)
 (http/post "/a" {:body {:mood Calm}})
 
+;;; repl: a-name-is-not-a-mark
+(fn f [a & b] a)
+(let | 3)
+(match [1 2 3] [[a & b] a] [_ 0])
+(match [1 2 3] [[a | b] a] [_ 0])
+(let first-of (fn [xs] (match xs [[a &] a] [_ 0])))
+
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]

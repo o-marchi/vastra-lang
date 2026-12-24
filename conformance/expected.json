@@ -1337,6 +1337,12 @@
     "stderr": "syntax error: `limit` already has a value, and a name in a pattern is a new one\n --> a-name-inside-a-shape-that-the-file-gives-below.vas:1:28\n  |\n1 | (fn at [v] (match v [(Some limit) \"at the limit\"] [None \"nothing\"]))\n  |                            ^^^^^\n  = use another name here, or compare with it: [(= v (Some limit)) ...]\n",
     "stdout": ""
   },
+  "a-name-is-not-a-mark": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "syntax error: `&` cannot be used as a name\n  | (fn f [a & b] a)\n  |          ^\n  = only a macro takes the rest of what it is given: (macro all [first & rest] ...)\nsyntax error: `|` cannot be used as a name\n  | (let | 3)\n  |      ^\n  = it stands for a map's other keys: {:name n | _}\nsyntax error: a vector's pattern names each of its elements, and can't take the rest\n  | (match [1 2 3] [[a & b] a] [_ 0])\n  |                    ^\n  = for these, in the clause: (first xs) and (drop 1 xs)\nsyntax error: a vector's pattern names each of its elements, and can't take the rest\n  | (match [1 2 3] [[a | b] a] [_ 0])\n  |                    ^\n  = for these, in the clause: (first xs) and (drop 1 xs)\nsyntax error: a vector's pattern names each of its elements, and can't take the rest\n  | (let first-of (fn [xs] (match xs [[a &] a] [_ 0])))\n  |                                      ^\n  = for these, in the clause: (first xs) and (drop 1 xs)\n",
+    "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
   "a-name-is-read-before-what-changes-it": {
     "exit": 0,
     "mode": "file",

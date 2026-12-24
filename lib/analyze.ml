@@ -178,6 +178,12 @@ let binding (node : Reader.node) =
             for types and constructors"
            name)
         "start the name with a lowercase letter"
+  | Symbol "&" ->
+      fail_usage ~why:"names" node.span "`&` cannot be used as a name"
+        "only a macro takes the rest of what it is given: (macro all [first & rest] ...)"
+  | Symbol "|" ->
+      fail_usage ~why:"names" node.span "`|` cannot be used as a name"
+        "it stands for a map's other keys: {:name n | _}"
   | Symbol name ->
       no_dot node.span name;
       no_bang name node.span;
@@ -251,7 +257,14 @@ let rec pattern (node : Reader.node) =
   | Bool b -> make (PBool b)
   | List ({ form = Symbol name; _ } :: args) when is_upper name ->
       make (PCtor (name, Util.map_in_order pattern args))
-  | Vector items -> make (PVector (Util.map_in_order pattern items))
+  | Vector items ->
+      let rest (n : Reader.node) = n.form = Symbol "&" || n.form = Symbol "|" in
+      List.find_opt rest items
+      |> Option.iter (fun (n : Reader.node) ->
+             fail_usage ~why:"patterns" n.span
+               "a vector's pattern names each of its elements, and can't take the rest"
+               "for these, in the clause: (first xs) and (drop 1 xs)");
+      make (PVector (Util.map_in_order pattern items))
   | Map entries ->
       let others (k, _) = k.Reader.form = Symbol "|" in
       let part ((k : Reader.node), (v : Reader.node)) =
