@@ -243,39 +243,54 @@ let poll finished ended =
   look ();
   fun () -> !timer ()
 
-(* A GET, natively: the curl program fetches it into files. Its outcome is the
-   answer {status, headers, body}, header names lowercase and a repeated one's
-   values joined with ", ", or why there is none. Stopping the task stops curl. *)
-let request url ended =
+(* What a request answers, natively: the curl program puts it into files. Its outcome
+   is the answer {status, headers, body}, header names lowercase and a repeated one's
+   values joined with ", ", with the URL it redirects to, if any; or why there is
+   none. Gives what stops curl. *)
+let answered meth url headers text ended =
   let file suffix = Filename.temp_file "vastra" suffix in
-  let body = file ".body"
+  let sent = file ".sent"
+  and given = file ".given"
+  and body = file ".body"
   and head = file ".head"
   and code = file ".code"
   and why = file ".why" in
   let read f =
     try In_channel.with_open_bin f In_channel.input_all with Sys_error _ -> ""
   in
+  let write f text = Out_channel.with_open_bin f (fun oc -> output_string oc text) in
   let clean () =
     List.iter
       (fun f -> try Sys.remove f with Sys_error _ -> ())
-      [ body; head; code; why ]
+      [ sent; given; body; head; code; why ]
   in
-  let network message =
-    Error (Ctor ("vastra.http/NetworkError", [ Str ("cannot reach " ^ url ^ message) ]))
-  in
+  (* curl reads the headers from a file, as others can see what a program is run with.
+     "x;" is a header with no value; "x:" leaves out one that curl adds itself. *)
+  let header (k, v) = if v = "" then k ^ ";" else k ^ ": " ^ v in
+  let typed = List.mem_assoc "content-type" headers in
+  let left_out = "expect:" :: (if typed then [] else [ "content-type:" ]) in
+  write sent (String.concat "\n" (left_out @ List.map header headers));
+  Option.iter (write given) text;
   let out = Unix.openfile code [ O_WRONLY; O_TRUNC ] 0o600
   and errs = Unix.openfile why [ O_WRONLY; O_TRUNC ] 0o600 in
   let curl =
-    [| "curl"; "-sS"; "-L"; "-o"; body; "-D"; head; "-w"; "%{http_code}"; "--"; url |]
+    [ "curl"; "-sS"; "--proto"; "=http,https"; "-H"; "@" ^ sent; "-o"; body; "-D"; head ]
+    @ [ "-w"; "%{http_code} %{redirect_url}" ]
+    @ (if meth = "HEAD" then [ "--head" ] else [ "-X"; meth ])
+    @ (if text <> None || List.mem meth [ "POST"; "PUT"; "PATCH" ] then
+         [ "--data-binary"; "@" ^ given ]
+       else [])
+    @ [ "--"; url ]
   in
   let pid =
-    try Some (Unix.create_process "curl" curl Unix.stdin out errs)
+    try Some (Unix.create_process "curl" (Array.of_list curl) Unix.stdin out errs)
     with Unix.Unix_error _ -> None
   in
   Unix.close out;
   Unix.close errs;
   let answer () =
-    (* After redirects, the last block of headers is the answer's. *)
+    (* After an interim answer, as 100 Continue, the last block of headers is the
+       answer's. *)
     let blocks = Str.split (Str.regexp "\r?\n\r?\n") (read head) in
     let lines =
       match List.rev blocks with
@@ -294,22 +309,26 @@ let request url ended =
     (* By name, as a page's fetch lists them. *)
     let headers = List.sort Stdlib.compare (List.fold_left header [] lines) in
     let headers = List.map (fun (k, v) -> entry (Str k) (Str v)) headers in
-    let status = Option.value (int_of_string_opt (read code)) ~default:0 in
+    let status, moved =
+      match String.split_on_char ' ' (read code) with
+      | [ (("301" | "302" | "303" | "307" | "308") as s); url ] -> (int_of_string s, url)
+      | s :: _ -> (int_of_string s, "")
+      | [] -> (0, "")
+    in
     let answer =
       Record
         [|
           ("status", Int (Z.of_int status));
           ("headers", Vector (Array.of_list headers));
-          ("body", Str (read body));
+          ("body", Str (if meth = "HEAD" then "" else read body));
         |]
     in
-    if status >= 200 && status < 300 then Ok answer
-    else Error (Ctor ("vastra.http/BadStatus", [ Int (Z.of_int status); answer ]))
+    Ok (status, moved, answer)
   in
   match pid with
   | None ->
       clean ();
-      ended (network ": there is no curl program to make requests with");
+      ended (Error "there is no curl program to make requests with");
       ignore
   | Some pid ->
       let ended_ outcome =
@@ -320,7 +339,7 @@ let request url ended =
         match Unix.waitpid [ WNOHANG ] pid with
         | 0, _ -> None
         | _, WEXITED 0 -> Some (answer ())
-        | _ -> Some (network (": " ^ String.trim (read why)))
+        | _ -> Some (Error (String.trim (read why)))
       in
       let stop = poll finished ended_ in
       fun () ->
@@ -330,6 +349,52 @@ let request url ended =
            ignore (Unix.waitpid [] pid)
          with Unix.Unix_error _ -> ());
         clean ()
+
+(* https://example.com:8080, of a URL there. *)
+let origin url =
+  if Str.string_match (Str.regexp "[^:/]+://[^/?#]*") url 0 then
+    String.lowercase_ascii (Str.matched_string url)
+  else ""
+
+(* A request, as a page's fetch makes it: its answer, or a vastra.http/Error. It goes
+   where it is sent on to: as a GET after a 303, or a POST's 301 or 302, and without
+   what says who asks to another server. curl's own -L would repeat a DELETE there. *)
+let request meth url headers text ended =
+  let stop = ref ignore in
+  let network why =
+    let message = Printf.sprintf "cannot reach %s: %s" url why in
+    ended (Error (Ctor ("vastra.http/NetworkError", [ Str message ])))
+  in
+  let rec go hops meth at headers text =
+    stop :=
+      answered meth at headers text (function
+        | Error why -> network why
+        | Ok (_, moved, _) when moved <> "" && hops = 20 -> network "too many redirects"
+        | Ok (status, moved, _) when moved <> "" ->
+            let get =
+              (status = 303 && meth <> "HEAD") || (status < 303 && meth = "POST")
+            in
+            let elsewhere = origin at <> origin moved in
+            let goes (k, _) =
+              (get && String.starts_with ~prefix:"content-" k)
+              || (elsewhere && List.mem k [ "authorization"; "cookie" ])
+            in
+            let headers = List.filter (fun h -> not (goes h)) headers in
+            if get then go (hops + 1) "GET" moved headers None
+            else go (hops + 1) meth moved headers text
+        | Ok (status, _, answer) when status >= 200 && status < 300 -> ended (Ok answer)
+        | Ok (status, _, answer) ->
+            ended
+              (Error (Ctor ("vastra.http/BadStatus", [ Int (Z.of_int status); answer ]))))
+  in
+  let sendable (k, v) =
+    Str.string_match (Str.regexp "[a-z0-9_!#$%&*+.^|~-]+$") k 0
+    && String.for_all (fun c -> c = '\t' || (c >= ' ' && c <= '~')) v
+  in
+  (match List.find_opt (fun h -> not (sendable h)) headers with
+  | Some (k, _) -> network (Printf.sprintf "the header %s can't be sent" k)
+  | None -> go 0 meth url headers text);
+  fun () -> !stop ()
 
 (* What is typed into the terminal and not yet read, up to the end of input. *)
 let typed = Buffer.create 256
@@ -625,43 +690,55 @@ let all =
               k Unit)
       | _ -> wrong "print");
     ("vastra.console/read-line", Task (fun k -> wait read_line k));
-    fn "vastra.http/get-text" (function
-      | [ Str url ] ->
+    fn "vastra.http/fields*" (function
+      | [ Record fields ] ->
+          let field (k, v) = entry (Str k) (Str (to_display v)) in
+          Vector (Array.map field fields)
+      | _ -> wrong "fields*");
+    fn "vastra.http/escaped*" (function
+      | [ Str s ] ->
+          let char = function
+            | ('A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~') as c ->
+                String.make 1 c
+            | c -> Printf.sprintf "%%%02X" (Char.code c)
+          in
+          Str (String.concat "" (List.map char (List.of_seq (String.to_seq s))))
+      | _ -> wrong "escaped*");
+    fn "vastra.http/send*" (function
+      | [ Str meth; Str url; Vector headers; text ] ->
+          let add given (k, v) =
+            let k = String.lowercase_ascii k in
+            let v = match v with Str v -> v | _ -> wrong "send*" in
+            List.remove_assoc k given @ [ (k, v) ]
+          in
+          let headers = Array.fold_left add [] (Json.by_key headers) in
+          let text = match text with Ctor ("Some", [ Str s ]) -> Some s | _ -> None in
           Task
             (fun k ->
-              wait (request url) (function
-                | Ok answer ->
-                    k (ok (field "body" (match answer with Record fs -> fs | _ -> [||])))
+              wait (request meth url headers text) (function
+                | Ok answer -> k (ok answer)
                 | Error e -> k (err e)))
-      | _ -> wrong "get-text");
+      | _ -> wrong "send*");
     (* Told a written type, the body is decoded to it: a body that isn't JSON,
        and JSON of the wrong shape, are both BadBody. *)
-    fn "vastra.http/get" (fun args ->
-        let shape, url =
-          match args with
-          | [ Opaque (Json.Shape s); Str url ] -> (Some s, url)
-          | [ Str url ] -> (None, url)
-          | _ -> wrong "get"
-        in
-        let bad why = err (Ctor ("vastra.http/BadBody", [ Str why ])) in
-        Task
-          (fun k ->
-            wait (request url) (function
-              | Error e -> k (err e)
-              | Ok answer -> (
-                  match (shape, answer) with
-                  | None, _ -> k (ok answer)
-                  | Some s, Record fs -> (
-                      match
-                        Json.parse (match field "body" fs with Str b -> b | _ -> "")
-                      with
-                      | Ctor ("Ok", [ j ]) -> (
-                          match Json.decode s j with
-                          | Ctor ("Err", [ Str why ]) -> k (bad why)
-                          | decoded -> k decoded)
-                      | Ctor ("Err", [ Str why ]) -> k (bad ("not JSON: " ^ why))
-                      | _ -> k (bad "not JSON"))
-                  | Some _, _ -> wrong "get"))));
+    fn "vastra.http/decoded*" (function
+      | [ task ] -> task
+      | [ Opaque (Json.Shape shape); Task t ] ->
+          let bad why = err (Ctor ("vastra.http/BadBody", [ Str why ])) in
+          let decoded = function
+            | Ctor ("Ok", [ Record answer ]) -> (
+                let text = match field "body" answer with Str s -> s | _ -> "" in
+                match Json.parse text with
+                | Ctor ("Ok", [ j ]) -> (
+                    match Json.decode shape j with
+                    | Ctor ("Err", [ Str why ]) -> bad why
+                    | decoded -> decoded)
+                | Ctor (_, [ Str why ]) -> bad ("not JSON: " ^ why)
+                | _ -> wrong "decoded*")
+            | failed -> failed
+          in
+          Task (fun k -> t (fun asked -> k (decoded asked)))
+      | _ -> wrong "decoded*");
     fn "vastra.console/print-error" (function
       | [ Str s ] ->
           Task

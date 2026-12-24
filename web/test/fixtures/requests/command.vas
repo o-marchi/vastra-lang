@@ -1,0 +1,10 @@
+(ns command
+  (:require [requests :as requests]
+            [vastra.cli :as cli]
+            [vastra.console :as console]))
+
+(fn main [args]
+  @(console/print (string/join "\n" @(requests/answers (string/join "" args))))
+  (Ok unit))
+
+@(cli/run main (fn [error] error))

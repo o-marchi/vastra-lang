@@ -436,6 +436,7 @@ and doc_with ?(given = false) n ty : Pretty.t =
       (* A vector's type is written like a vector: [Int]. *)
       match (name, args) with
       | "Vector", [ a ] -> group "[" [ doc_with n a ] "]"
+      | k, [ (Var _ | Gen _) ] when n.plain && List.mem_assoc k constraints -> Text k
       | k, [ a ] when List.mem_assoc k constraints -> doc_with n a
       | "macro/Errors", _ -> Text (union n (each_error ty))
       | name, args ->

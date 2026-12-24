@@ -1,8 +1,9 @@
 // Checks Vastra in a real browser (headless Chrome), on the test pages in
 // fixtures/: a counter, a fetch-and-decode page, answers decoded by the type
-// written on their let (in a page and in Node), requests that wait together,
-// stopping a request, a timer, html, pointer events, a page's state changed
-// from the prompt, the REPL and `vastra serve`.
+// written on their let (in a page and in Node), requests of every method (from
+// each platform), requests that wait together, stopping a request, a timer, html,
+// pointer events, a page's state changed from the prompt, the REPL and `vastra
+// serve`.
 //
 //   dune build @browser
 //   (or: node web/test/check.mjs PATH/TO/vastra PATH/TO/compiled-counter.js)
@@ -223,6 +224,59 @@ check("they give what the page's do, and fail the same ways", ran.stdout.split("
   "network error: cannot reach users.json: outside a page, a URL starts with http://",
   "",
 ]);
+
+// The same requests from each platform, to a server that answers with what it was sent,
+// or sends /303/x on to /x.
+console.log("requests of every method, with a query, headers and a body:");
+const echo = http.createServer((req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "*");
+  res.setHeader("Access-Control-Allow-Methods", "*");
+  if (req.headers["access-control-request-method"]) return res.end();
+  const [, status, rest] = /^\/(30\d)(\/.*)/.exec(req.url) ?? [];
+  if (status) return res.writeHead(Number(status), { Location: rest }).end();
+  let body = "";
+  req.on("data", (d) => { body += d; });
+  req.on("end", () => res.end(JSON.stringify({ method: req.method, url: req.url,
+    type: req.headers["content-type"], key: req.headers["x-key"], body })));
+});
+await new Promise((resolve) => echo.listen(0, "127.0.0.1", resolve));
+const echoUrl = `http://127.0.0.1:${echo.address().port}`;
+const answered = [
+  "GET /plain",
+  "GET /query?tag=c%26c%2B%2B%20%C3%A9&page=2&half=2.5&color=Red",
+  "GET /query?a=1&b=2 k",
+  "POST /text text/plain;charset=UTF-8 Olá",
+  'POST /json application/json {"text":"Olá","tags":["a"],"none":null,"color":"red"}',
+  "POST /form application/x-www-form-urlencoded name=Ada%20L&mark=a%26b%3Dc",
+  "POST /own application/ld+json [1]",
+  "PUT /none",
+  "PATCH /patch application/json true",
+  "DELETE /delete k",
+  "OPTIONS /options",
+  "GET /see-other",
+  "GET /found",
+  "PUT /kept text/plain;charset=UTF-8 x",
+  `network error: cannot reach ${echoUrl}/body: the header x-key can't be sent`,
+  `network error: cannot reach ${echoUrl}/body: a GET has no body`,
+];
+const requests = path.join(site, "fixtures/requests");
+const requestsPage = path.join(requests, "page.vas");
+const pageText = fs.readFileSync(requestsPage, "utf8").replace("SERVER", echoUrl);
+fs.writeFileSync(requestsPage, pageText);
+await open("/fixtures/requests/index.html");
+await until(async () => (await told()).length > 0);
+check("from a page", await told(), answered);
+const command = path.join(requests, "command.vas"), built = path.join(site, "command");
+const lines = async (program, args) =>
+  (await run(program, args)).stdout.trimEnd().split("\n");
+check("from vastra run", await lines(vastra, ["run", command, echoUrl]), answered);
+await run(vastra, ["build", command, "-o", built]);
+check("from a program built", await lines(built, [echoUrl]), answered);
+await run(vastra, ["build", "--js", command, "-o", `${built}.js`]);
+check("from a program built for Node", await lines("node", [`${built}.js`, echoUrl]),
+  answered);
+echo.close();
 
 console.log("JavaScript from a program built for Node:");
 const jsNode = path.join(site, "fixtures/js/node.js");

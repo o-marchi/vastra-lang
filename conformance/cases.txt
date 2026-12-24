@@ -5998,6 +5998,56 @@ settings
     [(Err why::http/Error) (http/describe-error why)]))
 @(answer "http://localhost:1/" "etag")
 
+;;; file: a-request-takes-a-path-and-a-map-of-options
+(ns bookmarks (:require [vastra.http :as http]))
+http/request
+http/get
+http/post
+http/delete
+http/form
+(http/form {:username "Ada L" :password "a&b=c é*" :page 2 :new true})
+(fn save [token url tags]
+  (http/post "/bookmarks"
+    {:headers {:authorization (str "Bearer " token)}
+     :body {:url url :tags tags}}))
+(save "t" "u" ["ml"])
+(let asked::(Task (Result {:url String})) (http/request http/Patch "/bookmarks/1"))
+
+;;; run: a-request-that-can-not-be-sent
+d.vas
+;;;; file: d.vas
+(ns d (:require [vastra.http :as http] [vastra.console :as console]))
+(fn say [asked]
+  @(console/print (match @asked
+                    [(Ok _) "sent"]
+                    [(Err why) (http/describe-error why)])))
+(let break {:x-key "a\nb"})
+@(say (http/get "http://localhost:1/a" {:query {:tag "c&c++ é" :page 2} :headers break}))
+@(say (http/post "http://localhost:1/a?b=1" {:query {:c "/"} :headers {:x-key "é"}}))
+@(say (http/request http/Get "http://localhost:1/a" {:body "x"}))
+@(say (http/request http/Head "http://localhost:1/a" {:body (http/form {:a 1})}))
+
+;;; file: a-misspelt-option-of-a-request
+(ns d (:require [vastra.http :as http]))
+(http/post "/a" {:bdy 1})
+
+;;; file: a-get-takes-no-body
+(ns d (:require [vastra.http :as http]))
+(http/get "/a" {:body 1})
+
+;;; file: a-query-is-a-map
+(ns d (:require [vastra.http :as http]))
+(http/get "/a" {:query "page=2"})
+
+;;; file: a-misspelt-method-of-a-request
+(ns d (:require [vastra.http :as http]))
+(http/request http/Pots "/a")
+
+;;; file: a-body-is-what-json-can-write
+(ns d (:require [vastra.http :as http]))
+(enum Mood Calm Busy)
+(http/post "/a" {:body {:mood Calm}})
+
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]

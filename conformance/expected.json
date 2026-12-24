@@ -5,6 +5,12 @@
     "stderr": "",
     "stdout": "fill : (Fn [number] number [number])\n[10 1 0] : [Int]\n2.0 : Float\n7 : Int\n"
   },
+  "a-body-is-what-json-can-write": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `http/post` takes a map {:query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}, and this is a map {:body (Option {:mood Mood}), :query (Option {...}), :headers (Option {...})}\n --> a-body-is-what-json-can-write.vas:3:17\n  |\n3 | (http/post \"/a\" {:body {:mood Calm}})\n  |                 ^^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `http/post`\n",
+    "stdout": ""
+  },
   "a-branch-line-that-changes-nothing": {
     "exit": 1,
     "mode": "file",
@@ -671,6 +677,12 @@
     "stderr": "",
     "stdout": "\"4\" : String\nscore : Int\nhit : (Fn! Int Unit)\narea : (Fn number number number)\ntype Button\nbutton : {:label String, :press (Fn! Int Unit), :next (Fn Int Int)}\nquiet : {:label String, :press (Fn! Int Unit), :next (Fn Int Int)}\nnext : (Fn Int Int)\nzero : (Fn Int)\nadder : (Fn Int (Fn Int Int))\n[2 0 5] : [Int]\n"
   },
+  "a-get-takes-no-body": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: unexpected key :body\n --> a-get-takes-no-body.vas:2:16\n  |\n2 | (http/get \"/a\" {:body 1})\n  |                ^^^^^^^^^\n  = in argument 2 of `http/get`\n  = expected: {:query (Option {...}), :headers (Option {...})}\n  = found:    {:body number, :query (Option {...}), :headers (Option {...})}\n",
+    "stdout": ""
+  },
   "a-handler-drops-no-result": {
     "exit": 1,
     "mode": "file",
@@ -1126,6 +1138,18 @@
     "mode": "file",
     "stderr": "",
     "stdout": "module drawing\ntype Shape\ntype Outside\nshape : (Fn {:type String, :r (Option Float), :side (Option Float)} Shape)\nshapes : (Fn String [Shape])\n[(Circle 2.0) (Square 3.0)] : [Shape]\n[Unknown Unknown] : [Shape]\n"
+  },
+  "a-misspelt-method-of-a-request": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: unknown constructor `http/Pots`\n --> a-misspelt-method-of-a-request.vas:2:15\n  |\n2 | (http/request http/Pots \"/a\")\n  |               ^^^^^^^^^\n  try: (http/request http/Post \"/a\")\n",
+    "stdout": ""
+  },
+  "a-misspelt-option-of-a-request": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: unexpected key :bdy\n --> a-misspelt-option-of-a-request.vas:2:17\n  |\n2 | (http/post \"/a\" {:bdy 1})\n  |                 ^^^^^^^^\n  = in argument 2 of `http/post`\n  = expected: {:query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n  = found:    {:bdy number, :query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n",
+    "stdout": ""
   },
   "a-module-for-javascript-requires-no-native-one": {
     "exit": 1,
@@ -1625,6 +1649,12 @@
     "stderr": "name error: unknown name `string/repeat`\n --> a-qualified-name-is-suggested-by-its-own-name.vas:1:2\n  |\n1 | (string/repeat \"a\" 3)\n  |  ^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "a-query-is-a-map": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: at :query: expected (Option {...}), found (Option String)\n --> a-query-is-a-map.vas:2:16\n  |\n2 | (http/get \"/a\" {:query \"page=2\"})\n  |                ^^^^^^^^^^^^^^^^^\n  = in argument 2 of `http/get`\n  = {...} does not match String\n",
+    "stdout": ""
+  },
   "a-race-may-stop-a-task-that-writes-a-vector": {
     "exit": 0,
     "mode": "run",
@@ -1678,6 +1708,18 @@
     "mode": "repl",
     "stderr": "name error: unknown name `undefined-name`\n  | (add 1) (undefined-name)\n  |          ^^^^^^^^^^^^^^\n",
     "stdout": "vastra> log : [?log]\nadd : (Fn! ?log Unit)\nvastra> vastra> unit : Unit\nvastra> [\"a\"] : [String]\nvastra> vastra> \n"
+  },
+  "a-request-takes-a-path-and-a-map-of-options": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module bookmarks\n#<fn http/request> : (Fn http/Method String {:query (Option {| r}), :headers (Option {| s}), :body (Option String|http/Form|encodable)} (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error)))\n#<fn http/get> : (Fn String {:query (Option {| r}), :headers (Option {| s})} (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error)))\n#<fn http/post> : (Fn String {:query (Option {| r}), :headers (Option {| s}), :body (Option String|http/Form|encodable)} (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error)))\n#<fn http/delete> : (Fn String {:query (Option {| r}), :headers (Option {| s}), :body (Option String|http/Form|encodable)} (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error)))\n#<fn http/form> : (Fn {| r} http/Form)\n(http/Form \"username=Ada%20L&password=a%26b%3Dc%20%C3%A9%2A&page=2&new=true\") : http/Form\nsave : (Fn a encodable encodable1 (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error)))\n#<task> : (Task (Result {:status Int, :headers [{:key String, :value String}], :body String} http/Error))\nasked : (Task (Result {:url String} http/Error))\n"
+  },
+  "a-request-that-can-not-be-sent": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "network error: cannot reach http://localhost:1/a?tag=c%26c%2B%2B%20%C3%A9&page=2: the header x-key can't be sent\nnetwork error: cannot reach http://localhost:1/a?b=1&c=%2F: the header x-key can't be sent\nnetwork error: cannot reach http://localhost:1/a: a GET has no body\nnetwork error: cannot reach http://localhost:1/a: a HEAD has no body\n"
   },
   "a-result-inside-a-type-says-its-error": {
     "exit": 1,

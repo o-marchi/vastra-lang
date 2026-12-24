@@ -1182,7 +1182,15 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         List.iter (hold "a constructor holds it") vs;
         (st, make ~inside:"a constructor holds it" ())
     | Call { func; args } ->
-        let once = match !running with Some x -> x == e | None -> false in
+        let once =
+          Option.bind !running (fun (x : expr) ->
+              match x.kind with
+              (* A request runs as what decodes its answer does. *)
+              | Call { func = { kind = Var "vastra.http/decoded*"; _ }; args = [ asked ] }
+                when asked == e ->
+                  Some x
+              | _ -> if x == e then Some x else None)
+        in
         let st, f = walk scope st func in
         let st, vs = walk_all scope st args in
         let names = List.map (fun (a : expr) -> (short (text a.span), [])) args in
@@ -1237,10 +1245,13 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         in
         let s =
           if s.later = [] then s
-          else if once then (
-            let told = Option.value !(e.copies) ~default:[] in
-            if reruns s <> [] && not (List.mem Once told) then
-              e.copies := Some (Once :: told);
+          else if once <> None then (
+            let mark x =
+              let told = Option.value !(x.copies) ~default:[] in
+              if reruns s <> [] && not (List.mem Once told) then
+                x.copies := Some (Once :: told)
+            in
+            Option.iter mark once;
             s)
           else (
             List.iter

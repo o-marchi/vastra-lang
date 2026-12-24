@@ -367,11 +367,19 @@ let checked s st top text (span : Reader.span) =
 
 let resolve_type ?own st = Ast.rename_type (resolve ?own st)
 
+(* What makes a request: the type written on its let decodes the answer's body. *)
+let requests =
+  List.map (( ^ ) "vastra.http/") [ "request"; "get"; "post"; "put"; "patch"; "delete" ]
+
 (* Calls are folded here, before type checking, because only resolved
    names tell the core's + from a module's own or one redefined at the prompt;
    locals are left alone by Ast.rename. *)
 let operator st (call : Ast.expr) =
   match call.kind with
+  | Call { func = { kind = Var f; _ }; _ }
+    when List.mem f requests && st.env.scope.module_ <> Some "vastra.http" ->
+      let decoded = Ast.fresh call.span (Var "vastra.http/decoded*") in
+      Ast.fresh call.span (Call { func = decoded; args = [ call ] })
   | Call { func = { kind = Var op; _ }; _ } when List.mem op Analyze.operators -> (
       match Env.find_opt op st.defs with
       | Some { user = true; _ } -> call

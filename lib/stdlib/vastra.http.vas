@@ -1,5 +1,6 @@
 (ns vastra.http
-  "Requests over HTTP, as tasks.")
+  "Requests over HTTP, as tasks."
+  (:require [vastra.json :as json]))
 
 ; Headers come sorted by name, in lowercase, a repeated one's values joined with ", ".
 (type Answer
@@ -12,11 +13,66 @@
   (BadStatus Int Answer)   ; an answer outside 200-299, whole
   (BadBody String))        ; not the data the type says: where and what
 
-(native get-text (Fn String (Task (Result String Error))))
+(enum Method Get Post Put Patch Delete Head Options)
 
-; Told the type of its answer by the :: on its let: the body is decoded
-; to a type written there, and with none the answer is the Answer.
-(native get (Fn String (Task (Result (Told Answer) Error))))
+; What a web form sends: its fields, URL-encoded.
+(enum Form (Form String))
+
+; A map's keys, each with its value as str writes it, and text as a URL holds it.
+(native fields* (Fn {| r} [{:key String :value String}]))
+(native escaped* (Fn String String))
+
+; A request: its method, URL, headers and body.
+(native send* (Fn String String [{:key String :value String}] (Option String)
+                (Task (Result Answer Error))))
+
+; Every call of request, or of a method's function, is given to this, which is told
+; the type of the answer by the :: on its let: the body is decoded to a type written
+; there, and with none the answer is the Answer.
+(native decoded* (Fn (Task (Result Answer Error)) (Task (Result (Told Answer) Error))))
+
+(fn encoded* [fields]
+  (string/join "&" (map #(str (escaped* (:key %)) "=" (escaped* (:value %)))
+                        (fields* fields))))
+
+(fn form [fields] (Form (encoded* fields)))
+
+; A body as text, and the content type it goes with.
+(fn written* [body]
+  (match body
+    [String      {:text body :type "text/plain;charset=UTF-8"}]
+    [(Form text) {:text text :type "application/x-www-form-urlencoded"}]
+    [_           {:text (json/encode body) :type "application/json"}]))
+
+(fn ask* [method path query headers body]
+  (let name (match method
+              [Get "GET"] [Post "POST"] [Put "PUT"] [Patch "PATCH"]
+              [Delete "DELETE"] [Head "HEAD"] [Options "OPTIONS"]))
+  (let mark (if (= (count (string/split path "?")) 1) "?" "&"))
+  (let url (if (= query "") path (str path mark query)))
+  ; Of two headers with one name the last goes, so a content type written is kept.
+  (let types (match body
+               [(Some written) [{:key "content-type" :value (:type written)}]]
+               [None []]))
+  ; As fetch has it, on every platform.
+  (if (and (option/some? body) (or (= method Get) (= method Head)))
+    (Err (NetworkError (str "cannot reach " url ": a " name " has no body")))
+    @(send* name url (vector/concat types headers) (option/map body :text))))
+
+(fn request [method path options::{:query? _ :headers? _ :body? _}]
+  @(ask* method path
+         (option/or (option/map (:query options) encoded*) "")
+         (option/or (option/map (:headers options) fields*) [])
+         (option/map (:body options) written*)))
+
+(fn get [path options::{:query? _ :headers? _}]
+  @(request Get path {:query (:query options) :headers (:headers options)}))
+(fn post [path options] @(request Post path options))
+(fn put [path options] @(request Put path options))
+(fn patch [path options] @(request Patch path options))
+(fn delete [path options] @(request Delete path options))
+
+(fn get-text [url] (result/map @(request Get url) :body))
 
 (fn describe-error [error]
   (match error

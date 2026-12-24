@@ -1539,7 +1539,12 @@ let analyze_top ~trusted (node : Reader.node) =
       ({ form = Symbol "fn"; _ }
       :: ({ form = Symbol _ | List [ { form = Symbol "::"; _ }; _; _ ]; _ } as name)
       :: rest) ->
-      let name = binding name in
+      let name =
+        match name.form with
+        (* http/get is a function, though get alone is a special form. *)
+        | Symbol n when trusted -> name_at n name.span
+        | _ -> binding name
+      in
       let doc, l = named_fn node.span rest in
       let fn = fresh ?origin:node.origin node.span (Fn l) in
       Def { name; doc; value = fn }

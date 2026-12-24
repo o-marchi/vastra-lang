@@ -47,8 +47,8 @@ let reserved =
     "Int16Array"; "Int32Array"; "Int8Array"; "JSON"; "Math"; "NaN"; "Number"; "Object";
     "Reflect"; "Set"; "String"; "Symbol"; "TextDecoder"; "TextEncoder"; "URL";
     "Uint16Array"; "Uint32Array"; "Uint8Array"; "clearTimeout"; "console"; "crypto";
-    "document"; "fetch"; "globalThis"; "parseInt"; "performance"; "process";
-    "requestAnimationFrame"; "setTimeout"; "undefined" ]
+    "document"; "encodeURIComponent"; "fetch"; "globalThis"; "parseInt"; "performance";
+    "process"; "requestAnimationFrame"; "setTimeout"; "undefined" ]
 
 (* string/fixed → stringFixed, empty? → isEmpty, @1 → _1, as other signs are a _.
    Signs that would leave nothing, or one sign for another, are words: f+, f*, f-
@@ -808,6 +808,7 @@ let program ~show ?(typed = []) ?entry path source =
     | _ -> Hashtbl.replace needed n (); reach n (def_name n)
   in
   (* The copy of [n] for the types of its variables [subst]: the first is n itself. *)
+  let digest text = String.sub (Digest.to_hex (Digest.string text)) 0 6 in
   let instance n subst =
     let subst = List.sort compare subst in
     match Hashtbl.find_opt copies (n, subst) with
@@ -824,7 +825,7 @@ let program ~show ?(typed = []) ?entry path source =
         let js =
           if !live_page && subst = [] then base
           else if !live_page then
-            base ^ "_" ^ String.sub (Digest.to_hex (Digest.string (types ()))) 0 6
+            base ^ "_" ^ digest (types ())
           else if count = 0 then base
           else base ^ string_of_int (count + 1)
         in
@@ -847,7 +848,9 @@ let program ~show ?(typed = []) ?entry path source =
     let base = camel (base_name n) and made = String.starts_with ~prefix:"#" n in
     let rec free i =
       let c = if i = 1 then base else base ^ string_of_int i in
-      if Hashtbl.mem !taken c || (made && Hashtbl.mem globals c) then free (i + 1) else c
+      let runtime = (not !mine) && Hashtbl.mem inside c in
+      let hides = made && (runtime || Hashtbl.mem globals c) in
+      if hides || Hashtbl.mem !taken c then free (i + 1) else c
     in
     let js = free 1 in
     Hashtbl.replace !taken js ();
@@ -1141,7 +1144,10 @@ let program ~show ?(typed = []) ?entry path source =
   (* Set just before printing a function's last call: it isn't settled. *)
   let tail_call = ref false in
   let written_as = shown in
-  (* Each type's text, a function made once and printed after the program. *)
+  (* Each piece is printed once the copies of generic functions are known. *)
+  let pieces = ref [] in
+  (* Each type's text, a function made once and printed after the program, or
+     in the vastra part, for a function of the library's. *)
   let show_helpers = Hashtbl.create 8 and helper_code = ref [] in
   let may_bounce env (f : expr) =
     match f.kind with
@@ -1689,11 +1695,19 @@ let program ~show ?(typed = []) ?entry path source =
     | "string/trim", [ x ] -> (p "%s(%s)" (native "string/trim") (go x), call)
     | "sqrt", [ x ] -> (p "Math.sqrt(%s)" (go x), call)
 
+    | "vastra.http/decoded*", [ task ]
+      when match f.typed with Told_type _ -> false | _ -> true ->
+        expr env task
     (* What JavaScript gives back is decoded by the type on its let, if any. *)
-    | ( "vastra.js/read*" | "vastra.js/call*" | "vastra.js/new*" | "vastra.http/get"
+    | ( "vastra.js/read*" | "vastra.js/call*" | "vastra.js/new*" | "vastra.http/decoded*"
       | "vastra.json/decode" | "vastra.js/decode" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
         (layout (value_of n ^ "(") (shape :: reaching xs) ")", call)
+    | "vastra.http/fields*", [ x ] ->
+        let row = match type_of x with Some (Types.Record row) -> row | _ -> Row_empty in
+        let show (k, t) = p "%s: (v) => %s" (key k) (shown ~quoted:false (Some t) "v") in
+        let shows = String.concat ", " (List.map show (Types.fields row)) in
+        (p "%s(%s, { %s })" (value_of n) (go x) shows, call)
     | "vastra.js/value", [ x ] -> js_value x
     | "vastra.js/to-json", [ x ] -> (p "%s(%s)" (native "json") (go x), call)
     | "vastra.js/set*", _ -> (layout (value_of n ^ "(") (reaching xs) ")", call)
@@ -1780,14 +1794,17 @@ let program ~show ?(typed = []) ?entry path source =
     (* A value that may hold more of its type: a constructed one, as (Some "Ana") or
        None, or a named map that holds itself. *)
     and helper k args t =
-      let id = (names, json, Types.show_with (Types.namer ()) t) in
+      let ours = !mine and shown = Types.show_with (Types.namer ()) t in
+      let id = (ours, names, json, shown) in
       match Hashtbl.find_opt show_helpers id with
       | Some js -> js
       | None ->
           let does = if json then "write" else "show" in
           let named () =
             let k = String.capitalize_ascii (property (tag k)) in
-            p "%s%s%d" does k (Hashtbl.length show_helpers)
+            (* For --live, as a library function's copy is named. *)
+            if !live_page && not ours then p "%s%s_%s" does k (digest shown)
+            else p "%s%s%d" does k (Hashtbl.length show_helpers)
           in
           let js = if !compact then fresh () else named () in
           Hashtbl.add show_helpers id js;
@@ -1812,9 +1829,6 @@ let program ~show ?(typed = []) ?entry path source =
                 let each = List.mapi (fun i t -> apply (with_quotes (given args t)) (p "v[%d]" i)) fields in
                 p "%s\"(\" + %s + \" \" + %s + \")\";" test word (String.concat " + \" \" + " each)
           in
-          (* Printed with the program, which reaches the runtime through vastra. *)
-          let inside = !mine in
-          mine := true;
           (* Made before it is added: making it can add the helpers it calls. *)
           let lines =
             match Option.map (given args) d.shape with
@@ -1822,8 +1836,8 @@ let program ~show ?(typed = []) ?entry path source =
             | _ -> List.map case d.ctors
           in
           let code = p "function %s(v) {\n%s\n}" js (block lines) in
-          helper_code := code :: !helper_code;
-          mine := inside;
+          if ours then helper_code := code :: !helper_code
+          else pieces := (false, Never, fun () -> code) :: !pieces;
           js
     in
     apply (show t) code
@@ -2147,8 +2161,7 @@ let program ~show ?(typed = []) ?entry path source =
      runs, so the file also loads as a plain script. Imports stay outside it. *)
   let top_awaits = ref false and import_lines = ref [] and specs = ref [] in
   let constructors = ref [] in
-  (* Each piece is printed once the copies of generic functions are known. *)
-  let pieces = ref [] and made = Hashtbl.create 8 and again = ref Never in
+  let made = Hashtbl.create 8 and again = ref Never in
   let line s = pieces := (!mine, !again, fun () -> s) :: !pieces in
   let at = ref 0 and typed_ctors = ref [] and copied = ref [] in
   List.iter

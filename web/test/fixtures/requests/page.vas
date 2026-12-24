@@ -1,0 +1,9 @@
+(ns page
+  (:require [requests :as requests]
+            [vastra.html :as html :refer [html]]))
+
+(let lines [])
+
+(let _ @(later (requests/answers "SERVER") [answers::[_] (set! lines answers)]))
+
+(view "#app" (html/element "ul" [] (map (fn [line] (html [:li (html/text line)])) lines)))

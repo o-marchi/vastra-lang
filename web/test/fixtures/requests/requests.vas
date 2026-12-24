@@ -1,0 +1,38 @@
+(ns requests (:require [vastra.http :as http]))
+
+; Requests of every method to a server that answers with what it was sent, as the
+; page and the program built from command.vas make them.
+
+(enum Color Red "red" Blue "blue")
+
+(type Sent {:method String :url String :type? String :key? String :body String})
+
+(fn shown [asked]
+  (match @asked
+    [(Ok {:method method :url url :type type-sent :key key :body body})
+     (string/join " "
+                  (filter #(not= % "")
+                          [method url (option/or type-sent "") (option/or key "") body]))]
+    [(Err why) (http/describe-error why)]))
+
+(fn answers [server]
+  (let at #(str server %))
+  (let sent::[(Task (Result Sent http/Error))]
+    [(http/get (at "/plain"))
+     (http/get (at "/query") {:query {:tag "c&c++ é" :page 2 :half 2.5 :color Red}})
+     (http/get (at "/query?a=1") {:query {:b 2} :headers {:x-key "k" :x-page 2}})
+     (http/post (at "/text") {:body "Olá"})
+     (http/post (at "/json")
+                {:body {:text "Olá" :tags ["a"] :none (get [1] 4) :color Red}})
+     (http/post (at "/form") {:body (http/form {:name "Ada L" :mark "a&b=c"})})
+     (http/post (at "/own") {:headers {:content-type "application/ld+json"} :body [1]})
+     (http/put (at "/none"))
+     (http/patch (at "/patch") {:body true})
+     (http/delete (at "/delete") {:headers {:x-key "k"}})
+     (http/request http/Options (at "/options"))
+     (http/delete (at "/303/see-other"))
+     (http/post (at "/302/found") {:body "x"})
+     (http/put (at "/307/kept") {:body "x"})
+     (http/get (at "/body") {:headers {:x-key "a\nb"}})
+     (http/request http/Get (at "/body") {:body "x"})])
+  @(task/one-by-one (map shown sent)))
