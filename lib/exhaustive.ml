@@ -12,8 +12,9 @@ let rec of_ast ?(plain = false) keys (p : Ast.pattern) =
   | PWild | PVar _ -> W
   | _ when plain && p.made -> W
   | PInt n -> C (Z.to_string n, [])
-  (* -0.0 is 0.0, as = compares them. *)
-  | PFloat f -> C (Util.float_to_string (f +. 0.), [])
+  (* 2.0 is 2, and -0.0 is 0, as = compares them. *)
+  | PFloat f when Float.is_integer f -> C (Z.to_string (Z.of_float f), [])
+  | PFloat f -> C (Util.float_to_string f, [])
   | PStr s -> C ("\"" ^ Value.escape s ^ "\"", [])
   | PBool b -> C (string_of_bool b, [])
   | PCtor (name, args) -> C (name, List.map of_ast args)
@@ -118,8 +119,8 @@ let rec both a b =
   | _ -> None
 
 (* Why a clause, [row], never takes the value written in its match, after [rows]. *)
-let never signature rows written row =
-  let seen = "the value matched is " ^ show written in
+let never ~named signature rows written row =
+  let seen = "the value matched is " ^ show (named written) in
   match both written row with
   | _ when written = W -> None
   | None -> Some seen
@@ -155,7 +156,7 @@ let check ?(clauses = `Match) ?written ?(named = Fun.id) signature
             fail p.pat_span "this clause can never match"
               "the clauses before it already match every value it would";
         if not p.made then
-          never signature rows own (List.hd row)
+          never ~named signature rows own (List.hd row)
           |> Option.iter (fail p.pat_span "this clause can never match");
         rows @ [ row ])
       [] patterns (rows patterns)

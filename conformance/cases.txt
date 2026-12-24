@@ -1991,7 +1991,7 @@ seen
 (say {:on false :name "lamp"})
 
 ;;; file: match-on-types-and-whole-numbers
-;; A whole number is one of any integer type, as it is anywhere.
+;; A whole number is one of any type of number, as it is anywhere.
 (fn many [v] (match v [0 "none"] [1 "one"] [Int (str "some " v)] [U8 (str "byte " v)] [_ "?"]))
 (let b::U8 1)
 (many 0)
@@ -2763,8 +2763,27 @@ two
 ;;; file: quot-takes-whole-numbers
 (quot 7.5 2)
 
-;;; file: a-whole-number-in-a-match-is-no-float
-(match 1.5 [2 "two"] [_ "other"])
+;;; file: a-whole-number-in-a-match-takes-a-float
+; It compares as = does: (= price 0) is true of 0.0.
+(fn cost [price] (match price [0 "free"] [2.5 "low"] [_ "other"]))
+(map cost [0.0 -0.0 2.5 1.0 (sqrt -1.0)])
+(fn zero? [n] (match n [0 true] [_ false]))
+(let byte::U8 0)
+[(zero? 0) (zero? 0.0) (zero? byte) (zero? 0.5) (zero? 7)]
+(fn far? [n] (match n [123456789012345678901 true] [_ false]))
+[(far? 123456789012345678901) (far? 123456789012345678901.0) (far? 1.0) (far? 1)]
+(fn inside [o] (match o [(Some 1) "one"] [(Some 1.5) "more"] [_ "none"]))
+[(inside (Some 1.0)) (inside (Some 1.5)) (inside None)]
+(fn at [p] (match p [{:x 0 :y 0} "home"] [{:x 0 | _} "on the line"] [_ "away"]))
+[(at {:x 0.0 :y 0.0}) (at {:x 0 :y 1}) (at {:x 1.5 :y 0})]
+(fn kind [v] (match v [0 "zero"] [Float "a Float"] [Int "an Int"] [_ "no number"]))
+[(kind 0) (kind 0.0) (kind 1.0) (kind 1) (kind "1")]
+
+;;; file: a-whole-and-a-decimal-number-in-a-match-can-be-one
+(fn cost [price] (match price [2 "two"] [2.0 "never"] [_ "other"]))
+
+;;; file: a-hex-number-in-a-match-is-no-float
+(match 1.5 [0x2 "two"] [_ "other"])
 
 ;;; file: match-decimal-numbers
 (fn tag [price] (match price [2.5 "low"] [0.0 "free"] [_ "other"]))

@@ -2145,7 +2145,10 @@ let program ~show ?(typed = []) ?entry path source =
     | PWild -> ([], [])
     | PVar _ when pat.takes <> None -> fail "a match on a type not known here"
     | PVar n -> ([], [ (n, it) ])
-    | PInt n -> ([ p "%s === %s" it (whole n) ], [])
+    | PInt n when Z.numbits n <= 53 -> ([ p "%s === %s" it (whole n) ], [])
+    (* A Float is never a BigInt. *)
+    | PInt n ->
+        ([ p "(%s === %s || %s === %s)" it (whole n) it (js_float (Z.to_float n)) ], [])
     | PFloat f -> ([ p "%s === %s" it (js_float f) ], [])
     | PStr s -> ([ p "%s === %s" it (js_string s) ], [])
     | PBool b -> ([ (if b then it else "!" ^ it) ], [])

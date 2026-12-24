@@ -4361,6 +4361,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           let v = name "n" in
           guards := p "Z.equal %s %s" v (z n) :: !guards;
           Some v
+      | PInt n, RFloat -> go h { pat with pat = PFloat (Z.to_float n) }
       | PInt n, RSmall when Z.fits_int n -> Some (p "(%s)" (Z.to_string n))
       | PInt n, RFixed f ->
           let low, high = Num.range f in

@@ -74,6 +74,7 @@ let literal (t : Ast.num) n =
 let is_whole n = function
   | Int x -> Z.equal x n
   | Fixed (f, x) -> Z.equal (Num.to_z f x) n
+  | Float x -> x = Z.to_float n
   | _ -> false
 
 (* While a macro runs: its name, where it is used, and what marks the names it writes.

@@ -1934,7 +1934,8 @@ let rec infer_pattern c binds (p : Ast.pattern) =
       c.matched <- (p, t) :: c.matched;
       t
   | PInt n ->
-      let t = fresh ~constr:Integer c in
+      let hex = match p.written with Some { form = Hex _; _ } -> true | _ -> false in
+      let t = fresh ~constr:(if hex then Integer else Number) c in
       literal c t n;
       t
   | PFloat _ -> con "Float"
@@ -2608,6 +2609,8 @@ let rec by_type c t (missing : Exhaustive.pat) : Exhaustive.pat =
   | t, C (k, ps) when Env.mem k c.env.ctors ->
       let fields, whole = constructor c k Diagnostic.nowhere in
       if agree c whole t then C (k, List.map2 (by_type c) fields ps) else missing
+  | Con ("Float", _), C (n, []) when Option.is_some (int_of_string_opt n) ->
+      C (n ^ ".0", [])
   | _ -> missing
 
 let keyed c key =
@@ -3164,7 +3167,7 @@ let told_apart c subject known clauses types () =
   let known = known subject in
   let check before (p : Ast.pattern) row =
     if not p.made then
-      Exhaustive.never (signature c.env) before known row
+      Exhaustive.never ~named:(by_type c subject) (signature c.env) before known row
       |> Option.iter (matching p.pat_span "this clause can never match")
   in
   let one_type () =
