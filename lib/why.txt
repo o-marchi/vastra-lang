@@ -468,9 +468,10 @@ A mistake that would stop the program later is refused where it is written.
 
 ## several-errors
 A function that can fail in two ways has both errors, and nothing is written
-for it: the branches of an if, the clauses of a match or a with and the items
-of a vector may give Results whose errors differ. A match takes each in a
-clause of its type, and one it leaves out is named.
+for it: the branches of an if, the clauses of a match or a with, the items of
+a vector and a function given to another, as to result/and-then, may give
+Results whose errors differ. A match takes each in a clause of its type, and
+one it leaves out is named.
 
   (fn load [path url]
     (with [text @(file/read-text path)

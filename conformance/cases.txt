@@ -5542,6 +5542,36 @@ last
 (fn weight [why] (match why [Int (+ why 1)] [String (string/length why)]))
 (map #(result/map-err % (fn [why] (weight why))) [(parse 0) (parse 1) (parse 2)])
 
+;;; file: a-function-given-to-another-adds-its-errors
+(fn parse [n] (if (= n 0) (Err "zero") (if (= n 1) (Err 1) (Ok n))))
+(result/and-then (parse 0) (fn [n] (Err true)))
+(fn check [n] (if (= n 2) (Err {:over n}) (Ok (str n))))
+[(result/and-then (parse 1) check)
+ (result/and-then (parse 2) check)
+ (result/and-then (parse 3) check)]
+(-> (parse 5)
+  (result/and-then check)
+  (result/and-then (fn [text] (if (= text "5") (Err false) (Ok text)))))
+(match (result/and-then (parse 2) check)
+  [(Ok text)            text]
+  [(Err why::Int)       "a number"]
+  [(Err why::String)    why]
+  [(Err {:over n | _})  (str "over " n)])
+(fn total [all]
+  (reduce
+    (fn [sum n]
+      (match sum
+        [(Ok s)    (if (> n 3) (Err "big") (if (< n 0) (Err n) (Ok (+ s n))))]
+        [(Err why) (Err why)]))
+    (Ok 0) all))
+[(total [1 2 3]) (total [1 2 4]) (total [1 -2 4])]
+(reduce (fn [r n] (result/and-then r (fn [_] (parse n)))) (Ok 0) [3 1 2])
+;; A function that is a value gives what it is given: these have the errors of both.
+(fn then [f g] (fn [x] (result/and-then (f x) g)))
+(let checked (then parse check))
+(map checked [0 1 2 3])
+(= (Err "zero") (parse 0))
+
 ;;; run: a-task-fails-with-a-file-or-an-http-error
 settings.vas
 ;;;; file: settings.vas
@@ -5596,6 +5626,7 @@ settings
 (let r::(Result Int String) (parse 0))
 (let r::(Result Int String) (Err "none"))
 (set! r (parse 10))
+(set! r (result/and-then r (fn [n] (parse n))))
 (fn wrap [n] (match (wrap n) [(Err why) (Err [why])] [_ (Err "one")]))
 
 ;;; file: written-word-takes-each-type-that-can-do-it

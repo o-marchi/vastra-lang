@@ -2415,12 +2415,16 @@ let rec join c a b =
       | others, _ -> Some (Con ("Result", [ x; one_of_errors c (es @ others) ])))
   | _ -> None
 
-(* The errors of a Result or of the task of one. *)
+(* The errors of a Result, the task of one, a vector of them or a function that gives
+   one of these. *)
 let rec errors_of c t =
   match resolve c t with
-  | Con ("Task", [ t ]) -> errors_of c t
+  | Con (("Task" | "Vector"), [ t ]) | Fun (_, t, _) -> errors_of c t
   | Con ("Result", [ _; e ]) -> each_error (deep c e)
   | _ -> []
+
+(* The origin of the code that gives an error more types, written where it is. *)
+let widened = "#widened"
 
 (* The type of what is one value or another. *)
 let meet c a b span site =
@@ -3416,25 +3420,46 @@ and joined c ?from site values =
   List.iter (fun (e, t) -> widen c e t all) typed;
   all
 
-(* Makes [e], a Result or the task of one, a value of [all], whose errors have more
-   types: ordinary code, which the runs need know nothing about. *)
+(* Makes [e], a Result, the task of one, a vector of them or a function that gives one of
+   these, a value of [all], whose errors have more types: ordinary code, which the runs
+   need know nothing about. *)
 and widen c (e : Ast.expr) ty all =
-  let var n = Ast.fresh e.span (Var n) in
+  let var n = Ast.fresh ~origin:widened e.span (Var n) in
   let call k x = Ast.fresh e.span (Call { func = var k; args = [ x ] }) in
   let pattern pat =
     { Ast.pat; pat_span = e.span; written = None; made = true; takes = None }
   in
   let taken k p = pattern (PCtor (k, [ p ])) in
   let result = "#result" in
+  let input = Ast.name_at result e.span in
   let rec code ty all =
     match (resolve c ty, resolve c all) with
     | Con ("Task", [ t ]), Con ("Task", [ all ]) ->
         let each body =
-          let params = [ Ast.name_at result e.span ] in
-          let f = Ast.fresh e.span (Fn { params; gives = None; body }) in
+          let f = Ast.fresh e.span (Fn { params = [ input ]; gives = None; body }) in
           Ast.fresh e.span (Call { func = var "task/map"; args = [ var result; f ] })
         in
         Option.map each (code t all)
+    (* A local called map would be the one called here. *)
+    | Con ("Vector", [ t ]), Con ("Vector", [ all ])
+      when not (List.mem_assoc "map" c.locals) ->
+        let each body =
+          let f = Ast.fresh e.span (Fn { params = [ input ]; gives = None; body }) in
+          Ast.fresh e.span (Call { func = var "map"; args = [ f; var result ] })
+        in
+        Option.map each (code t all)
+    | Fun (params, some, _), Fun (_, all, _) ->
+        let each body =
+          let named i _ = "#given" ^ string_of_int i in
+          let names = List.mapi named params in
+          let args = List.map var names in
+          let given = Ast.fresh e.span (Call { func = var result; args }) in
+          let bindings = [ (input, given) ] in
+          let body = Ast.fresh e.span (Let { bindings; body; how = Names }) in
+          let params = List.map (fun n -> Ast.name_at n e.span) names in
+          Ast.fresh e.span (Fn { params; gives = None; body })
+        in
+        Option.map each (code some all)
     | Con ("Result", [ _; some ]), Con ("Result", [ _; all ])
       when deep c some <> deep c all ->
         let some = each_error (deep c some) and all = each_error (deep c all) in
@@ -3453,24 +3478,52 @@ and widen c (e : Ast.expr) ty all =
     let original = node c e.span e.kind ty in
     let t = with_locals c [ (result, mono ty) ] (fun () -> infer c body) in
     unify_at c all t e.span Element;
-    let bindings = [ (Ast.name_at result e.span, original) ] in
+    let bindings = [ (input, original) ] in
     e.kind <- Let { bindings; body; how = Names };
-    now_typed c e all
+    (* Last of all, once what [e] was has its type written on it. *)
+    let note () =
+      original.typed <- e.typed;
+      e.typed <- Type (as_written c (zonk c all))
+    in
+    c.later <- c.later @ [ note ]
   in
   Option.iter wrap (code ty all)
 
 (* Checks that [e], of type [found], goes where a [wanted] does: one with fewer
-   errors too. *)
-and goes c wanted (e : Ast.expr) found span site =
-  let fewer () =
-    let undo = checkpoint c in
-    let all = join c wanted found in
-    let fewer = match all with Some t -> t == wanted | None -> false in
-    if not fewer then undo ();
-    fewer
+   errors too, or a function that gives one. [arg]: what a call is given. Where it has
+   an error that the ones before it lack, the check starts again with that call's
+   function taking them all. *)
+and goes ?(arg = false) c wanted (e : Ast.expr) found span site =
+  let count t = List.length (errors_of c t) in
+  let rec held a b =
+    match (resolve c a, resolve c b) with
+    | Fun (_, a, _), Fun (_, b, _) | Con ("Vector", [ a ]), Con ("Vector", [ b ]) ->
+        held a b
+    | a, b -> (a, b)
   in
-  if List.length (errors_of c wanted) > 1 && fewer () then widen c e found wanted
-  else unify_at c wanted found span site
+  let all, some = held wanted found in
+  let as_wanted =
+    match (resolve c wanted, resolve c found) with
+    | Fun (_, all, _), Fun (params, _, acts) -> Fun (params, all, acts)
+    | _ -> wanted
+  in
+  let undo = checkpoint c in
+  match join c all some with
+  | Some t when t == all && count all > 1 ->
+      unify_at c wanted as_wanted span site;
+      widen c e found wanted
+  | Some t when arg && count t > max (count all) (count_told c e) ->
+      c.level <- 0;
+      Hashtbl.replace c.errors e.span.start (generalize c t);
+      raise More_errors
+  | _ ->
+      undo ();
+      unify_at c wanted found span site
+
+and count_told c (e : Ast.expr) =
+  match Hashtbl.find_opt c.errors e.span.start with
+  | Some all -> List.length (errors_of c all.ty)
+  | None -> 0
 
 (* Of a Result whose error nothing says yet, clauses for errors of several types ask
    that it can have any of them. *)
@@ -3970,9 +4023,11 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.readers <- readers;
   c.around <- around;
   c.origin <- origin';
-  Option.iter
-    (fun (_, result, reason) -> unify_at c result body at reason)
-    expected;
+  let gives (_, result, reason) =
+    goes ~arg:true c result l.body body at reason;
+    result
+  in
+  let body = Option.fold expected ~none:body ~some:gives in
   Fun (List.map snd params, body, fn_acts)
 
 and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
@@ -4043,6 +4098,19 @@ and reached c func (owner : Ast.expr) path ty =
 
 and call_type c (func : Ast.expr) func_ty name args span ~wanted =
   let origin = func.origin in
+  (* The errors a call's arguments were found to have, before the check started again. *)
+  let told (param, (arg : Ast.expr)) =
+    let e = match arg.kind with Fn l -> l.body | _ -> arg in
+    let rec gives t =
+      match resolve c t with
+      | Fun (_, t, _) | Con ("Vector", [ t ]) -> gives t
+      | t -> t
+    in
+    if origin = Some widened then None
+    else
+      Hashtbl.find_opt c.errors e.span.start
+      |> Option.map (fun all -> (count_told c e, gives param, instantiate c all))
+  in
   let check params type_of =
     if List.length params <> List.length args then
       Diagnostic.fail
@@ -4053,13 +4121,19 @@ and call_type c (func : Ast.expr) func_ty name args span ~wanted =
               | None -> "this function")
               (Diagnostic.plural (List.length params) "argument")
               (List.length args)));
+    List.filter_map told (List.combine params args)
+    |> List.sort (fun (a, _, _) (b, _, _) -> compare b a)
+    |> List.iter (fun (_, gives, all) -> ignore (agree c gives all));
     List.iteri
       (fun index (param, (arg : Ast.expr)) ->
         let found = type_of index param arg in
         let at = (Ast.value_of arg).span in
         changes_nothing c param arg found name;
         if index = 0 && origin = Some "." then reached c func arg (List.nth args 1) found
-        else goes c param arg found at (Argument { index; func = name; origin }))
+        else
+          let site = Argument { index; func = name; origin } in
+          if origin = Some widened then unify_at c param found at site
+          else goes ~arg:true c param arg found at site)
       (List.combine params args)
   in
   match resolve c func_ty with
