@@ -64,6 +64,21 @@ let vector a = Con ("Vector", [ a ])
 (* The rest of a row, whatever it is. *)
 let others = Gen (-1)
 
+(* What a map has under a key it may lack, as one given to a function that sets the
+   key: [v] is a variable until the map is known, then [there t] or [gone]. *)
+let maybe v = Con ("macro/Maybe", [ v ])
+let there t = Con ("macro/There", [ t ])
+let gone = con "macro/Gone"
+
+let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t
+
+(* A key that is gone stays said while the rest of the row isn't known. *)
+let row_extend k t rest =
+  match t with
+  | Con ("macro/Maybe", [ Con ("macro/There", [ t ]) ]) -> Row_extend (k, t, rest)
+  | Con ("macro/Maybe", [ g ]) when g = gone && tail rest = Row_empty -> rest
+  | t -> Row_extend (k, t, rest)
+
 (* [t] with [f] of each leaf; [con] makes its types with arguments. *)
 let rec map_type ?(con = fun n ts -> Con (n, ts)) f t =
   let map_type = map_type ~con in
@@ -76,7 +91,7 @@ let rec map_type ?(con = fun n ts -> Con (n, ts)) f t =
   | Record row -> Record (map_type f row)
   | Row_extend (k, fld, rest) ->
       let fld = map_type f fld in
-      Row_extend (k, fld, map_type f rest)
+      row_extend k fld (map_type f rest)
   | ty -> f ty
 
 (* A key's default in a type: what it holds where it is left out. *)
@@ -165,9 +180,16 @@ let rec has_keys = function
   | Fun (ps, r, _) -> List.exists has_keys (r :: ps)
   | _ -> false
 
-(* A row's keys and their types, and what follows them. *)
-let rec fields = function Row_extend (k, t, rest) -> (k, t) :: fields rest | _ -> []
-let rec tail = function Row_extend (_, _, rest) -> tail rest | t -> t
+(* The keys a row may lack, those it has and their types, and what follows them. *)
+let rec unsure = function
+  | Row_extend (k, Con ("macro/Maybe", [ v ]), rest) -> (k, v) :: unsure rest
+  | Row_extend (_, _, rest) -> unsure rest
+  | _ -> []
+
+let rec fields = function
+  | Row_extend (_, Con ("macro/Maybe", _), rest) -> fields rest
+  | Row_extend (k, t, rest) -> (k, t) :: fields rest
+  | _ -> []
 
 (* Whether a clause that takes [clause] can take a value of type [value]: what
    each part of [value] not known yet must be for it, and what each variable of
@@ -213,22 +235,38 @@ let fit ?(meets = meets) ~shape value clause =
     | Record a, Record b -> go met a b
     | (Row_empty | Row_extend _), (Row_empty | Row_extend _) -> (
         let has = fields value and asks = fields clause in
+        let may_have = unsure value and may_ask = unsure clause in
+        let last = tail value and closed = tail clause = Row_empty in
         let without other = List.filter (fun (k, _) -> not (List.mem_assoc k other)) in
         let row = List.fold_right (fun (k, t) rest -> Row_extend (k, t, rest)) in
         let shared (k, t) =
-          match List.assoc_opt k has with Some v -> go met v t | None -> true
+          match (List.assoc_opt k has, List.assoc_opt k may_have) with
+          | Some v, _ -> go met v t
+          | None, Some v -> go met v (there t)
+          | None, None -> true
+        (* A key that the clause's lines set. *)
+        and added (k, v) =
+          match (List.assoc_opt k has, List.assoc_opt k may_have) with
+          | Some t, _ -> go met (there t) v
+          | None, Some w -> go met w v
+          | None, None -> last <> Row_empty || go met gone v
         in
-        let more = without asks has and missing = without has asks in
-        let last = tail value and closed = tail clause = Row_empty in
+        let unasked keys = without asks (without may_ask keys) in
+        let more = unasked has and unsure = unasked may_have in
+        let missing = without has (without may_have asks) in
+        let no_more () = more = [] && List.for_all (fun (_, v) -> go met v gone) unsure in
         List.for_all shared asks
+        && List.for_all added may_ask
         &&
         match (missing, last) with
-        | [], _ when not closed -> go met (row more last) (tail clause)
-        | [], Row_empty -> more = []
-        | _, Row_empty -> false
+        | [], _ when not closed ->
+            let unsure = List.map (fun (k, v) -> (k, maybe v)) unsure in
+            go met (row more (row unsure last)) (tail clause)
+        | _ :: _, Row_empty -> false
         | _ ->
-            (more = [] || not closed)
-            && must last (row missing (if closed then Row_empty else others)))
+            ((not closed) || no_more ())
+            && (last = Row_empty
+               || must last (row missing (if closed then Row_empty else others))))
     | _ -> false
   and same met a b = go ~parts:true met a b in
   let its = function
@@ -407,6 +445,7 @@ and doc_with ?(given = false) n ty : Pretty.t =
       group ("(" ^ fn_name given e ^ " ") (params @ [ doc_with n ret ]) ")"
   | Record row | ((Row_empty | Row_extend _) as row) ->
       let rec fields = function
+        | Row_extend (_, Con ("macro/Maybe", _), rest) -> fields rest
         | Row_extend (key, field, rest) ->
             (* Sequenced: the namer must see the field before the rest of the row. *)
             let field = group (":" ^ key ^ " ") [ doc_with n field ] "" in
@@ -500,12 +539,13 @@ let same a b =
         match List.filter out Num.fixed with [] -> None | fs -> Some (g, fs))
       s.holds
   in
-  (* Two names' unknowns print alike. *)
+  (* Two names' unknowns print alike, and a key a map may lack doesn't. *)
   let rec unknowns = function
-    | Unknown (u, _) -> [ u ]
+    | Unknown (u, _) -> [ string_of_int u ]
     | Con (_, ts) -> List.concat_map unknowns ts
     | Fun (ps, r, _) -> List.concat_map unknowns (r :: ps)
     | Record r -> unknowns r
+    | Row_extend (k, Con ("macro/Maybe", _), r) -> k :: unknowns r
     | Row_extend (_, t, r) -> unknowns t @ unknowns r
     | _ -> []
   in

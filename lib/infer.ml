@@ -331,6 +331,10 @@ let rec resolve c = function
   | Var v as ty -> (
       match Dynarray.get c.table v with Link t -> resolve c t | Unbound _ -> ty)
   | Con ("macro/Defaults", [ t; _ ]) -> resolve c t
+  | Con ("macro/Maybe", [ v ]) as ty -> (
+      match resolve c v with Con ("macro/There", [ t ]) -> resolve c t | _ -> ty)
+  | Row_extend (_, Con ("macro/Maybe", [ v ]), rest) as ty ->
+      if resolve c v = gone then resolve c rest else ty
   | ty -> ty
 
 (* An unknown left open shows as itself. [lazily]: so does one this check
@@ -347,7 +351,7 @@ let rec zonk ?(lazily = false) c ty =
   | Fun (ps, r, e) ->
       Fun (List.map (zonk ~lazily c) ps, zonk ~lazily c r, zonk ~lazily c e)
   | Record row -> Record (zonk ~lazily c row)
-  | Row_extend (k, f, rest) -> Row_extend (k, zonk ~lazily c f, zonk ~lazily c rest)
+  | Row_extend (k, f, rest) -> row_extend k (zonk ~lazily c f) (zonk ~lazily c rest)
   | ty -> ty
 
 (* [f] on the types in a constraint: a child's html, and what matches ask. *)
@@ -606,6 +610,8 @@ and needs c k met ty =
       let here = go t in
       here @ go rest
   | Row_empty, _ -> []
+  | Con (("macro/Maybe" | "macro/There" | "macro/Gone"), args), _ ->
+      List.concat_map go args
   | Con (n, args), Equatable when (Env.find n c.env.types).equatable ->
       List.concat_map go args
   | t, Equatable -> refuse t None
@@ -660,19 +666,22 @@ and row_tail c row =
   | _ -> None
 
 (* Bring [key] to the front of [row]: its type and the rest. A row variable is
-   extended with the key; [seen] collects passed keys for "did you mean". *)
-and rewrite_row c row key seen =
+   extended with the key; [seen] collects passed keys for "did you mean".
+   [unsure]: the row may lack the key. *)
+and rewrite_row ?(unsure = false) c row key seen =
   match resolve c row with
   | Row_extend (k, f, rest) when k = key -> (f, rest)
   | Row_extend (k, f, rest) ->
-      let found, rest = rewrite_row c rest key (k :: seen) in
+      let found, rest = rewrite_row ~unsure c rest key (k :: seen) in
       (found, Row_extend (k, f, rest))
   | Var v ->
       let level, constr = state c v in
       let constr = fst (asks constr) in
       let f = fresh_at ?constr c level and rest = fresh_at ?constr c level in
+      let f = if unsure then maybe f else f in
       put c v (Link (Row_extend (key, f, rest)));
       (f, rest)
+  | Row_empty when unsure -> (maybe gone, Row_empty)
   | Row_empty -> raise (Unify (Missing_key { key; available = List.rev seen }))
   | other -> raise (Unify (Mismatch (Row_empty, other)))
 
@@ -693,6 +702,8 @@ and unify c a b =
 
 and unify_types c a b =
   match (a, b) with
+  | Con ("macro/Maybe", [ v ]), Con ("macro/Maybe", [ w ]) -> unify c v w
+  | Con ("macro/Maybe", [ v ]), t | t, Con ("macro/Maybe", [ v ]) -> unify c v (there t)
   | Var x, Var y when x = y -> ()
   (* The deeper variable goes, so that a name's unknown stays itself. *)
   | Var x, Var y when level_of c x < level_of c y -> bind c y a (Mismatch (a, b))
@@ -723,7 +734,7 @@ and unify_types c a b =
   | Record ra, Record rb -> unify c ra rb
   | Row_extend (key, f, rest), _ ->
       let tail = row_tail c rest in
-      let f', rest' = rewrite_row c b key [] in
+      let f', rest' = rewrite_row ~unsure:(may_lack c f) c b key [] in
       (* Leijen's side condition: binding our own tail would make the rows infinite. *)
       (match tail with
       | Some t
@@ -732,8 +743,16 @@ and unify_types c a b =
       | _ -> ());
       (try unify c f f' with Unify e -> raise (Unify (Key (key, f, f', e))));
       unify c rest rest'
-  | Row_empty, Row_extend (key, _, _) -> raise (Unify (Extra_key key))
+  | Row_empty, Row_extend (key, f, rest) -> (
+      match resolve c f with
+      | Con ("macro/Maybe", [ v ]) ->
+          unify c v gone;
+          unify c a rest
+      | _ -> raise (Unify (Extra_key key)))
   | _ -> raise (Unify (Mismatch (a, b)))
+
+and may_lack c field =
+  match resolve c field with Con ("macro/Maybe", _) -> true | _ -> false
 
 (* A path of keys stops at a vector, a constructor or a function. *)
 and inside f = try f () with Unify (Key _ as e) -> raise (Unify (Inside e))
@@ -2331,6 +2350,7 @@ let rec map_fields ?marked c t =
   | Record row ->
       let rec fields row =
         match resolve c row with
+        | Row_extend (_, t, rest) when may_lack c t -> fields rest
         | Row_extend (k, t, rest) -> (k, t) :: fields rest
         | _ -> []
       in
@@ -2953,18 +2973,25 @@ let narrow c clause vars =
 (* Whether each of [vars], noted with its constraint, may be any type still, but for
    that. [own]: whether one that is of a level around is. *)
 let still_open c ?(own = fun _ _ -> false) vars =
-  let any (v, constr) =
-    match resolve c (Var v) with
-    | Var u ->
+  (* The rest of a map is as open once a key of it is set. *)
+  let rec parts constr t =
+    match resolve c t with
+    | Row_extend (_, Con ("macro/Maybe", [ v ]), rest) ->
+        parts constr v @ parts constr rest
+    | t -> [ (t, constr) ]
+  in
+  let vars = List.sort_uniq compare vars in
+  let left = List.concat_map (fun (v, constr) -> parts constr (Var v)) vars in
+  let any = function
+    | Var u, constr ->
         let k, asks = asks (snd (state c u)) in
         (level_of c u > c.level || own u asks)
         && k = constr
         && List.for_all (fun a -> a.rest) asks
     | _ -> false
   in
-  let count vs = List.length (List.sort_uniq compare vs) in
-  let left = List.concat_map (fun (v, _) -> variables c (Var v)) vars in
-  List.for_all any vars && count left = count (List.map fst vars)
+  let each = List.sort_uniq compare (List.map fst left) in
+  List.for_all any left && List.length each = List.length left
 
 (* A clause takes every value of its type: a _ written in it is any type still,
    once its body is checked, and a number one of any type its constraint lets it
@@ -3796,35 +3823,19 @@ and set_at c (e : Ast.expr) target path last ~adds =
       | _ -> ty)
 
 (* The type of [ty] once what is at [path] becomes [change old]. With
-   [adds] (set), a map key missing at the last step is added, where the map's
-   keys are all known; in generic code the key must be there, since adding
-   would need to know it is not. *)
+   [adds] (set), the last step may be a key the map lacks, which is added. *)
 and change_at c ty path ~adds ~(last : Ast.expr) change =
-  let rec has_key row key =
-    match resolve c row with
-    | Row_extend (k, _, rest) -> k = key || has_key rest key
-    | _ -> false
-  and closed row =
-    match resolve c row with
-    | Row_extend (_, _, rest) -> closed rest
-    | Row_empty -> true
-    | _ -> false
-  in
   match path with
   | [] -> change ty
-  | Ast.Key (key, span) :: rest -> (
+  | Ast.Key (key, span) :: rest ->
       no_key_into_vector c ty key span;
       (* A named map that holds itself changes as its map. *)
       let ty =
         match resolve c ty with Con (n, args) when itself c n -> opened c n args | t -> t
       in
-      match resolve c ty with
-      | Record row when adds && rest = [] && closed row && not (has_key row key) ->
-          Record (replace_field c row key (change (fresh c)))
-      | _ ->
-          let old = field_at c ty key span in
-          let row = match resolve c ty with Record row -> row | other -> other in
-          Record (replace_field c row key (change_at c old rest ~adds ~last change)))
+      let old = field_at c ty key span ~unsure:(adds && rest = []) in
+      let row = match resolve c ty with Record row -> row | other -> other in
+      Record (replace_field c row key (change_at c old rest ~adds ~last change))
   | Ast.At index :: rest ->
       let elem = element_at c ty index in
       unify_at c elem (change_at c elem rest ~adds ~last change) last.span Kept_element;
@@ -3851,8 +3862,8 @@ and no_key_into_vector c ty key span =
   | _ -> ()
 
 (* The type of [key] in the map [ty], which must have it. *)
-and field_at c ty key span =
-  let field = fresh c in
+and field_at ?(unsure = false) c ty key span =
+  let field = if unsure then maybe (fresh c) else fresh c in
   unify_at c (Record (Row_extend (key, field, fresh c))) ty span (Changed_key key);
   field
 

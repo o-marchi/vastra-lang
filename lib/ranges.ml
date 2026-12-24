@@ -1366,7 +1366,8 @@ let lengths ~added ~(range : expr -> range) ~outside ~close ~plain entries =
     match Option.map close t with Some (Types.Record row) -> Some row | _ -> None
   in
   let key t k =
-    match Option.bind (fields t) (key_of_type added k) with Some tk -> tk | None -> k ^ " of ?"
+    let typed = Option.bind (fields t) (key_of_type added k) in
+    Option.value typed ~default:(k ^ " of ?")
   in
   (* The type of what a step reads from a value of type t. *)
   let step t = function

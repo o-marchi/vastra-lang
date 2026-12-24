@@ -3625,10 +3625,74 @@ frequencies
 ;;; file: set-misspelt-key-before-the-last-step
 (set {:user {:name "Ana"}} :usr :name "Bo")
 
-;;; file: set-in-generic-code-needs-the-key
+;;; file: set-and-update-in-generic-code
 (fn [m] (set (update m :a inc) :b 2))
 (fn reset [m] (set m :count 0))
 (reset {:count 5 :step "1"})
+
+;;; file: set-adds-a-key-inside-a-function
+(fn worth [cell] (* (:row cell) (:column cell)))
+(let cells [{:row 1 :column 2} {:row 3 :column 4}])
+(let scored (map (fn [cell] (set cell :score (worth cell))) cells))
+(map (fn [cell] (set cell :score (str (:score cell)))) scored)
+(fn both [m] (set (set m :a 1) :b (:c m)))
+(both {:c "x"})
+(both {:c "x" :a "old" :b 6})
+(fn before-and-after [m] {:before m :after (set m :a 1)})
+(before-and-after {:b 2})
+(before-and-after {:a "old" :b 2})
+;; Of a map kept or passed on, a function's own name, one it makes and an Option.
+(fn mark-twice [m] (let mark (fn [x] (set x :n 1))) [(mark m) (mark (set m :n "s"))])
+(mark-twice {:a 1})
+(fn setter [value] (fn [m] (set m :value value)))
+((setter 3) {:a 1})
+((setter 3) {:value "old"})
+(option/map (Some {:a 1}) (fn [m] (set m :b 2)))
+(reduce (fn [total m] (+ total (:n (set m :n 2)))) 0 [{:n "one"} {:n "two"}])
+(fn deeper [order] (set order :customer :city "Recife"))
+(deeper {:id 1 :customer {:name "Ana"}})
+
+;;; repl: only-set-adds-a-key-inside-a-function
+(fn change [m] (set! m :a 1) m)
+(change {:b 1})
+(fn more [m] (update m :a inc))
+(more {:b 1})
+(fn deeper [m] (set m :in :a 1))
+(deeper {:a 1})
+(fn marked [m] (set m :a 1))
+(marked 3)
+(:b (marked {}))
+(let one::{:a String} (marked {}))
+(fn exact [m::{:b Int}] (set m :a 1))
+(exact {:b 1})
+(exact {:a 1 :b 1})
+(marked (marked {:a "old"}))
+(fn only-a [m] (match (marked m) [{:a Int} "only a"]))
+(only-a {:b 2})
+
+;;; file: a-key-set-in-a-map-told-apart-by-type
+(fn kind [m]
+  (match m
+    [{:a Int | _} "an a"]
+    [_ "no a"]))
+(fn old-and-new [m] [(kind m) (kind (set m :a 1))])
+(old-and-new {})
+(old-and-new {:a 2})
+(old-and-new {:a "s" :b 1})
+(fn only [m]
+  (match (set m :a 1)
+    [{:a Int} "only a"]
+    [{:a Int :b Int} "a and b"]))
+(only {})
+(only {:b 2})
+;; A clause for any map with :a still takes each of them, though its lines set :b.
+(fn with-b [m]
+  (match m
+    [{:a Int | _} (str (set m :b 1))]
+    [_ "no a"]))
+(with-b {:a 1 :c 2})
+(with-b {:a 1 :b "old"})
+(with-b {:b "old"})
 
 ;;; file: set-non-keyword
 (set {:a 1} "a" 2)

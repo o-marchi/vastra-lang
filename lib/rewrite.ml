@@ -34,12 +34,16 @@ let rec bind_types ?(vars = false) acc (pattern : Types.t) (given : Types.t) =
         | t -> ([], t)
       in
       let pf, ptail = split pattern and gf, gtail = split given in
-      let acc =
-        List.fold_left
-          (fun acc (k, t) ->
-            match List.assoc_opt k gf with Some g -> bind_types acc t g | None -> acc)
-          acc pf
+      let field acc (k, t) =
+        match (t, List.assoc_opt k gf) with
+        | Types.Con (m, _), Some (Types.Con (n, _) as g) when m = n -> bind_types acc t g
+        | Con ("macro/Maybe", [ v ]), Some g -> bind_types acc v (Types.there g)
+        | Con ("macro/Maybe", [ v ]), None when gtail = Row_empty ->
+            bind_types acc v Types.gone
+        | _, Some g -> bind_types acc t g
+        | _, None -> acc
       in
+      let acc = List.fold_left field acc pf in
       let left =
         List.fold_right
           (fun (k, t) rest ->

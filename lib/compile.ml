@@ -318,7 +318,8 @@ let wrap f code =
   | I32 -> p "((%s lsl 31) asr 31)" code
 
 let rec closed = function
-  | Types.Row_extend (_, _, r) -> closed r
+  | Types.Row_extend (_, Con ("macro/Maybe", _), _) -> false
+  | Row_extend (_, _, r) -> closed r
   | Row_empty -> true
   | _ -> false
 
@@ -1225,9 +1226,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Con (c, ts) -> Con (c, List.map close ts)
     | Fun (ps, r, a) -> Fun (List.map close ps, close r, a)
     | Record r -> Record (close r)
+    | Row_extend (_, Con ("macro/Maybe", [ Var v ]), r)
+      when not (Hashtbl.mem generalized v) ->
+        close r
     | Row_extend (k, t, Var v) when not (Hashtbl.mem generalized v) ->
-        Row_extend (k, close t, Row_empty)
-    | Row_extend (k, t, r) -> Row_extend (k, close t, close r)
+        Types.row_extend k (close t) Row_empty
+    | Row_extend (k, t, r) -> Types.row_extend k (close t) (close r)
     | t -> t
   in
   (* A local function a let names and uses at one set of types is one

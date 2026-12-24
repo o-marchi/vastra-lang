@@ -483,7 +483,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "actions : {:count (Fn {:n Int | r} Int), :same (Fn a a)}\n2 : Int\n{:n 1, :x \"two\"} : {:n Int, :x String}\nmarks : [(Fn {:done a | r} {:done Bool | r})]\n[{:done true, :x 2}] : [{:done Bool, :x Int}]\n"
+    "stdout": "actions : {:count (Fn {:n Int | r} Int), :same (Fn a a)}\n2 : Int\n{:n 1, :x \"two\"} : {:n Int, :x String}\nmarks : [(Fn {| r} {:done Bool | r})]\n[{:done true, :x 2}] : [{:done Bool, :x Int}]\n"
   },
   "a-function-made-inside-reads-a-vector-from-outside": {
     "exit": 0,
@@ -700,6 +700,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Pile\ntype Tally\ngrow : (Fn {:count Int, :items [Int]} number {:count Int, :items [Int]})\n{:count 3000000084000000882000004116000007203, :items [1 2]} : {:count Int, :items [Int]}\ntally : (Fn [Float] {:count Int, :sum Float} Int {:count Int, :sum Float})\n{:count 2, :sum 3.0} : {:count Int, :sum Float}\ntype Box\ndoubled : (Fn {:n number | r} {:n number | r})\n[{:n 55340232221128654848, :label \"a\"} {:n -92233720368547758080, :label \"b\"}] : [{:n Int, :label String}]\n30064771072 : Int\n"
+  },
+  "a-key-set-in-a-map-told-apart-by-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "kind : (Fn a String)\nold-and-new : (Fn {| r} [String])\n[\"no a\" \"an a\"] : [String]\n[\"an a\" \"an a\"] : [String]\n[\"no a\" \"an a\"] : [String]\nonly : (Fn {| r} String)\n\"only a\" : String\n\"a and b\" : String\nwith-b : (Fn a String)\n\"{:a 1, :c 2, :b 1}\" : String\n\"{:a 1, :b 1}\" : String\n\"no a\" : String\n"
   },
   "a-key-set-to-the-value-it-holds-gives-the-same-map": {
     "exit": 0,
@@ -4217,6 +4223,12 @@
     "stderr": "syntax error: `hit!` cannot be used as a name: only set! and update! end in !\n  | (fn hit! [points] (set! score (+ score points)))\n  |     ^^^^\n  try: (fn hit [points] (set! score (+ score points)))\nsyntax error: `hit!` cannot be used as a name: only set! and update! end in !\n  | (hit! 5)\n  |  ^^^^\n  try: (hit 5)\nsyntax error: `jump!` cannot be used as a name: only set! and update! end in !\n  | (let jump! inc)\n  |      ^^^^^\n  try: (let jump inc)\nsyntax error: `go!` cannot be used as a name: only set! and update! end in !\n  | (fn run [go!] (go! 1))\n  |          ^^^\n  try: (fn run [go] (go! 1))\nsyntax error: `twice!` cannot be used as a name: only set! and update! end in !\n  | (macro twice! [x] `(+ ~x ~x))\n  |        ^^^^^^\n  try: (macro twice [x] `(+ ~x ~x))\nsyntax error: `Tick!` cannot be used as a name: only set! and update! end in !\n  | (enum Msg Tick!)\n  |           ^^^^^\n  try: (enum Msg Tick)\nsyntax error: `map!` cannot be used as a name: only set! and update! end in !\n  | (map! hit [1 2 3])\n  |  ^^^^\n  try: (map hit [1 2 3])\nsyntax error: `send!` cannot be used as a name: only set! and update! end in !\n  | (send! 1)\n  |  ^^^^^\n  try: (send 1)\nsyntax error: `stop!` cannot be used as a name: only set! and update! end in !\n  | (stop! task/ended)\n  |  ^^^^^\n  try: (stop task/ended)\nsyntax error: `n!` cannot be used as a name: only set! and update! end in !\n  | (match 3 [n! n!])\n  |           ^^\n  try: (match 3 [n n!])\nsyntax error: `read-text!` cannot be used as a name: only set! and update! end in !\n  | (ns app (:require [vastra.file :as file :refer [read-text!]]))\n  |                                                 ^^^^^^^^^^\n  try: (ns app (:require [vastra.file :as file :refer [read-text]]))\nsyntax error: `!` cannot be used as a name: only set! and update! end in !\n  | (! true)\n  |  ^\n",
     "stdout": "vastra> score : Int\nvastra> vastra> hit : (Fn! Int Unit)\nvastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> 0 : Int\nvastra> vastra> \n"
   },
+  "only-set-adds-a-key-inside-a-function": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `change` reads :a, and this map has no :a\n  | (change {:b 1})\n  |         ^^^^^^\n  = in argument 1 of `change`\n  = expected: {:a number ...}\n  = found:    {:b number}\ntype error: `more` reads :a, and this map has no :a\n  | (more {:b 1})\n  |       ^^^^^^\n  = in argument 1 of `more`\n  = expected: {:a number ...}\n  = found:    {:b number}\ntype error: `deeper` reads :in, and this map has no :in\n  | (deeper {:a 1})\n  |         ^^^^^^\n  = in argument 1 of `deeper`\n  = expected: {:in {...} ...}\n  = found:    {:a number}\ntype error: `marked` takes a map {...}, and this is a number\n  | (marked 3)\n  |         ^\n  = in argument 1 of `marked`\ntype error: missing key :b\n  | (:b (marked {}))\n  |     ^^^^^^^^^^^\n  = (:b m) needs a map with the key :b\n  = expected: {:b _ ...}\n  = found:    {:a number}\ntype error: at :a: expected String, found number\n  | (let one::{:a String} (marked {}))\n  |                       ^^^^^^^^^^^\n  = as written: `one::{:a String}`\ntype error: unexpected key :a\n  | (exact {:a 1 :b 1})\n  |        ^^^^^^^^^^^\n  = in argument 1 of `exact`\n  = expected: {:b Int}\n  = found:    {:a number, :b Int}\ntype error: unexpected key :b\n  | (only-a {:b 2})\n  |         ^^^^^^\n  = in argument 1 of `only-a`\n  = expected: {}\n  = found:    {:b number}\n",
+    "stdout": "vastra> change : (Fn {:a number | r} {:a number | r})\nvastra> vastra> more : (Fn {:a number | r} {:a number | r})\nvastra> vastra> deeper : (Fn {:in {| r} | s} {:in {:a number | r} | s})\nvastra> vastra> marked : (Fn {| r} {:a number | r})\nvastra> vastra> vastra> vastra> exact : (Fn {:b Int} {:b Int, :a number})\nvastra> {:b 1, :a 1} : {:b Int, :a Int}\nvastra> vastra> {:a 1} : {:a Int}\nvastra> only-a : (Fn {} String)\nvastra> vastra> vastra> \n"
+  },
   "open-parts-fixed-by-uses": {
     "exit": 0,
     "mode": "repl",
@@ -4901,6 +4913,12 @@
     "stderr": "type error: expected Int, found String\n  | (set! counter \"five\")\n  |               ^^^^^^\n  = `counter` keeps its type: set! and update! cannot change it\ntype error: expected Int, found String\n  | (update! counter (fn [n] (str n)))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = `counter` keeps its type: set! and update! cannot change it\n",
     "stdout": "vastra> counter : Int\nvastra> vastra> vastra> 0 : Int\nvastra> vastra> \n"
   },
+  "set-adds-a-key-inside-a-function": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "worth : (Fn {:row number, :column number | r} number)\ncells : [{:row Int, :column Int}]\nscored : [{:score Int, :row Int, :column Int}]\n[{:row 1, :column 2, :score \"2\"} {:row 3, :column 4, :score \"12\"}] : [{:score String, :row Int, :column Int}]\nboth : (Fn {:c a | r} {:a number, :b a, :c a | r})\n{:c \"x\", :a 1, :b \"x\"} : {:a Int, :b String, :c String}\n{:c \"x\", :a 1, :b \"x\"} : {:a Int, :b String, :c String}\nbefore-and-after : (Fn {| r} {:before {| r}, :after {:a number | r}})\n{:before {:b 2}, :after {:b 2, :a 1}} : {:before {:b Int}, :after {:a Int, :b Int}}\n{:before {:a \"old\", :b 2}, :after {:a 1, :b 2}} : {:before {:a String, :b Int}, :after {:a Int, :b Int}}\nmark-twice : (Fn {| r} [{:n number | r}])\n[{:a 1, :n 1} {:a 1, :n 1}] : [{:n Int, :a Int}]\nsetter : (Fn a (Fn {| r} {:value a | r}))\n{:a 1, :value 3} : {:value Int, :a Int}\n{:value 3} : {:value Int}\n(Some {:a 1, :b 2}) : (Option {:a Int, :b Int})\n4 : Int\ndeeper : (Fn {:customer {| r} | s} {:customer {:city String | r} | s})\n{:id 1, :customer {:name \"Ana\", :city \"Recife\"}} : {:customer {:city String, :name String}, :id Int}\n"
+  },
   "set-adds-the-last-step": {
     "exit": 0,
     "mode": "file",
@@ -4911,13 +4929,19 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "{:a 10, :b 2} : {:a Int, :b Int}\n{:a \"now a string\", :b 2} : {:a String, :b Int}\n{:count 2} : {:count Int}\n#<fn> : (Fn {:count a | r} {:count number | r})\n#<fn> : (Fn {:count number | r} {:count number | r})\n"
+    "stdout": "{:a 10, :b 2} : {:a Int, :b Int}\n{:a \"now a string\", :b 2} : {:a String, :b Int}\n{:count 2} : {:count Int}\n#<fn> : (Fn {| r} {:count number | r})\n#<fn> : (Fn {:count number | r} {:count number | r})\n"
   },
   "set-and-update-along-paths": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "data : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages [22 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages [22 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages [23 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages [23 30]} : {:users [{:name String, :age Int}], :ages [Int]}\nrename : (Fn [{:name a | r}] Int a [{:name a | r}])\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
+  },
+  "set-and-update-in-generic-code": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "#<fn> : (Fn {:a number | r} {:a number, :b number1 | r})\nreset : (Fn {| r} {:count number | r})\n{:count 0, :step \"1\"} : {:count Int, :step String}\n"
   },
   "set-at-the-top-level-is-an-expression": {
     "exit": 0,
@@ -4929,19 +4953,13 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "ana : {:name String, :age Int, :pets [String]}\nolder : (Fn {:age a | r} {:age number | r})\n{:name \"Ana\", :age 43, :pets [\"Bo\"]} : {:age Int, :name String, :pets [String]}\n{:name \"Bia\", :age 43, :pets [\"Bo!\"]} : {:name String, :age Int, :pets [String]}\nbirthday : (Fn {:age number, :pets [String] | r} {:age number, :pets [String] | r})\n[{:name \"Ana\", :age 43, :pets [\"Bo\" \"Rex\"]} {:name \"Ana\", :age 42, :pets [\"Bo\"]}] : [{:age Int, :pets [String], :name String}]\ncount-up : (Fn [a] {:total Int, :longest [a]})\n{:total 3, :longest [1 2 3]} : {:total Int, :longest [Int]}\nscore : Int\nhit : (Fn! Int Unit)\nunit : Unit\n5 : Int\n"
+    "stdout": "ana : {:name String, :age Int, :pets [String]}\nolder : (Fn {| r} {:age number | r})\n{:name \"Ana\", :age 43, :pets [\"Bo\"]} : {:age Int, :name String, :pets [String]}\n{:name \"Bia\", :age 43, :pets [\"Bo!\"]} : {:name String, :age Int, :pets [String]}\nbirthday : (Fn {:age number, :pets [String] | r} {:age number, :pets [String] | r})\n[{:name \"Ana\", :age 43, :pets [\"Bo\" \"Rex\"]} {:name \"Ana\", :age 42, :pets [\"Bo\"]}] : [{:age Int, :pets [String], :name String}]\ncount-up : (Fn [a] {:total Int, :longest [a]})\n{:total 3, :longest [1 2 3]} : {:total Int, :longest [Int]}\nscore : Int\nhit : (Fn! Int Unit)\nunit : Unit\n5 : Int\n"
   },
   "set-in-a-branch": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
     "stdout": "clamp : (Fn comparable comparable comparable comparable)\n10 : Int\n0 : Int\norder : (Fn comparable comparable [comparable])\n[2 5] : [Int]\ngrade : (Fn number String)\n[\"high\" \"middle\" \"low\"] : [String]\nfirst-or : (Fn [a] a a)\n[7 0] : [Int]\n"
-  },
-  "set-in-generic-code-needs-the-key": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "#<fn> : (Fn {:a number, :b a | r} {:a number, :b number1 | r})\nreset : (Fn {:count a | r} {:count number | r})\n{:count 0, :step \"1\"} : {:count Int, :step String}\n"
   },
   "set-index-of-the-wrong-type": {
     "exit": 1,
