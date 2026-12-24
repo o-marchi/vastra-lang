@@ -66,7 +66,10 @@ let open_ = function
           let cannot why =
             k (Builtins.err (Ctor ("vastra.desktop/CannotOpen", [ Str why ])))
           in
-          match Lazy.force init null null with
+          match
+            ignore (Lazy.force webkit);
+            Lazy.force init null null
+          with
           | exception Dl.DL_error why -> cannot why
           | false -> cannot "no display to open it on"
           | true ->

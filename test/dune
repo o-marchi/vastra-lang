@@ -50,6 +50,23 @@
  (name window_test)
  (libraries vastra vastra.window tsdl unix))
 
+; vastra.desktop, with an empty file as WebKitGTK's library: no window opens.
+
+(rule
+ (with-stdout-to
+  libwebkit2gtk-4.1.so.0
+  (progn)))
+
+(test
+ (name desktop_test)
+ (deps libwebkit2gtk-4.1.so.0)
+ (libraries vastra vastra.desktop)
+ (action
+  (setenv
+   LD_LIBRARY_PATH
+   .
+   (run %{test}))))
+
 ; runtime.js: every paragraph has a name, and every name one uses is defined.
 
 (test
