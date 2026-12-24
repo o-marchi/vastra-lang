@@ -884,6 +884,14 @@ cart/items
 (let person {:name "Bo"})
 (set! person :email "bo@example.com")
 
+;;; file: a-name-is-read-before-what-changes-it
+(let calls 1)
+(fn hit [] (+ (* 10 calls) (do (set! calls (+ calls 1)) calls)))
+(hit)
+(+ (* 10 calls) (do (set! calls (+ calls 1)) (* calls 100)))
+[calls (hit) calls]
+{:a calls :b (do (set! calls 9) calls)}
+
 ;;; file: a-macro-cannot-change-names
 (macro reset [x] (set! score 0) x)
 

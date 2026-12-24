@@ -1217,6 +1217,12 @@
     "stderr": "syntax error: `limit` already has a value, and a name in a pattern is a new one\n --> a-name-inside-a-shape-that-the-file-gives-below.vas:1:28\n  |\n1 | (fn at [v] (match v [(Some limit) \"at the limit\"] [None \"nothing\"]))\n  |                            ^^^^^\n  = use another name here, or compare with it: [(= v (Some limit)) ...]\n",
     "stdout": ""
   },
+  "a-name-is-read-before-what-changes-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "calls : Int\nhit : (Fn! Int)\n12 : Int\n320 : Int\n[3 34 4] : [Int]\n{:a 4, :b 9} : {:a Int, :b Int}\n"
+  },
   "a-name-is-wrong-in-either-clause": {
     "exit": 1,
     "mode": "file",
