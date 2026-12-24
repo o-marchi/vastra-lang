@@ -1,21 +1,19 @@
 (ns fetch-demo
   (:require [vastra.http :as http]
-            [vastra.decode :as decode]
+            [vastra.json :as json]
             [vastra.html :as html :refer [html]]))
 
-(let person
-  (decode/map2 (fn [name age] {:name name :age age})
-               (decode/field "name" decode/string)
-               (decode/field "age" decode/int)))
+(type Person {:name String :age Int})
 
 ; Loads a person, and describes either the person or what went wrong.
 (fn load [url]
   (match @(http/get-text url)
     [(Err why) (str "failed: " (http/describe-error why))]
     [(Ok text)
-     (match (decode/run person text)
-       [(Err why) (str "failed: " why)]
-       [(Ok p) (str (:name p) " is " (:age p))])]))
+     (with [data      (json/parse text)
+            p::Person (json/decode data)]
+       [Ok        (str (:name p) " is " (:age p))]
+       [(Err why) (str "failed: " why)])]))
 
 (let lines ["loading"])
 

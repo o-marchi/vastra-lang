@@ -2044,7 +2044,7 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
       | _ :: _, _ ->
           fail
             (says "`%s` holds values, so JSON can't decode to `%s`")
-            "a constructor holding values is decoded with vastra.decode"
+            "read a map, and `match` on it to make the value"
       | [], None ->
           fail
             (says "`%s` has no outside word, so JSON can't decode to `%s`")

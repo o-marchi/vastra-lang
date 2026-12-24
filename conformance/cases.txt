@@ -6104,20 +6104,28 @@ clock/now
 ;;; file: clock-needs-its-module
 clock/now
 
-;;; file: json-and-decoders
-(ns d (:require [vastra.json :as json] [vastra.decode :as decode]))
+;;; file: json-is-parsed-from-text
+(ns d (:require [vastra.json :as json]))
 (json/parse "{\"name\": \"Ana\", \"age\": 30, \"tags\": [\"a\", \"b\"], \"pet\": null}")
 (json/parse "[1, 2,")
-(let person (decode/map3 (fn [n a p] {:name n :age a :pet p})
-                         (decode/field "name" decode/string)
-                         (decode/field "age" decode/int)
-                         (decode/field "pet" (decode/nullable decode/string))))
-(decode/run person "{\"name\": \"Ana\", \"age\": 30, \"pet\": null}")
-(decode/run person "{\"name\": \"Ana\", \"age\": \"thirty\", \"pet\": null}")
-(decode/run person "{\"name\": \"Ana\"}")
-(decode/run (decode/vector decode/int) "[1, 2, 3]")
-(decode/run (decode/vector decode/int) "[1, 2.5]")
-(decode/run decode/string "not json")
+(json/parse "not json")
+
+;;; file: a-match-on-a-map-makes-a-constructor-that-holds-a-value
+(ns drawing (:require [vastra.json :as json]))
+(enum Shape (Circle Float) (Square Float) Unknown)
+(type Outside {:type String :r? Float :side? Float})
+(fn shape [outside::Outside]
+  (match outside
+    [{:type "circle" :r (Some r) | _}       (Circle r)]
+    [{:type "square" :side (Some side) | _} (Square side)]
+    [_                                      Unknown]))
+(fn shapes [text]
+  (with [data            (json/parse text)
+         read::[Outside] (json/decode data)]
+    [Ok (map shape read)]
+    [(Err _) []]))
+(shapes "[{\"type\": \"circle\", \"r\": 2}, {\"type\": \"square\", \"side\": 3}]")
+(shapes "[{\"type\": \"circle\"}, {\"type\": \"star\", \"r\": 2}]")
 
 ;;; file: json-unicode-escapes
 (ns j (:require [vastra.json :as json]))

@@ -181,5 +181,5 @@
     [[value]      (if (empty? (:names (dots target))) (Err usage) (Ok (to [] value)))]
     [_            (Err usage)]))
 
-; Any JavaScript value as Json, ready for vastra.decode.
+; Any JavaScript value as Json.
 (native to-json (Fn Value json/Json))

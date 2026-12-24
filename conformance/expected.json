@@ -1013,6 +1013,12 @@
     "stderr": "",
     "stdout": "type Splash\nfly : (Fn {:pos {:x Float}, :vel {:x Float}} {:pos {:x Float}, :vel {:x Float}})\n{:pos {:x 3.0}, :vel {:x 0.0}} : {:pos {:x Float}, :vel {:x Float}}\n"
   },
+  "a-match-on-a-map-makes-a-constructor-that-holds-a-value": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module drawing\ntype Shape\ntype Outside\nshape : (Fn {:type String, :r (Option Float), :side (Option Float)} Shape)\nshapes : (Fn String [Shape])\n[(Circle 2.0) (Square 3.0)] : [Shape]\n[Unknown Unknown] : [Shape]\n"
+  },
   "a-module-for-javascript-requires-no-native-one": {
     "exit": 1,
     "mode": "file",
@@ -2528,7 +2534,7 @@
   "constructor-holding-values-doesnt-decode": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: `Circle` holds values, so JSON can't decode to `Shape`\n --> constructor-holding-values-doesnt-decode.vas:4:18\n  |\n4 |   (with [shapes::[Shape] (json/decode data)]\n  |                  ^^^^^^^\n  = a constructor holding values is decoded with vastra.decode\n",
+    "stderr": "type error: `Circle` holds values, so JSON can't decode to `Shape`\n --> constructor-holding-values-doesnt-decode.vas:4:18\n  |\n4 |   (with [shapes::[Shape] (json/decode data)]\n  |                  ^^^^^^^\n  = read a map, and `match` on it to make the value\n",
     "stdout": ""
   },
   "constructor-without-a-word-doesnt-decode": {
@@ -3131,12 +3137,6 @@
     "stderr": "name error: JavaScript is imported only where it runs\n --> javascript-is-imported-where-it-runs.vas:1:37\n  |\n1 | (ns page (:target :native) (:import document))\n  |                                     ^^^^^^^^\n  = a module that imports one says (:target :js)\n",
     "stdout": ""
   },
-  "json-and-decoders": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\nperson : (Fn json/Json (Result {:name String, :age Int, :pet (Option String)} String))\n(Ok {:name \"Ana\", :age 30, :pet None}) : (Result {:name String, :age Int, :pet (Option String)} String)\n(Err \"in field \\\"age\\\": expected a whole number, found a string\") : (Result {:name String, :age Int, :pet (Option String)} String)\n(Err \"missing field \\\"age\\\"\") : (Result {:name String, :age Int, :pet (Option String)} String)\n(Ok [1 2 3]) : (Result [Int] String)\n(Err \"expected a whole number, found a number\") : (Result [Int] String)\n(Err \"expected a JSON value at character 1\") : (Result String String)\n"
-  },
   "json-decode-gives-a-result-told-by-the-name": {
     "exit": 0,
     "mode": "file",
@@ -3190,6 +3190,12 @@
     "mode": "file",
     "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> json-is-decoded-by-json-decode.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::(Result [Person]) (json/decode data))\n",
     "stdout": ""
+  },
+  "json-is-parsed-from-text": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\n(Err \"expected a JSON value at character 1\") : (Result json/Json String)\n"
   },
   "json-keeps-every-digit-of-a-whole-number": {
     "exit": 0,

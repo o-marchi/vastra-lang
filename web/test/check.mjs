@@ -181,7 +181,7 @@ await sleep(500);
 check("each request gives a typed result", await evaluate(`[...document.querySelectorAll("li")].map((li) => li.textContent)`), [
   "Ana is 30",
   "failed: the server answered 404: File not found",
-  'failed: in field "age": expected a whole number, found a string',
+  'failed: in age: expected a whole number, found "thirty"',
 ]);
 
 console.log("answers told their type by the let:");
