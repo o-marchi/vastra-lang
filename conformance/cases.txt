@@ -6188,6 +6188,27 @@ d.vas
 (match [1 2 3] [[a | b] a] [_ 0])
 (let first-of (fn [xs] (match xs [[a &] a] [_ 0])))
 
+;;; file: a-view-sends-a-plain-value
+(ns page (:require [vastra.html :as html :refer [html]]))
+(let clicks 0)
+(fn add [] (set! clicks (+ clicks 1)))
+(view "#app" (html [:button {:on-click #(add)} (str clicks)]))
+
+;;; file: a-view-sends-no-task
+(ns page (:require [vastra.html :as html :refer [html]]))
+(let clicks 0)
+(fn add [] @(task/succeed 1) (set! clicks (+ clicks 1)))
+(view "#app" (html [:button {:on-click (add)} (str clicks)]))
+
+;;; file: a-message-that-no-handler-takes
+(ns page (:require [vastra.html :as html :refer [html]]))
+(enum Msg Add)
+(view "#app" (html [:button {:on-click Add} "+"]))
+
+;;; file: a-view-that-sends-nothing
+(ns page (:require [vastra.html :as html :refer [html]]))
+(view "#app" (html [:p "Hello"]))
+
 ;;; file: json-decodes-only-to-a-type-fully-known
 (ns d (:require [vastra.json :as json]))
 (fn names [data::json/Json]

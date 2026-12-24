@@ -116,6 +116,7 @@ type t = {
   mutable handlers : Value.handler list; (* what this submission's on forms gave *)
   mutable views : Value.view list; (* and its view forms *)
   mutable ons : (Ast.expr * Reader.span) list; (* and its page handlers, with spans *)
+  mutable sends : Reader.span option; (* a view of the file's that sends messages *)
   mutable window : bool; (* whether the last on checked takes window events *)
   mutable restarted : string list; (* values a save started again *)
   mutable fresh : string list;
@@ -1472,7 +1473,10 @@ and run_top s st text node top =
       if not s.window then s.ons <- s.ons @ [ (o.handler, node.span) ];
       (st, Declared ("on " ^ o.shown))
   | View v ->
+      let known = st.env.messages <> None in
       let _, st = checked s st top text node.span in
+      if s.loading = [] && (not known) && st.env.messages <> None then
+        s.sends <- Some node.span;
       evaluate s (fun () ->
           let eval e = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
           let place = eval v.place and draw = eval v.draw in
@@ -2113,6 +2117,14 @@ let one_match s st file =
   let signature = Infer.signature st.env in
   (match (file, List.rev s.ons) with
   | Some _, (_, last) :: _ -> Exhaustive.check ~clauses:`Handlers signature ours last
+  | Some _, [] when others = [] ->
+      Option.iter
+        (fun span ->
+          Diagnostic.fail
+            (Diagnostic.make ~why:"messages" Type span
+               "this view sends messages, and no handler takes them"
+            |> Diagnostic.note "write what each message does: (on Add ...)"))
+        s.sends
   | None, _ :: _ ->
       (* At the prompt, after the file's: only one that can never run is wrong. *)
       let rec each before = function
@@ -2234,6 +2246,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?(aside = false) ?file s source
   s.handlers <- [];
   s.views <- [];
   s.ons <- [];
+  s.sends <- None;
   s.restarted <- [];
   s.fresh <- fresh;
   s.notes <- [];
@@ -2353,6 +2366,7 @@ let create ?(base_dir = ".") ?(trace = false) () =
       handlers = [];
       views = [];
       ons = [];
+      sends = None;
       window = false;
       restarted = [];
       fresh = [];

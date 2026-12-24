@@ -1199,6 +1199,12 @@
     "stderr": "",
     "stdout": "module drawing\ntype Shape\ntype Outside\nshape : (Fn {:type String, :r (Option Float), :side (Option Float)} Shape)\nshapes : (Fn String [Shape])\n[(Circle 2.0) (Square 3.0)] : [Shape]\n[Unknown Unknown] : [Shape]\n"
   },
+  "a-message-that-no-handler-takes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this view sends messages, and no handler takes them\n --> a-message-that-no-handler-takes.vas:3:1\n  |\n3 | (view \"#app\" (html [:button {:on-click Add} \"+\"]))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = write what each message does: (on Add ...)\n",
+    "stdout": ""
+  },
   "a-misspelt-method-of-a-request": {
     "exit": 1,
     "mode": "file",
@@ -2243,11 +2249,29 @@
     "stderr": "type error: `label` changes `shown`, and a view only reads\n  | (view \"#app\" (html [:p (label 1)]))\n  |                        ^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\ntype error: `tell` sends a message, and a view only reads\n  | (view \"#app\" (do (tell) (html [:p \"x\"])))\n  |                  ^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\ntype error: this sends a message, and a view only reads\n  | (view \"#app\" (do (send Seen) (html [:p \"x\"])))\n  |                  ^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\ntype error: `hit` changes `shown`, and a view only reads\n  | (view \"#app\" (html [:p (html/text (str (map (fn [n] (hit n)) [1 2])))]))\n  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\ntype error: `f` changes the file's names, and a view only reads\n  | (view \"#app\" (do (let f hit) (html [:p (html/text (f 1))])))\n  |                                                   ^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\ntype error: this changes the file's names, and a view only reads\n  | (view \"#app\" (html [:p (html/text ((:jump moves) 1))]))\n  |                                   ^^^^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
     "stdout": "vastra> module app\nvastra> type Msg\nvastra> on Seen\nvastra> shown : Int\nvastra> hit : (Fn! Int String)\nvastra> label : (Fn! Int (html/Html a))\nvastra> tell : (Fn! Unit)\nvastra> vastra> vastra> vastra> vastra> vastra> moves : {:jump (Fn! Int String)}\nvastra> vastra> vastra> \n"
   },
+  "a-view-sends-a-plain-value": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this view sends a message, and here it is a function\n --> a-view-sends-a-plain-value.vas:4:1\n  |\n4 | (view \"#app\" (html [:button {:on-click #(add)} (str clicks)]))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a message is a plain value, as :on-click Add, and a handler does the rest: (on Add ...)\n",
+    "stdout": ""
+  },
+  "a-view-sends-no-task": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this view sends a message, and here it is a task\n --> a-view-sends-no-task.vas:4:1\n  |\n4 | (view \"#app\" (html [:button {:on-click (add)} (str clicks)]))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = a message is a plain value, as :on-click Add, and a handler does the rest: (on Add ...)\n",
+    "stdout": ""
+  },
   "a-view-stops-nothing": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: `stop` stops a task, and a view only reads\n --> a-view-stops-nothing.vas:3:18\n  |\n3 | (view \"#app\" (do (stop running) (html [:p \"x\"])))\n  |                  ^^^^^^^^^^^^^^\n  = it is drawn after every change, so a change in it would set itself off again; a button in it sends a message, and a handler makes the change\n",
     "stdout": ""
+  },
+  "a-view-that-sends-nothing": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module page\nview \"#app\"\n"
   },
   "a-walk-that-no-name-fits": {
     "exit": 1,

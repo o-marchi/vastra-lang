@@ -4497,7 +4497,7 @@ let taken span called by =
          "give this one a name of its own: a match could not tell the two apart")
 
 (* Types defined together, each kept under its key: each may name the others
-   and itself, and a named map that does is kept as its name (D85). A
+   and itself, and a named map that does is kept as its name. A
    type is equatable unless a field holds a function; parameters count as
    equatable. *)
 
@@ -4797,6 +4797,18 @@ let viewed c env (place : Ast.expr) place_ty (draw : Ast.expr) draw_ty =
           |> Diagnostic.note "require vastra.html");
       let m = fresh c in
       unify_at c (Con (html, [ m ])) result draw.span View_html;
+      let plain what =
+        Diagnostic.fail
+          (Diagnostic.make ~why:"messages" Type draw.span
+             (Printf.sprintf "this view sends a message, and here it is %s" what)
+          |> Diagnostic.note
+               "a message is a plain value, as :on-click Add, and a handler does the \
+                rest: (on Add ...)")
+      in
+      (match resolve c m with
+      | Fun _ -> plain "a function"
+      | Con ("Task", _) -> plain "a task"
+      | _ -> ());
       messages c m draw.span
   | Con (w, []) when w = type_key env "vastra.window/Window" ->
       unify_at c (vector (con "U32")) result draw.span View_pixels
