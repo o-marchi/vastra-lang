@@ -4751,12 +4751,17 @@ stopwatch.vas
                      ", shown at a tick: " (> shown 0.0)))
 
 ;;; file: option-and-result-functions
-(option/map inc (Some 1))
+(option/map (Some 1) inc)
+(-> (first [{:age 30}]) (option/map :age) (option/or 0))
+(-> (first []) (option/map :age) (option/or 0))
 (option/and-then (Some "12") string/to-int)
 (option/or None 5)
 (result/map (Ok 2) inc)
 (result/map-err (Err "x") string/length)
 (result/partition [(Ok 1) (Err "a") (Ok 2)])
+
+;;; file: option-map-takes-the-option-first
+(option/map inc (Some 1))
 
 ;;; file: strings
 (string/length "olá")
@@ -5880,7 +5885,7 @@ pair
 (let item::Item {:id 1})
 (set item :count 4)
 (set item :count (Some 3))
-(update item :count #(option/map inc %))
+(update item :count #(option/map % inc))
 (get [item] 0 :count)
 (get [item] 1 :count)
 item
@@ -9187,7 +9192,7 @@ opt.vas
 (ns app (:require [vastra.console :as console]))
 (type Pen {:name String :size Int})
 (let pen::(Option Pen) (Some {:name "nib" :size 1}))
-(fn grown [p::(Option Pen) n] (option/map #(set % :size (+ (:size %) n)) p))
+(fn grown [p::(Option Pen) n] (option/map p #(set % :size (+ (:size %) n))))
 (fn grow [n] (set! pen (grown pen n)))
 (grow 2)
 (grow 3)

@@ -4173,7 +4173,13 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "(Some 2) : (Option Int)\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result Int a)\n(Err 1) : (Result a Int)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
+    "stdout": "(Some 2) : (Option Int)\n30 : Int\n0 : Int\n(Some 12) : (Option Int)\n5 : Int\n(Ok 3) : (Result Int a)\n(Err 1) : (Result a Int)\n{:ok [1 2], :err [\"a\"]} : {:ok [Int], :err [String]}\n"
+  },
+  "option-map-takes-the-option-first": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `option/map` takes an (Option _), and this is a function (Fn number number)\n --> option-map-takes-the-option-first.vas:1:13\n  |\n1 | (option/map inc (Some 1))\n  |             ^^^\n  = in argument 1 of `option/map`\n",
+    "stdout": ""
   },
   "optional-field-from-a-call-runs-once": {
     "exit": 0,
@@ -4605,7 +4611,7 @@
     "exit": 0,
     "mode": "repl",
     "stderr": "",
-    "stdout": "vastra> model : {:count Int}\nbump : (Fn! Unit)\nvastra> double : (Fn {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump : (Fn! Unit)\ndouble : (Fn {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (Fn (Option a) (Fn! a (Option b)) (Option b))\noption/map : (Fn (Fn! a b) (Option a) (Option b))\noption/or : (Fn (Option a) a a)\noption/some? : (Fn (Option a) Bool)\noption/to-result : (Fn (Option a) b (Result a b))\nvastra> task/map : (Fn (Task a) (Fn! a b) (Task b))\nvastra> vastra> \n"
+    "stdout": "vastra> model : {:count Int}\nbump : (Fn! Unit)\nvastra> double : (Fn {:count number | r} {:count number | r})\nvastra> type Color\nvastra> macro unless\nvastra> model : {:count Int}  = {:count 2}\nbump : (Fn! Unit)\ndouble : (Fn {:count number | r} {:count number | r})\nColor : a type\nunless : a macro\nvastra> option/and-then : (Fn (Option a) (Fn! a (Option b)) (Option b))\noption/map : (Fn (Option a) (Fn! a b) (Option b))\noption/or : (Fn (Option a) a a)\noption/some? : (Fn (Option a) Bool)\noption/to-result : (Fn (Option a) b (Result a b))\nvastra> task/map : (Fn (Task a) (Fn! a b) (Task b))\nvastra> vastra> \n"
   },
   "repl-doc-inside-a-module": {
     "exit": 0,

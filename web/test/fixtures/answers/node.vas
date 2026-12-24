@@ -21,7 +21,7 @@
     [(Err why) (http/describe-error why)]))
 
 (fn header [name answer]
-  (option/map :value (first (filter #(= (:key %) name) (:headers answer)))))
+  (option/map (first (filter #(= (:key %) name) (:headers answer))) :value))
 
 (fn answer [url name]
   (with [answer @(http/get url)

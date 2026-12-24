@@ -225,7 +225,7 @@
 (native par/reduce (Fn (Fn a a a) a [a] a))
 
 ; Option
-(fn option/map [f o] (match o [(Some x) (Some (f x))] [None None]))
+(fn option/map [o f] (match o [(Some x) (Some (f x))] [None None]))
 (fn option/and-then [o f] (match o [(Some x) (f x)] [None None]))
 (fn option/or [o default] (match o [(Some x) x] [None default]))
 (fn option/some? [o] (match o [(Some _) true] [None false]))

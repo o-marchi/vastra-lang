@@ -61,7 +61,7 @@
 (fn html-tag [form]
   (match (form/view form)
     [(VectorView items)
-     (match (option/map form/view (first items))
+     (match (option/map (first items) form/view)
        [(Some (KeywordView tag)) (Some tag)]
        [_ None])]
     [_ None]))
@@ -78,7 +78,7 @@
      (match (html-tag form)
        [(Some tag)
         (let rest (drop 1 items))
-        (let attributes (match (option/map form/view (first rest))
+        (let attributes (match (option/map (first rest) form/view)
                           [(Some (MapView parts)) (Some parts)]
                           [_ None]))
         (let children (if (option/some? attributes) (drop 1 rest) rest))
@@ -112,7 +112,7 @@
        (match (form/view c)
          [(VectorView parts) (form/at (form/vector (map html-walk parts)) c)]
          [_ c]))
-     (let walk (match (option/map form/view (first items))
+     (let walk (match (option/map (first items) form/view)
                  [(Some (SymbolView "platform")) clause]
                  [_ html-walk]))
      (form/at (form/list (map walk items)) form)]
