@@ -53,8 +53,11 @@
         text::String        @(JSON.stringify {:kept kept :zoom zoom})
         _                   @(say text)
         _                   @(js/set trip.zoom undefined)
-        _                   @(js/set trip.via None)]
-    [Ok        @(say (str (js/to-json trip)))]
+        _                   @(js/set trip.via None)
+        json                (js/to-json trip)
+        _                   @(say (str json))
+        text::String        @(JSON.stringify {:trips [json]})]
+    [Ok        @(say text)]
     [(Err why) @(problem why)]))
 
 (fn main []

@@ -5,8 +5,8 @@
 open Look
 module R = Vastra.Reader
 
-(* A step into a value: a record's key, a vector's index, a dictionary's key. *)
-type step = Key of R.node | At of int | Entry of R.node
+(* A step into a value: a record's key, or a vector's index. *)
+type step = Key of R.node | At of int
 
 type t = {
   mutable base : (string * R.node) option;
@@ -24,14 +24,13 @@ type action = Moved | Closed | Open_name of string | Up_to_session | Not_mine
 
 let rec children (n : R.node) =
   match n.form with
-  | Map es when Show.is_record n -> List.map (fun (k, v) -> (Key k, v)) es
-  | Map es -> List.map (fun (k, v) -> (Entry k, v)) es
+  | Map es -> List.map (fun (k, v) -> (Key k, v)) es
   | Vector xs -> List.mapi (fun i x -> (At i, x)) xs
   | _ -> ( match Show.variant n with Some (_, x) -> children x | None -> [])
 
 let same a b =
   match (a, b) with
-  | Key x, Key y | Entry x, Entry y -> Show.src x = Show.src y
+  | Key x, Key y -> Show.src x = Show.src y
   | At i, At j -> i = j
   | _ -> false
 
@@ -56,7 +55,7 @@ let is_table (n : R.node) =
 let keys (n : R.node) =
   match n.form with Vector (x :: _) -> List.map fst (Show.entries x) | _ -> []
 
-let step_code = function Key k | Entry k -> Show.src k | At i -> string_of_int i
+let step_code = function Key k -> Show.src k | At i -> string_of_int i
 
 (* A table's rows in the order shown, each with its own index. *)
 let order (n : R.node) =
@@ -213,7 +212,7 @@ let label field (s, v) =
       text (fg f) (string_of_int i ^ "  ")
       @ Show.fit 18 (Show.one (snd (List.nth (Show.entries v) c)))
   | At i, None -> text (fg f) (string_of_int i ^ "  ") @ Show.fit 18 (Show.one v)
-  | (Key k | Entry k), _ -> Show.one k
+  | Key k, _ -> Show.one k
 
 (* The rows above the input: where we are, then what is there. *)
 let rows ~width ~height =

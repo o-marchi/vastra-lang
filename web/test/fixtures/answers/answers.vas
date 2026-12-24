@@ -22,11 +22,13 @@
     [Ok        (string/join ", " (map (fn [p] (str (title p) " " (:name p))) people))]
     [(Err why) (http/describe-error why)]))
 
+(fn header [name answer]
+  (option/map :value (first (filter #(= (:key %) name) (:headers answer)))))
+
 ; With no type written, the answer itself, its header names lowercase.
 (fn answer [url]
   (with [answer  (result/map-err @(http/get url) http/describe-error)
-         caching (option/to-result (dict/get "cache-control" (:headers answer))
-                                   "no cache-control")]
+         caching (option/to-result (header "cache-control" answer) "no cache-control")]
     [Ok        (str (:status answer) " " caching " " (string/trim (:body answer)))]
     [(Err why) why]))
 

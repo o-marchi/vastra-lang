@@ -1346,6 +1346,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
             Hashtbl.add record_types i t;
             RRecord i)
     | Fun (ps, r, _) -> RFn (List.map rep_closed ps, rep_closed r)
+    (* As the natives give and take it: most of it is only parsed, then decoded. *)
+    | Con ("vastra.json/Json", []) -> RValue
     | Con (key, args) when not (List.exists Rewrite.has_var args) -> (
         match Infer.Env.find_opt key types with
         | Some ({ Infer.ctors = _ :: _; shape = None; _ } as d) -> variant key args d

@@ -116,7 +116,6 @@ let empty_env =
           ("Unit", primitive 0);
           ("Vector", primitive 1);
           ("Buffer", primitive 1);
-          ("Dict", primitive 2);
           ("Form", { (primitive 0) with equatable = false });
           ("Task", { (primitive 1) with equatable = false });
           ("Running", { (primitive 0) with equatable = false });
@@ -172,7 +171,7 @@ type site =
   | Key_access of string
   | Changed_key of string
   | Path_step
-  | Path_key
+  | Path_index
   | Kept_element
   | Kept_type of string * string (* a name a change keeps, and the forms *)
   | Awaited
@@ -573,8 +572,8 @@ let rec satisfy c k ty =
   | _ -> raise Unsatisfied
 
 (* What each variable in [ty] must be for it to be [Equatable] or [Encodable]. JSON can
-   write what a written type decodes, a Dict keyed by Strings, and a Json. [met]: the
-   maps around that hold themselves. *)
+   write what a written type decodes, and a Json. [met]: the maps around that hold
+   themselves. *)
 and needs c k met ty =
   let go = needs c k met and refuse t why = raise (Unwritable (t, why)) in
   match (resolve c ty, k) with
@@ -591,11 +590,6 @@ and needs c k met ty =
   | Con ("Bool", []), _ -> []
   | Con (("Vector" | "Buffer" | "Option" | "macro/Errors"), args), _ ->
       List.concat_map go args
-  | (Con ("Dict", [ key; v ]) as t), _ -> (
-      match resolve c key with
-      | Var k as key when not (number (snd (state c k))) -> (key, str) :: go v
-      | key when key = str -> go v
-      | _ -> refuse t (Some "its keys are not Strings"))
   | t, _ when t = json c -> []
   | (Con (n, args) as t), _ when itself c n ->
       let t = zonk c t in
@@ -1204,10 +1198,9 @@ let explain c error expected found span site =
           (if p = "js" then "native" else "js")
     | Key_access k -> Printf.sprintf "(:%s m) needs a map with the key :%s" k k
     | Changed_key k -> Printf.sprintf "this path goes through :%s, so the map needs it" k
-    | Path_step ->
-        "a step like this goes into a vector (by index) or a dictionary (by key)"
-    | Path_key -> "this step is a vector's index (an Int) or a dictionary's key"
-    | Kept_element -> "a change inside a vector or a dictionary keeps its elements' type"
+    | Path_step -> "a step like this goes into a vector, by index"
+    | Path_index -> "this step is a vector's index, an Int"
+    | Kept_element -> "a change inside a vector keeps its elements' type"
     | Kept_type (n, forms) ->
         Printf.sprintf "`%s` keeps its type: %s cannot change it" n forms
     | Awaited -> "@ goes before a task"
@@ -1302,7 +1295,7 @@ let explain c error expected found span site =
     | Mismatch (a, b), _ when constrained a <> None || constrained b <> None ->
         let ks = [ constrained a; constrained b ] in
         if List.mem (Some Encodable) ks then "encoding" else "compare"
-    | _, (Path_step | Path_key | Kept_element | Changed_key _ | Key_access _) -> "paths"
+    | _, (Path_step | Path_index | Kept_element | Changed_key _ | Key_access _) -> "paths"
     | _, Kept_type _ -> "changing-type"
     | _, (Written _ | Gives _) -> "written-types"
     | _, Untold _ -> "decoding"
@@ -1421,6 +1414,12 @@ let unify_at c expected found span site =
 
 (* A name that begins a group of names (task for task/map) lists the group. *)
 let unknown ?(otherwise = Fun.id) env phase what name span candidates =
+  let dict = [ "empty"; "insert"; "get"; "count"; "entries" ] in
+  if name = "Dict" || List.exists (fun n -> name = "dict/" ^ n) dict then
+    Diagnostic.fail
+      (Diagnostic.make ~why:"maps" phase span "there are no dictionaries in this language"
+      |> Diagnostic.note
+           "use frequencies to count, or a vector of maps: [{:key \"ana\" :value 30}]");
   let name = shown env name and candidates = List.map (shown env) candidates in
   let d = Diagnostic.make ~why:"unknown-name" phase span
             (Printf.sprintf "unknown %s `%s`" what name) in
@@ -1710,7 +1709,7 @@ let rec kinds c change ?(given = false) ty =
         if given then params else List.map (kinds c change ~given:true) params
       in
       Fun (params, go ret, change ~given (resolve c action))
-  | Con ((("Vector" | "Buffer" | "Option" | "Result" | "Dict" | "Task") as n), ts) ->
+  | Con ((("Vector" | "Buffer" | "Option" | "Result" | "Task") as n), ts) ->
       Con (n, List.map go ts)
   | Record row -> Record (go row)
   | Row_extend (key, t, rest) -> Row_extend (key, go t, go rest)
@@ -3609,7 +3608,7 @@ and change_at c ty path ~adds ~(last : Ast.expr) change =
   match path with
   | [] -> change ty
   | Ast.Key (key, span) :: rest -> (
-      no_key_into_collection c ty key span;
+      no_key_into_vector c ty key span;
       (* A named map that holds itself changes as its map. *)
       let ty =
         match resolve c ty with Con (n, args) when itself c n -> opened c n args | t -> t
@@ -3631,21 +3630,19 @@ and read_at c ty path =
   match path with
   | [] -> ty
   | Ast.Key (key, span) :: rest ->
-      no_key_into_collection c ty key span;
+      no_key_into_vector c ty key span;
       read_at c (field_at c ty key span) rest
   | Ast.At index :: rest -> read_at c (element_at c ty index) rest
 
 (* Steps of a path, shared by get, set and update. A keyword cannot step
-   into a vector or a dictionary. *)
-and no_key_into_collection c ty key span =
-  let fail kind step =
-    Diagnostic.fail
-      (Diagnostic.make ~why:"paths" Type span
-         (Printf.sprintf "a step into a %s is %s, not a key like :%s" kind step key))
-  in
+   into a vector. *)
+and no_key_into_vector c ty key span =
   match resolve c ty with
-  | Con (("Vector" | "Buffer"), _) -> fail "vector" "an index (an Int)"
-  | Con ("Dict", _) -> fail "dictionary" "one of its keys"
+  | Con (("Vector" | "Buffer"), _) ->
+      Diagnostic.fail
+        (Diagnostic.make ~why:"paths" Type span
+           (Printf.sprintf "a step into a vector is an index (an Int), not a key like :%s"
+              key))
   | _ -> ()
 
 (* The type of [key] in the map [ty], which must have it. *)
@@ -3654,22 +3651,17 @@ and field_at c ty key span =
   unify_at c (Record (Row_extend (key, field, fresh c))) ty span (Changed_key key);
   field
 
-(* The type of an element of the vector or dictionary [ty], with [index]
-   checked as its index or key. *)
+(* The type of an element of the vector [ty], with [index] checked as its index. *)
 and element_at c ty (index : Ast.expr) =
-  let key, elem =
-    match resolve c ty with
-    | Con ("Dict", [ k; v ]) -> (k, v)
-    | Record _ ->
-        Diagnostic.fail
-          (Diagnostic.make ~why:"paths" Syntax index.span
-             "a map's key in a path is written as a keyword, like :name")
-    | _ ->
-        let elem = fresh c in
-        unify_at c (vector elem) ty index.span Path_step;
-        (int, elem)
-  in
-  unify_at c key (infer c index) index.span Path_key;
+  (match resolve c ty with
+  | Record _ ->
+      Diagnostic.fail
+        (Diagnostic.make ~why:"paths" Syntax index.span
+           "a map's key in a path is written as a keyword, like :name")
+  | _ -> ());
+  let elem = fresh c in
+  unify_at c (vector elem) ty index.span Path_step;
+  unify_at c int (infer c index) index.span Path_index;
   elem
 
 (* [row] with [key]'s type replaced, keeping the keys' order. *)
@@ -4183,7 +4175,7 @@ let kept c owner ty =
       | t -> t)
     (zonk ~lazily:true c ty)
 
-(* What an empty vector, an empty dictionary or None leaves open in a name's
+(* What an empty vector or None leaves open in a name's
    starting value waits for its uses: a variable whose every place is in one
    of them, outside any function. *)
 let wait c owner ty =
@@ -4191,7 +4183,7 @@ let wait c owner ty =
   let rec go fn ok ty =
     match resolve c ty with
     | Var v when level_of c v > c.level -> places := (v, ok && not fn) :: !places
-    | Con (("Vector" | "Buffer" | "Dict" | "Option"), args) -> List.iter (go fn true) args
+    | Con (("Vector" | "Buffer" | "Option"), args) -> List.iter (go fn true) args
     | Con (_, args) -> List.iter (go fn false) args
     | Fun (ps, r, _) -> List.iter (go true false) (r :: ps)
     | Record r -> go fn false r

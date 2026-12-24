@@ -966,15 +966,6 @@ let program ~show ?(typed = []) ?entry path source =
     | _ -> false
   in
   let rec closes (e : expr) = match e.kind with Fn _ -> true | _ -> List.exists closes (Ast.children e) in
-  (* The type at [path] in a value of type [t]. *)
-  let rec at_path (t : Types.t option) path =
-    match (t, path) with
-    | t, [] -> t
-    | Some (Types.Record row), Key (k, _) :: rest -> at_path (List.assoc_opt k (Types.fields row)) rest
-    | Some (Types.Con (("Vector" | "Buffer"), [ a ])), At _ :: rest ->
-        at_path (Some a) rest
-    | _ -> None
-  in
   (* Where the checker told a write or a call to copy: the levels of a path it
      copies, which change is given; code it hasn't seen copies at each. *)
   let told (e : expr) = Option.value !(e.copies) ~default:[] in
@@ -1008,16 +999,6 @@ let program ~show ?(typed = []) ?entry path source =
   let keys_then_index path =
     match List.rev path with
     | At i :: keys -> if plain_keys keys then Some (List.rev keys, i) else None
-    | _ -> None
-  in
-  (* Keys, then an index into a vector: not a dictionary's key. *)
-  let vector_index (target : expr) path =
-    match keys_then_index path with
-    | Some (keys, _) as found
-      when match at_path (type_of target) keys with
-           | Some (Types.Con (("Vector" | "Buffer"), _)) -> true
-           | _ -> false ->
-        found
     | _ -> None
   in
   let members keys = String.concat "" (List.map (function Key (k, _) -> member k | At _ -> "") keys) in
@@ -1337,15 +1318,15 @@ let program ~show ?(typed = []) ?entry path source =
     | (Get _ | Read _) when Option.fold (field env e) ~none:false ~some:is_literal -> expr env (Option.get (field env e))
     | Get { key = k; record } -> (go ~level:call record ^ member k, call)
     | Read { target; path } -> (
-        match vector_index target path with
+        match keys_then_index path with
         | Some (keys, i) -> (p "%s(%s%s, %s)" (native "at") (go ~level:call target) (members keys) (go i), call)
         | None when plain_keys path ->
             (go ~level:call target ^ members path, call)
         | None -> (p "%s(%s, [%s])" (native "get-path") (go target) (steps path), call))
     (* Written in place, as the checker says: no one else holds it. *)
     | Set { target; path; value }
-      when chain_in_place e <> None || (vector_index target path <> None && in_place e) -> (
-        match (vector_index target path, chain_in_place e) with
+      when chain_in_place e <> None || (keys_then_index path <> None && in_place e) -> (
+        match (keys_then_index path, chain_in_place e) with
         | Some ([], i), _ -> (
             let b = go ~level:call target and at = go i and v = go value in
             if List.mem b !unguarded then (p "(%s[%s] = %s, %s)" b at v b, atom)
@@ -1386,7 +1367,7 @@ let program ~show ?(typed = []) ?entry path source =
         else
           let _, it = bind env "it" in
           (p "((%s) => (%s))(%s)" it (set 0 it path) t, call)
-    (* An index or a dictionary's key on the way. *)
+    (* An index on the way. *)
     | Set { target; path; value } ->
         let v = go value in
         (* { would open a block. *)
@@ -1515,8 +1496,9 @@ let program ~show ?(typed = []) ?entry path source =
       &&
       match e.kind with
       | Set { path = [ Key (k, _) ]; _ } -> not (index_key k)
-      | Set { target; path; _ } ->
-          Option.fold (vector_index target path) ~none:false ~some:(fun (keys, _) -> keys <> [])
+      | Set { path; _ } ->
+          Option.fold (keys_then_index path) ~none:false
+            ~some:(fun (keys, _) -> keys <> [])
       | _ -> false
     in
     let rec chain (e : expr) acc =
@@ -1546,10 +1528,11 @@ let program ~show ?(typed = []) ?entry path source =
     let small (x : expr) = match x.kind with Int k | Hex k -> Z.geq k Z.zero && Z.lt k (Z.of_int 0x80000000) | _ -> false in
     (* A value going to JavaScript: a JavaScript value as it is, any other encoded. *)
     (* Where a value going to JavaScript holds JavaScript's own values, which go
-       as they are, by its type: a function there is JavaScript's. *)
+       as they are, or a Json, by its type: a function there is JavaScript's. *)
     let rec outside (t : Types.t) =
       match t with
       | Types.Con (k, []) when unversioned k = "vastra.js/Value" -> Some "true"
+      | Con (k, []) when unversioned k = "vastra.json/Json" -> Some "\"Json\""
       | Con ("Option", [ t ]) -> outside t
       | Con (("Vector" | "Buffer"), t :: _) -> Option.map (p "[%s]") (outside t)
       | Record row ->
@@ -1590,9 +1573,9 @@ let program ~show ?(typed = []) ?entry path source =
     in
     match (n, xs) with
     | "option/or", [ ({ kind = Read { target; path }; _ } as r); d ]
-      when vector_index target path <> None
+      when keys_then_index path <> None
            && (match type_of r with Some (Types.Con ("Option", [ t ])) -> t <> Types.unit | _ -> false) ->
-        let keys, i = Option.get (vector_index target path) in
+        let keys, i = Option.get (keys_then_index path) in
         (p "%s%s[%s] ?? %s" (go ~level:call target) (members keys) (go i) (go ~level:(or_ + 1) d), ternary)
     | "option/or", [ { kind = Call { func = { kind = Var (("mod" | "quot") as op); _ }; args = [ a; ({ kind = Int k; _ } as b) ] }; _ }; _ ]
       when not (Z.equal k Z.zero) ->
@@ -1779,7 +1762,6 @@ let program ~show ?(typed = []) ?entry path source =
      them, as --show writes them; else unqualified, as to-string does. [json]: as
      JSON. *)
   and shown ?(names = false) ?(json = false) ~quoted t code =
-    let space, comma = if json then (":", ",") else (" ", ", ") in
     let apply f code =
       match f with
       | "String" -> p "String(%s)" code
@@ -1805,10 +1787,6 @@ let program ~show ?(typed = []) ?entry path source =
       | Some (Types.Con (("Vector" | "Buffer"), [ a ])) ->
           p "(xs) => \"[\" + Array.from(xs, %s).join(%s) + \"]\"" (with_quotes a)
             (js_string (if json then "," else " "))
-      | Some (Types.Con ("Dict", [ k; v ])) ->
-          p "(d) => \"{\" + d.entries.map((e) => %s + %s + %s).join(%s) + \"}\""
-            (apply (with_quotes k) "e[0]") (js_string space)
-            (apply (with_quotes v) "e[1]") (js_string comma)
       | Some (Types.Record row) -> "(r) => " ^ record row "r"
       | Some (Types.Con (k, args) as t)
         when match Infer.Env.find_opt k s.state.env.types with
@@ -1852,6 +1830,11 @@ let program ~show ?(typed = []) ?entry path source =
                 let word = List.assoc_opt c d.words in
                 let word = Option.map (fun w -> Json.encode (Value.Str w)) word in
                 test ^ js_string (Option.value word ~default:"null") ^ ";"
+            | [ Types.Con (_, [ Record row ]) ]
+              when json && unversioned c = "vastra.json/JObject" ->
+                let value = with_quotes (List.assoc "value" (Types.fields row)) in
+                p "%s\"{\" + v[0].map((e) => %s + \":\" + %s).join(\",\") + \"}\";" test
+                  "JSON.stringify(e.key)" (apply value "e.value")
             | [ t ] when json -> test ^ apply (with_quotes (given args t)) "v[0]" ^ ";"
             | [] -> test ^ word ^ ";"
             | _ ->

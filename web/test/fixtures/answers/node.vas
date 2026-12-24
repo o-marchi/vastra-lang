@@ -20,9 +20,12 @@
     [Ok        (string/join ", " (map :name people))]
     [(Err why) (http/describe-error why)]))
 
-(fn answer [url header]
+(fn header [name answer]
+  (option/map :value (first (filter #(= (:key %) name) (:headers answer)))))
+
+(fn answer [url name]
   (with [answer @(http/get url)
-         value  (option/to-result (dict/get header (:headers answer)) (str "no " header))]
+         value  (option/to-result (header name answer) (str "no " name))]
     [Ok                    (str (:status answer) " " value " " (string/trim (:body answer)))]
     [(Err why::String)     why]
     [(Err why::http/Error) (http/describe-error why)]))

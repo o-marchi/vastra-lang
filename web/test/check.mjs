@@ -197,7 +197,7 @@ check("a request decodes its body, or fails in one of three ways", await told(),
 ]);
 const unanswered = terminal.length;
 await open("/fixtures/answers/wrong.html");
-const answerType = "{:status Int, :headers (Dict String String), :body String}";
+const answerType = "{:status Int, :headers [{:key String, :value String}], :body String}";
 check("with no type written, the answer is an Answer",
   await heard(`type error: expected ${answerType}, found number`, unanswered), true);
 check("whose file never checked, so the page got no program", await evaluate("typeof $"), "undefined");
@@ -233,7 +233,8 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "3 false false",
   "to None, zoom None",
   '{"kept":null,"zoom":null}',
-  '(JObject {"to" JNull, "via" JNull})',
+  '(JObject [{:key "to", :value JNull} {:key "via", :value JNull}])',
+  '{"trips":[{"to":null,"via":null}]}',
   "hello, node, area 12",
   "max 9",
   '{"name":"Ada","age":36,"title":"Dr","mood":"busy","pet":null}',

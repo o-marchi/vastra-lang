@@ -11,7 +11,6 @@ type t =
   | Str of string
   | Unit
   | Vector of t array (* written in place where the copy list says nothing else sees it *)
-  | Dict of (t * t) list (* sorted by key *)
   | Record of (string * t) array (* the same; a key added makes a new one *)
   | Ctor of string * t list
   | Keyword of string (* as a function: reads that key *)
@@ -235,9 +234,6 @@ let rec to_doc ?name v : Pretty.t =
   | Str s -> text ("\"" ^ escape s ^ "\"")
   | Unit -> text "unit"
   | Vector items -> group "[" (Array.to_list (Array.map doc items)) " " "]"
-  | Dict entries ->
-      let entry (k, v) = group "" [ doc k; doc v ] " " "" in
-      group "{" (List.map entry entries) ", " "}"
   | Record fields ->
       let field (k, v) = group (":" ^ k ^ " ") [ doc v ] "" "" in
       group "{" (List.map field (Array.to_list fields)) ", " "}"
@@ -262,15 +258,14 @@ let rec to_doc ?name v : Pretty.t =
 
 let to_string ?name ?width v = Pretty.render ?width (to_doc ?name v)
 
-(* Whether [to_string] gives code that reads back as this value. A Dict prints
-   as a map, which the reader does not take with keys that are not keywords. *)
+(* Whether [to_string] gives code that reads back as this value. *)
 let rec is_code = function
   | Int _ | Fixed _ | Bool _ | Str _ | Unit | Keyword _ | Form _ -> true
   | Float f -> Float.is_finite f
   | Vector items -> Array.for_all is_code items
   | Record fields -> Array.for_all (fun (_, v) -> is_code v) fields
   | Ctor (_, args) -> List.for_all is_code args
-  | Dict _ | Opaque _ | Task _ | Closure _ | Builtin _ | Generic _ | Told _ | Global _
+  | Opaque _ | Task _ | Closure _ | Builtin _ | Generic _ | Told _ | Global _
   | Running _ ->
       false
 
@@ -279,7 +274,6 @@ let rec copied_all v =
   match v with
   | Vector items -> Vector (Array.map copied_all items)
   | Record fields -> Record (Array.map (fun (k, v) -> (k, copied_all v)) fields)
-  | Dict entries -> Dict (List.map (fun (k, v) -> (k, copied_all v)) entries)
   | Ctor (c, args) -> Ctor (c, List.map copied_all args)
   | Task t -> Task (fun k -> t (fun v -> k (copied_all v)))
   | v -> v
@@ -300,9 +294,6 @@ let rec equal a b =
   | Int x, Int y -> Z.equal x y
   | Float x, Float y -> x = y
   | Vector x, Vector y -> Array.length x = Array.length y && Array.for_all2 equal x y
-  | Dict x, Dict y ->
-      List.length x = List.length y
-      && List.for_all2 (fun (k, v) (k', v') -> equal k k' && equal v v') x y
   | Record x, Record y ->
       (* Same keys, possibly in another order. *)
       Array.length x = Array.length y
@@ -312,7 +303,7 @@ let rec equal a b =
   | Ctor (c, x), Ctor (d, y) -> c = d && List.for_all2 equal x y
   | x, y -> x = y
 
-(* A total order on comparable values, for sorting and dictionary keys. *)
+(* A total order on comparable values, for sorting. *)
 let compare a b =
   match (a, b) with
   | Int x, Int y -> Z.compare x y
@@ -321,27 +312,22 @@ let compare a b =
   | Str x, Str y -> String.compare x y
   | _ -> raise (Internal "comparing values that are not comparable")
 
-(* Dictionary entries stay sorted by key. *)
-let rec dict_insert k v = function
-  | [] -> [ (k, v) ]
-  | (k', _) :: rest when compare k k' = 0 -> (k, v) :: rest
-  | (k', v') :: rest when compare k k' < 0 -> (k, v) :: (k', v') :: rest
-  | e :: rest -> e :: dict_insert k v rest
+(* What frequencies, a JObject and an answer's headers are vectors of. *)
+let entry key value = Record [| ("key", key); ("value", value) |]
 
 let field key fields =
   match at_key key fields with
   | Some v -> v
   | None -> raise (Internal ("missing key :" ^ key))
 
-(* A step of a path at run time: a map's key, or an index or dictionary key. *)
+(* A step of a path at run time: a map's key, or a vector's index. *)
 type step = Key of string | At of t
 
 (* [v] with what is at [path] replaced by [f (Some old)], or [f None] when
-   [adds] (set) and the last step is missing. A missing index or dictionary
-   key leaves [v] unaltered. The types rule out a missing map key.
+   [adds] (set) and the last step is missing. A missing index leaves [v]
+   unaltered. The types rule out a missing map key.
    A vector or a map is copied at
-   the steps of the path [copies] says, counted from 0, and a dictionary is
-   made anew. *)
+   the steps of the path [copies] says, counted from 0. *)
 let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
   let last = path <> [] && List.tl path = [] in
   let inner = change ~copies ~level:(level + 1) ~adds in
@@ -369,11 +355,6 @@ let rec change ?(copies = fun _ -> true) ?(level = 0) ~adds v path f =
       else if adds && last && Z.equal i (Z.of_int n) then
         Vector (Array.append items [| f None |])
       else v
-  | At key :: rest, Dict entries -> (
-      match List.find_opt (fun (k, _) -> compare k key = 0) entries with
-      | Some (_, old) -> Dict (dict_insert key (inner old rest f) entries)
-      | None when adds && last -> Dict (dict_insert key (f None) entries)
-      | None -> v)
   | _ -> raise (Internal "a path through a value of the wrong kind")
 
 (* [v] with the vector or map at the keys [p] copied, and each map on the
@@ -387,8 +368,7 @@ let rec copied v p =
   | _ -> v
 
 (* What is at [path] in [v], as an Option when a step can be missing (an
-   index or a dictionary key); a missing
-   map key cannot happen. *)
+   index); a missing map key cannot happen. *)
 let get v path =
   let rec find v path =
     match (path, v) with
@@ -398,10 +378,6 @@ let get v path =
         if Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < Array.length items then
           find items.(Z.to_int i) rest
         else None
-    | At key :: rest, Dict entries -> (
-        match List.find_opt (fun (k, _) -> compare k key = 0) entries with
-        | Some (_, x) -> find x rest
-        | None -> None)
     | _ -> raise (Internal "a path through a value of the wrong kind")
   in
   let found = find v path in

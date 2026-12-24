@@ -161,7 +161,7 @@ caught before the program runs. Each key comes once, and with a value.
   {:name "Bo" :age}                 ; refused: :age has no value
   {:name "Bo" :age 31}
   {"name" "Bo"}                     ; refused: a key that is no keyword
-  (dict/insert "name" "Bo" dict/empty)
+  [{:key "name" :value "Bo"}]       ; keys that are data
 
 ## no-nil
 There is no nil. A value that may be missing is an Option, None or
@@ -537,8 +537,8 @@ compiler supplies Some around a plain age and None for an omitted age.
 
 ## paths
 get, set and update take a path: in a map, a key written as a keyword; in a
-vector, an Int; in a dictionary, a key of its type. A change along a
-path keeps the type of what it changes, and goes through keys the map has.
+vector, an Int. A change along a path keeps the type of what it changes, and
+goes through keys the map has.
 
   (get [1 2 3] :first)              ; refused: a vector's step is an Int
   (get [1 2 3] 0)                   ; (Some 1)
@@ -679,10 +679,10 @@ constructor decodes from the word written after it.
 
 ## encoding
 json/encode writes any value that has a JSON form: Strings, numbers,
-booleans, Options, vectors, maps, a Dict with Strings for keys, and
-constructors with a word written after them. A function has none, so what
-holds one is refused, and it is refused where it is given: a function that
-encodes a value asks the same of it, with the word encodable in its type.
+booleans, Options, vectors, maps, and constructors with a word written
+after them. A function has none, so what holds one is refused, and it is
+refused where it is given: a function that encodes a value asks the same of
+it, with the word encodable in its type.
 
   (fn save [path value] (file/write-text path (json/encode value)))
   (save "ok.json" {:label "OK" :on-press inc})    ; refused: inc is a function

@@ -137,8 +137,8 @@ let opens library =
 let npm_version name =
   let path = Filename.concat (Filename.concat "node_modules" name) "package.json" in
   match Json.parse (In_channel.with_open_bin path In_channel.input_all) with
-  | Ctor ("Ok", [ Ctor ("vastra.json/JObject", [ Dict fields ]) ]) -> (
-      match List.assoc_opt (Value.Str "version") fields with
+  | Ctor ("Ok", [ Ctor ("vastra.json/JObject", [ Vector fields ]) ]) -> (
+      match List.assoc_opt "version" (Array.to_list (Json.by_key fields)) with
       | Some (Ctor ("vastra.json/JString", [ Str v ])) -> v
       | _ -> "")
   | _ | (exception Sys_error _) -> ""

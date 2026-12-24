@@ -7,7 +7,7 @@
   (JBigInt Int)      ; a whole number past 2^53, where a Float loses digits
   (JString String)
   (JArray [Json])
-  (JObject (Dict String Json)))
+  (JObject [{:key String :value Json}]))   ; in the order written
 
 (native parse (Fn String (Result Json String)))
 

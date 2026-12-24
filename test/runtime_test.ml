@@ -5,8 +5,9 @@
    or another paragraph would run in its place. *)
 
 let platform =
-  [ "Array"; "ArrayBuffer"; "BigInt"; "Date"; "Error"; "Math"; "Number"; "Object"; "Set"; "String";
-    "Symbol"; "TextDecoder"; "TextEncoder"; "URL"; "Uint32Array"; "clearTimeout";
+  [ "Array"; "ArrayBuffer"; "BigInt"; "Date"; "Error"; "Map"; "Math"; "Number"; "Object";
+    "Set"; "String"; "Symbol"; "TextDecoder"; "TextEncoder"; "URL"; "Uint32Array";
+    "clearTimeout";
     "addEventListener";
     "console"; "crypto"; "JSON";
     "Uint8Array"; "document"; "fetch"; "globalThis"; "parseInt"; "performance"; "process";

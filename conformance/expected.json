@@ -519,7 +519,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module saved\nsave : (Fn a encodable String)\n\"ana.json: {\\\"name\\\":\\\"Ana\\\",\\\"age\\\":42}\" : String\nexport-tags : (Fn {:tags encodable | r} String)\n\"[\\\"lisp\\\"]\" : String\nsame : (Fn encodable encodable String)\n[\"[1]\" \"not the same\"] : [String]\nnext : (Fn number String)\n[\"3\" \"3.5\"] : [String]\ntold : (Fn encodable String)\n[\"[\\\"a\\\",\\\"a\\\"]\" \"[null,null]\"] : [String]\nall : (Fn (Dict String number) String String)\n\"{\\\"a\\\":1}\" : String\n"
+    "stdout": "module saved\nsave : (Fn a encodable String)\n\"ana.json: {\\\"name\\\":\\\"Ana\\\",\\\"age\\\":42}\" : String\nexport-tags : (Fn {:tags encodable | r} String)\n\"[\\\"lisp\\\"]\" : String\nsame : (Fn encodable encodable String)\n[\"[1]\" \"not the same\"] : [String]\nnext : (Fn number String)\n[\"3\" \"3.5\"] : [String]\ntold : (Fn encodable String)\n[\"[\\\"a\\\",\\\"a\\\"]\" \"[null,null]\"] : [String]\nall : (Fn [{:key encodable, :value number}] encodable String)\n\"[{\\\"key\\\":\\\"a\\\",\\\"value\\\":1}]\" : String\n"
   },
   "a-function-that-encodes-is-told-the-type": {
     "exit": 0,
@@ -628,6 +628,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Msg\non Retry\non Done\n"
+  },
+  "a-json-object-keeps-its-keys-in-the-order-written": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module ages\ntext : String\n(Ok (json/JObject [{:key \"bia\", :value (json/JNumber 4.0)} {:key \"10\", :value (json/JArray [])} {:key \"2\", :value (json/JObject [{:key \"z\", :value (json/JNumber 1.0)} {:key \"1\", :value (json/JNumber 2.0)}])} {:key \"ana\", :value (json/JNumber 3.0)}])) : (Result json/Json String)\n(Ok \"{\\\"bia\\\":4,\\\"10\\\":[],\\\"2\\\":{\\\"z\\\":1,\\\"1\\\":2},\\\"ana\\\":3}\") : (Result String String)\n\"{\\\"ages\\\":{\\\"bia\\\":41}}\" : String\n\"{}\" : String\ntype Known\n\"{:ana 3, :2 (JObject [{:key \\\"z\\\", :value (JNumber 1.0)} {:key \\\"1\\\", :value (JNumber 2.0)}])}\" : String\n"
   },
   "a-key-added-to-a-map-gives-a-new-one": {
     "exit": 0,
@@ -2597,12 +2603,6 @@
     "stderr": "type error: redefining `helper` breaks `double`\n  | (fn helper [x] (str x))\n  | ^^^^^^^^^^^^^^^^^^^^^^^\n  = in `double`: `*` takes a number, and this is a String\n  = redefine `double` in the same submission to change both\n",
     "stdout": "vastra> helper : (Fn a a)\nvastra> wrap : (Fn a a)\nvastra> helper : (Fn number number)\nvastra> 3 : Int\nvastra> double : (Fn number number)\nvastra> vastra> 8 : Int\nvastra> vastra> \n"
   },
-  "dictionaries": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "{1 1, 2 1, 3 3} : (Dict Int Int)\n{\"a\" 1, \"b\" 2} : (Dict String Int)\n(Some 1) : (Option Int)\n2 : Int\n[{:key \"a\", :value 1} {:key \"b\", :value 2}] : [{:key String, :value Int}]\n"
-  },
   "dir-marks-the-names-that-change": {
     "exit": 0,
     "mode": "repl",
@@ -2801,6 +2801,12 @@
     "stderr": "",
     "stdout": "{:each [[7 0 0] [0 7 0] [0 0 7]], :screen [0 0 0]} : {:each [[Int]], :screen [Int]}\n"
   },
+  "frequencies-lists-each-thing-where-it-first-appeared": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "[{:key 3, :value 3} {:key 1, :value 1} {:key 2, :value 1}] : [{:key Int, :value Int}]\n[{:key \"yes\", :value 2} {:key \"no\", :value 1}] : [{:key String, :value Int}]\n[{:key \"no\", :value 1} {:key \"yes\", :value 2}] : [{:key String, :value Int}]\n#<fn frequencies> : (Fn [equatable] [{:key equatable, :value Int}])\ntype Mood\n[{:key Calm, :value 2} {:key (Busy 1), :value 2} {:key (Busy 2), :value 1}] : [{:key Mood, :value Int}]\n[{:key {:x 1, :y 2}, :value 2}] : [{:key {:x Int, :y Int}, :value Int}]\nnan : Float\n[{:key 0.0, :value 2} {:key NaN, :value 2} {:key 1.5, :value 1}] : [{:key Float, :value Int}]\n[{:key 12345678901234567890, :value 2} {:key 5, :value 1}] : [{:key Int, :value Int}]\n[2] : [Int]\n200000 : Int\n200000 : Int\n"
+  },
   "functions-giving-maps-of-floats-are-written-out-where-called": {
     "exit": 0,
     "mode": "file",
@@ -2853,7 +2859,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int), :owner {:name String, :address {:city String}}}\n\"Porto\" : String\n(Some \"Bo\") : (Option String)\n(Some 22) : (Option Int)\n(Some 3) : (Option Int)\n#<fn> : (Fn {:users [{:name a | r}] | s} (Option a))\n#<fn> : (Fn {:owner {:address {:city a | r} | s} | t} a)\n"
+    "stdout": "data : {:users [{:name String, :age Int}], :ages [Int], :owner {:name String, :address {:city String}}}\n\"Porto\" : String\n(Some \"Bo\") : (Option String)\n(Some 22) : (Option Int)\n(Some 3) : (Option Int)\n#<fn> : (Fn {:users [{:name a | r}] | s} (Option a))\n#<fn> : (Fn {:owner {:address {:city a | r} | s} | t} a)\n"
   },
   "get-is-not-a-value": {
     "exit": 1,
@@ -2871,7 +2877,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "users : [{:name String}]\nNone : (Option String)\nNone : (Option String)\nNone : (Option Int)\n(Some None) : (Option (Option Int))\nNone : (Option (Option Int))\n"
+    "stdout": "users : [{:name String}]\nNone : (Option String)\nNone : (Option String)\n(Some None) : (Option (Option Int))\nNone : (Option (Option Int))\n"
   },
   "get-misspelt-key": {
     "exit": 1,
@@ -3141,7 +3147,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\ntype Person\ndata : json/Json\ndecoded : (Result [{:name String, :age Int}] String)\n(Ok [{:name \"Ada\", :age 36}]) : (Result [{:name String, :age Int}] String)\nbad : (Result [{:name String, :age Int}] String)\n(Err \"expected an array, found \\\"x\\\"\") : (Result [{:name String, :age Int}] String)\n(Ok (json/JArray [(json/JObject {\"age\" (json/JNumber 36.0), \"name\" (json/JString \"Ada\")})])) : (Result json/Json String)\n"
+    "stdout": "module d\ntype Person\ndata : json/Json\ndecoded : (Result [{:name String, :age Int}] String)\n(Ok [{:name \"Ada\", :age 36}]) : (Result [{:name String, :age Int}] String)\nbad : (Result [{:name String, :age Int}] String)\n(Err \"expected an array, found \\\"x\\\"\") : (Result [{:name String, :age Int}] String)\n(Ok (json/JArray [(json/JObject [{:key \"name\", :value (json/JString \"Ada\")} {:key \"age\", :value (json/JNumber 36.0)}])])) : (Result json/Json String)\n"
   },
   "json-decode-told-through-or-stop": {
     "exit": 1,
@@ -3161,29 +3167,23 @@
     "stderr": "type error: `number` is not fully known, so JSON can't be decoded to it\n --> json-decodes-to-one-number-type.vas:2:24\n  |\n2 | (fn age [data] (let n::number (result/or (json/decode data) 1)) n)\n  |                        ^^^^^^\n  = _ and words like number leave the type open: there is nothing to check the data against\n",
     "stdout": ""
   },
-  "json-doesnt-decode-to-a-dict": {
-    "exit": 1,
-    "mode": "file",
-    "stderr": "type error: JSON doesn't decode to (Dict String Int)\n --> json-doesnt-decode-to-a-dict.vas:3:18\n  |\n3 |   (with [counts::(Dict String Int) (json/decode data)]\n  |                  ^^^^^^^^^^^^^^^^^\n  = a written type decodes JSON to strings, numbers, booleans, vectors, maps, Options, Json, and types whose constructors have outside words\n",
-    "stdout": ""
-  },
   "json-encode-refuses-what-has-no-form": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: `json/encode` can't write a function as JSON\n  | (json/encode inc)\n  |              ^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a map as JSON, since it holds a function\n  | (json/encode {:label \"OK\" :on-press inc})\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a function\n  | (save \"button.json\" {:label \"OK\" :on-press inc})\n  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `save` can't write a vector as JSON, since it holds a function\n  | (save \"a\" [{:deep [inc]}])\n  |           ^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a Shape as JSON, since `Circle` holds values\n  | (json/encode (Circle 3))\n  |              ^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a Shape, and `Circle` holds values\n  | (save \"a\" {:shape (Some Dot)})\n  |           ^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a vector as JSON, since it holds a Color, and `Red` has no outside word\n  | (json/encode [Red])\n  |              ^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a Mixed as JSON, since `B` has no outside word\n  | (json/encode A)\n  |              ^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Result number _) as JSON, since `Ok` holds values\n  | (json/encode (Ok 1))\n  |              ^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Dict number String) as JSON, since its keys are not Strings\n  | (json/encode (dict/insert 1 \"a\" dict/empty))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a map as JSON, since it holds a (Dict number String), and its keys are not Strings\n  | (json/encode {:by-id (dict/insert 1 \"a\" dict/empty)})\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Task number) as JSON\n  | (json/encode (task/succeed 1))\n  |              ^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: at :tags: `export-tags` can't write a function as JSON\n  | (export-tags {:tags inc})\n  |              ^^^^^^^^^^^\n  = in argument 1 of `export-tags`\ntype error: at :value: `tree` can't write a function as JSON\n  | (tree {:value inc :children []})\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `tree`\ntype error: `told` can't write a function as JSON\n  | (told inc)\n  |       ^^^\n  = in argument 1 of `told`\n",
-    "stdout": "vastra> module a\nvastra> vastra> json/encode writes any value that has a JSON form: Strings, numbers,\nbooleans, Options, vectors, maps, a Dict with Strings for keys, and\nconstructors with a word written after them. A function has none, so what\nholds one is refused, and it is refused where it is given: a function that\nencodes a value asks the same of it, with the word encodable in its type.\n\n  (fn save [path value] (file/write-text path (json/encode value)))\n  (save \"ok.json\" {:label \"OK\" :on-press inc})    ; refused: inc is a function\n  (save \"ok.json\" {:label \"OK\"})\n  (enum Gender Female Male)                       ; refused: no words\n  (enum Gender Female \"female\" Male \"male\")\nvastra> vastra> save : (Fn String encodable (Task (Result Unit file/Error)))\nvastra> vastra> vastra> type Shape\nvastra> vastra> vastra> type Color\nvastra> vastra> type Mixed\nvastra> vastra> vastra> vastra> vastra> vastra> export-tags : (Fn {:tags encodable | r} String)\nvastra> vastra> type (Tree a)\nvastra> tree : (Fn (Tree encodable) String)\nvastra> vastra> \"{\\\"value\\\":1,\\\"children\\\":[]}\" : String\nvastra> told : (Fn encodable encodable)\nvastra> vastra> vastra> \n"
+    "stderr": "type error: `json/encode` can't write a function as JSON\n  | (json/encode inc)\n  |              ^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a map as JSON, since it holds a function\n  | (json/encode {:label \"OK\" :on-press inc})\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a function\n  | (save \"button.json\" {:label \"OK\" :on-press inc})\n  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `save` can't write a vector as JSON, since it holds a function\n  | (save \"a\" [{:deep [inc]}])\n  |           ^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a Shape as JSON, since `Circle` holds values\n  | (json/encode (Circle 3))\n  |              ^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `save` can't write a map as JSON, since it holds a Shape, and `Circle` holds values\n  | (save \"a\" {:shape (Some Dot)})\n  |           ^^^^^^^^^^^^^^^^^^^\n  = in argument 2 of `save`\ntype error: `json/encode` can't write a vector as JSON, since it holds a Color, and `Red` has no outside word\n  | (json/encode [Red])\n  |              ^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a Mixed as JSON, since `B` has no outside word\n  | (json/encode A)\n  |              ^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Result number _) as JSON, since `Ok` holds values\n  | (json/encode (Ok 1))\n  |              ^^^^^^\n  = in argument 1 of `json/encode`\ntype error: `json/encode` can't write a (Task number) as JSON\n  | (json/encode (task/succeed 1))\n  |              ^^^^^^^^^^^^^^^^\n  = in argument 1 of `json/encode`\ntype error: at :tags: `export-tags` can't write a function as JSON\n  | (export-tags {:tags inc})\n  |              ^^^^^^^^^^^\n  = in argument 1 of `export-tags`\ntype error: at :value: `tree` can't write a function as JSON\n  | (tree {:value inc :children []})\n  |       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = in argument 1 of `tree`\ntype error: `told` can't write a function as JSON\n  | (told inc)\n  |       ^^^\n  = in argument 1 of `told`\n",
+    "stdout": "vastra> module a\nvastra> vastra> json/encode writes any value that has a JSON form: Strings, numbers,\nbooleans, Options, vectors, maps, and constructors with a word written\nafter them. A function has none, so what holds one is refused, and it is\nrefused where it is given: a function that encodes a value asks the same of\nit, with the word encodable in its type.\n\n  (fn save [path value] (file/write-text path (json/encode value)))\n  (save \"ok.json\" {:label \"OK\" :on-press inc})    ; refused: inc is a function\n  (save \"ok.json\" {:label \"OK\"})\n  (enum Gender Female Male)                       ; refused: no words\n  (enum Gender Female \"female\" Male \"male\")\nvastra> vastra> save : (Fn String encodable (Task (Result Unit file/Error)))\nvastra> vastra> vastra> type Shape\nvastra> vastra> vastra> type Color\nvastra> vastra> type Mixed\nvastra> vastra> vastra> vastra> export-tags : (Fn {:tags encodable | r} String)\nvastra> vastra> type (Tree a)\nvastra> tree : (Fn (Tree encodable) String)\nvastra> vastra> \"{\\\"value\\\":1,\\\"children\\\":[]}\" : String\nvastra> told : (Fn encodable encodable)\nvastra> vastra> vastra> \n"
   },
   "json-encode-writes-a-value": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module encoded\n\"{\\\"name\\\":\\\"Onelio\\\"}\" : String\n\"{\\\"name\\\":\\\"Onelio\\\",\\\"age\\\":null}\" : String\n\"{\\\"age\\\":30}\" : String\n\"[true,false]\" : String\n\"\\\"a \\\\\\\"quote\\\\\\\" \\\\\\\\ line\\\\nnext\\\\ttab é 🎉\\\"\" : String\n\"123456789012345678901234567890\" : String\n\"[1,2.5,0,1e+20,null]\" : String\nbytes : [U8]\n\"[1,255]\" : String\n\"[[],[1]]\" : String\n\"{}\" : String\n\"{\\\"a\\\":[],\\\"b\\\":[1]}\" : String\ntype Color\n\"{\\\"tag\\\":\\\"red\\\",\\\"other\\\":[\\\"green\\\",\\\"red\\\"],\\\"text\\\":{\\\"tag\\\":\\\"None\\\"}}\" : String\n[\"\\\"red\\\"\" \"null\"] : [String]\ntype (Tree a)\noak : (Tree (Option Int))\n\"{\\\"value\\\":1,\\\"children\\\":[{\\\"value\\\":null,\\\"children\\\":[]}]}\" : String\n"
+    "stdout": "module encoded\n\"{\\\"name\\\":\\\"Onelio\\\"}\" : String\n\"{\\\"name\\\":\\\"Onelio\\\",\\\"age\\\":null}\" : String\n\"{\\\"age\\\":30}\" : String\n\"[true,false]\" : String\n\"\\\"a \\\\\\\"quote\\\\\\\" \\\\\\\\ line\\\\nnext\\\\ttab é 🎉\\\"\" : String\n\"123456789012345678901234567890\" : String\n\"[1,2.5,0,1e+20,null]\" : String\nbytes : [U8]\n\"[1,255]\" : String\n\"[[],[1]]\" : String\n\"{}\" : String\ntype Color\n\"{\\\"tag\\\":\\\"red\\\",\\\"other\\\":[\\\"green\\\",\\\"red\\\"],\\\"text\\\":{\\\"tag\\\":\\\"None\\\"}}\" : String\n[\"\\\"red\\\"\" \"null\"] : [String]\ntype (Tree a)\noak : (Tree (Option Int))\n\"{\\\"value\\\":1,\\\"children\\\":[{\\\"value\\\":null,\\\"children\\\":[]}]}\" : String\n"
   },
   "json-encode-writes-back-what-was-parsed": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module again\nagain : (Fn String String)\n\"{\\\"big\\\":12345678901,\\\"id\\\":5,\\\"on\\\":[true,null,\\\"s\\\"],\\\"x\\\":1.5}\" : String\n\"{\\\"raw\\\":[null,5]}\" : String\n"
+    "stdout": "module again\nagain : (Fn String String)\n\"{\\\"id\\\":5,\\\"x\\\":1.5,\\\"on\\\":[true,null,\\\"s\\\"],\\\"big\\\":12345678901}\" : String\n\"{\\\"raw\\\":[null,5]}\" : String\n"
   },
   "json-is-decoded-by-json-decode": {
     "exit": 1,
@@ -3195,7 +3195,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\n(Ok (json/JObject {\"age\" (json/JNumber 30.0), \"name\" (json/JString \"Ana\"), \"pet\" json/JNull, \"tags\" (json/JArray [(json/JString \"a\") (json/JString \"b\")])})) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\n(Err \"expected a JSON value at character 1\") : (Result json/Json String)\n"
+    "stdout": "module d\n(Ok (json/JObject [{:key \"name\", :value (json/JString \"Ana\")} {:key \"age\", :value (json/JNumber 30.0)} {:key \"tags\", :value (json/JArray [(json/JString \"a\") (json/JString \"b\")])} {:key \"pet\", :value json/JNull}])) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\n(Err \"expected a JSON value at character 1\") : (Result json/Json String)\n"
   },
   "json-keeps-every-digit-of-a-whole-number": {
     "exit": 0,
@@ -3458,7 +3458,7 @@
   "map-non-keyword-key": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: map keys must be keywords, like :name\n --> map-non-keyword-key.vas:1:2\n  |\n1 | {\"a\" 1}\n  |  ^^^\n  = for other kinds of keys, use a Dict: (dict/insert key value dict/empty)\n",
+    "stderr": "syntax error: map keys must be keywords, like :name\n --> map-non-keyword-key.vas:1:2\n  |\n1 | {\"a\" 1}\n  |  ^^^\n  = for keys that are data, use a vector of maps: [{:key \"ana\" :value 30}]\n",
     "stdout": ""
   },
   "map-takes-stop": {
@@ -3843,7 +3843,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "present : (Fn a Bool)\nfalse : Bool\ntrue : Bool\ntrue : Bool\n[false true] : [Bool]\nkind : (Fn a String)\n\"map\" : String\n\"vector\" : String\n\"dict\" : String\n\"unit\" : String\n\"other 1.5\" : String\n"
+    "stdout": "present : (Fn a Bool)\nfalse : Bool\ntrue : Bool\ntrue : Bool\n[false true] : [Bool]\nkind : (Fn a String)\n\"map\" : String\n\"vector\" : String\n\"unit\" : String\n\"other 1.5\" : String\n"
   },
   "match-on-types-with-conditions": {
     "exit": 0,
@@ -3909,7 +3909,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "users : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\npeople : (Dict String {:age Int})\n{\"Ana\" {:age 22}} : (Dict String {:age Int})\n{\"Ana\" {:age 22}} : (Dict String {:age Int})\n"
+    "stdout": "users : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n"
   },
   "module-declares-another-name": {
     "exit": 1,
@@ -4137,7 +4137,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "log : [?log]\nadd : (Fn! ?log Unit)\nstarted : (Fn! Unit)\n[] : [String]\nmodel : {:lines [?model], :seen (Dict ?model1 ?model2), :picked (Option ?model3)}\npick : (Fn! ?model Unit)\nseen : (Fn! (Option ?model))\ntwice : (Fn! Unit)\n{:lines [], :seen {}, :picked None} : {:lines [?model], :seen (Dict String ?model1), :picked (Option Float)}\n"
+    "stdout": "log : [?log]\nadd : (Fn! ?log Unit)\nstarted : (Fn! Unit)\n[] : [String]\nmodel : {:lines [?model], :seen [?model1], :picked (Option ?model2)}\npick : (Fn! ?model Unit)\nseen : (Fn! [String])\ntwice : (Fn! Unit)\n{:lines [], :seen [], :picked None} : {:lines [?model], :seen [String], :picked (Option Float)}\n"
   },
   "operators-need-their-arguments": {
     "exit": 0,
@@ -4778,8 +4778,8 @@
   "set!-changes-along-paths": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: missing key :cuont\n  | (update! model :cuont inc)\n  |                ^^^^^^\n  = this path goes through :cuont, so the map needs it\n  = expected: {:cuont _ ...}\n  = found:    {:count Int, :ages (Dict String Int), :users [{:name String}]}\n  try: (update! model :count inc)\nsyntax error: set! changes what a name holds: (set! name ...)\n  | (set! model)\n  | ^^^^^^^^^^^^\n  = for example: (set! count 0)\n",
-    "stdout": "vastra> model : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> {:count 5, :ages {\"Ana\" 23, \"Cleo\" 40}, :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> vastra> vastra> {:count 5, :ages {\"Ana\" 23, \"Cleo\" 40}, :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages (Dict String Int), :users [{:name String}]}\nvastra> vastra> \n"
+    "stderr": "type error: missing key :cuont\n  | (update! model :cuont inc)\n  |                ^^^^^^\n  = this path goes through :cuont, so the map needs it\n  = expected: {:cuont _ ...}\n  = found:    {:count Int, :ages [Int], :users [{:name String}]}\n  try: (update! model :count inc)\nsyntax error: set! changes what a name holds: (set! name ...)\n  | (set! model)\n  | ^^^^^^^^^^^^\n  = for example: (set! count 0)\n",
+    "stdout": "vastra> model : {:count Int, :ages [Int], :users [{:name String}]}\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> unit : Unit\nvastra> {:count 5, :ages [23 40], :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages [Int], :users [{:name String}]}\nvastra> vastra> vastra> {:count 5, :ages [23 40], :users [{:name \"Ana Maria\"} {:name \"Bo\"}]} : {:count Int, :ages [Int], :users [{:name String}]}\nvastra> vastra> \n"
   },
   "set!-in-a-do-that-gives-a-value": {
     "exit": 1,
@@ -4809,7 +4809,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "{:a 1, :b 2} : {:a Int, :b Int}\n{:user {:name \"Ana\", :email \"ana@x.y\"}} : {:user {:name String, :email String}}\n{:users [{:name \"Ana\"} {:name \"Bo\"}]} : {:users [{:name String}]}\n{\"Ana\" 22, \"Bo\" 30} : (Dict String Int)\n"
+    "stdout": "{:a 1, :b 2} : {:a Int, :b Int}\n{:user {:name \"Ana\", :email \"ana@x.y\"}} : {:user {:name String, :email String}}\n{:users [{:name \"Ana\"} {:name \"Bo\"}]} : {:users [{:name String}]}\n"
   },
   "set-and-update": {
     "exit": 0,
@@ -4821,7 +4821,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "data : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages {\"Ana\" 22}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages {\"Ana\" 23}} : {:users [{:name String, :age Int}], :ages (Dict String Int)}\nrename : (Fn [{:name a | r}] Int a [{:name a | r}])\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
+    "stdout": "data : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Angela\", :age 30}], :ages [22 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 23} {:name \"Bo\", :age 30}], :ages [22 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages [23 30]} : {:users [{:name String, :age Int}], :ages [Int]}\n{:users [{:name \"Ana\", :age 22} {:name \"Bo\", :age 30}], :ages [23 30]} : {:users [{:name String, :age Int}], :ages [Int]}\nrename : (Fn [{:name a | r}] Int a [{:name a | r}])\n[{:name \"Ana Maria\", :age 22} {:name \"Bo\", :age 30}] : [{:name String, :age Int}]\n"
   },
   "set-at-the-top-level-is-an-expression": {
     "exit": 0,
@@ -4850,13 +4850,13 @@
   "set-index-of-the-wrong-type": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: expected Int, found String\n --> set-index-of-the-wrong-type.vas:1:14\n  |\n1 | (set [1 2 3] \"zero\" 10)\n  |              ^^^^^^\n  = this step is a vector's index (an Int) or a dictionary's key\n",
+    "stderr": "type error: expected Int, found String\n --> set-index-of-the-wrong-type.vas:1:14\n  |\n1 | (set [1 2 3] \"zero\" 10)\n  |              ^^^^^^\n  = this step is a vector's index, an Int\n",
     "stdout": ""
   },
   "set-inside-a-vector-keeps-the-type": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: at :age: expected number, found String\n --> set-inside-a-vector-keeps-the-type.vas:1:24\n  |\n1 | (set [{:age 1}] 0 :age \"old\")\n  |                        ^^^^^\n  = a change inside a vector or a dictionary keeps its elements' type\n",
+    "stderr": "type error: at :age: expected number, found String\n --> set-inside-a-vector-keeps-the-type.vas:1:24\n  |\n1 | (set [{:age 1}] 0 :age \"old\")\n  |                        ^^^^^\n  = a change inside a vector keeps its elements' type\n",
     "stdout": ""
   },
   "set-misspelt-key-before-the-last-step": {
@@ -5170,6 +5170,12 @@
     "mode": "file",
     "stderr": "type error: this result is a String, and the one before a number\n --> the-results-of-later-share-a-type.vas:3:14\n  |\n3 |   [(Err why) why])\n  |              ^^^\n",
     "stdout": ""
+  },
+  "there-are-no-dictionaries": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "name error: there are no dictionaries in this language\n  | (dict/insert \"ana\" 30 dict/empty)\n  |  ^^^^^^^^^^^\n  = use frequencies to count, or a vector of maps: [{:key \"ana\" :value 30}]\nname error: there are no dictionaries in this language\n  | (fn ages [people::(Dict String Int)] people)\n  |                   ^^^^^^^^^^^^^^^^^\n  = use frequencies to count, or a vector of maps: [{:key \"ana\" :value 30}]\nname error: there are no dictionaries in this language\n  | (fn age [people] (dict/get \"ana\" people))\n  |                   ^^^^^^^^\n  = use frequencies to count, or a vector of maps: [{:key \"ana\" :value 30}]\ntype error: `frequencies` can't compare functions\n  | (frequencies [inc])\n  |              ^^^^^\n  = in argument 1 of `frequencies`\n",
+    "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "there-is-no-nil": {
     "exit": 1,
@@ -5607,7 +5613,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module people\ndecode : (Fn String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet None} {:name \\\"Cy\\\", :age 9, :pet None}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at character 3\" : String\nread : (Fn String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject {\\\"any\\\" (JArray [(JBool true) JNull])}), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
+    "stdout": "module people\ndecode : (Fn String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet None} {:name \\\"Cy\\\", :age 9, :pet None}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at character 3\" : String\nread : (Fn String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject [{:key \\\"any\\\", :value (JArray [(JBool true) JNull])}]), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
   },
   "written-type-decodes-keys-that-may-be-missing": {
     "exit": 0,
@@ -5637,7 +5643,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "ages : (Dict String Int)\nread : (Result a String)\n"
+    "stdout": "ages : [{:key String, :value Int}]\nread : (Result a String)\n"
   },
   "written-type-names-types-that-exist": {
     "exit": 0,

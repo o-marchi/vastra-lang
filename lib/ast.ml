@@ -134,7 +134,7 @@ and quasi =
   | Coll of coll * item list
 
 (* A step of a path in get, set and update: a map's key, written as a
-   keyword, or a vector's index or a dictionary's key, computed. *)
+   keyword, or a vector's index, computed. *)
 and step = Key of string * span | At of expr
 and item = Item of quasi | Splice of expr
 and coll = CList | CVector | CMap

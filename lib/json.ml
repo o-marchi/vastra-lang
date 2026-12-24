@@ -14,6 +14,21 @@ let told shape = function
       Builtin { b with run = (fun args -> b.run (Opaque (Shape shape) :: args)) }
   | _ -> raise (Internal "a type told to what is not a native")
 
+(* What an object holds, as written: a key written twice keeps its first place and its
+   last value. *)
+let once written =
+  let keys = List.map fst written in
+  if List.compare_lengths (List.sort_uniq String.compare keys) keys = 0 then written
+  else
+    let last = Hashtbl.create 16 in
+    List.iter (fun (k, v) -> Hashtbl.replace last k v) written;
+    let first (k, _) =
+      let v = Hashtbl.find_opt last k in
+      Hashtbl.remove last k;
+      Option.map (fun v -> (k, v)) v
+    in
+    List.filter_map first written
+
 let parse text =
   let pos = ref 0 in
   let peek () = if !pos < String.length text then Some text.[!pos] else None in
@@ -114,19 +129,20 @@ let parse text =
           expect ":";
           let v = value () in
           blank ();
-          let acc = dict_insert (Str k) v acc in
           match peek () with
           | Some ',' ->
               incr pos;
-              fields acc
+              fields ((k, v) :: acc)
           | _ ->
               expect "}";
-              acc
+              once (List.rev ((k, v) :: acc))
         in
         if peek () = Some '}' then (
           incr pos;
-          ctor "JObject" [ Dict [] ])
-        else ctor "JObject" [ Dict (fields []) ]
+          ctor "JObject" [ Vector [||] ])
+        else
+          let held = List.map (fun (k, v) -> entry (Str k) v) (fields []) in
+          ctor "JObject" [ Vector (Array.of_list held) ]
     | Some '[' ->
         incr pos;
         blank ();
@@ -187,6 +203,17 @@ let parse text =
   | v -> Ctor ("Ok", [ v ])
   | exception Bad message -> Ctor ("Err", [ Str message ])
 
+(* A JObject's keys, each with what it holds. *)
+let by_key entries =
+  let pair = function
+    | Record e -> (
+        match field "key" e with
+        | Str k -> (k, field "value" e)
+        | _ -> raise (Internal "a key"))
+    | _ -> raise (Internal "an entry")
+  in
+  Array.map pair entries
+
 (* [j], a Json value, as a value of the written type [shape], or why it
    isn't one, saying where: in [1].gender: expected a string, found a number. *)
 let decode (shape : Shape.t) j =
@@ -233,9 +260,11 @@ let decode (shape : Shape.t) j =
     | Option s, _ -> Ctor ("Some", [ go named path s j ])
     | Vector s, Ctor ("vastra.json/JArray", [ Vector items ]) ->
         Vector (Array.mapi (fun i x -> inside (Printf.sprintf "[%d]" i) s x) items)
-    | Record keys, Ctor ("vastra.json/JObject", [ Dict entries ]) ->
+    | Record keys, Ctor ("vastra.json/JObject", [ Vector entries ]) ->
+        let given = by_key entries in
+        let last k found (k', v) = if k' = k then Some v else found in
         let field (k, s) =
-          match (List.assoc_opt (Str k) entries, s) with
+          match (Array.fold_left (last k) None given, s) with
           | Some x, _ -> (k, inside ("." ^ k) s x)
           | None, Shape.Option _ -> (k, Ctor ("None", []))
           | None, _ -> fail (Printf.sprintf "missing field \"%s\"" k)
@@ -293,9 +322,8 @@ let encode v =
     | Float f when not (Float.is_finite f) -> add "null"
     | Vector xs -> list "[" go (Array.to_list xs) "]"
     | Record fields -> list "{" key (Array.to_list fields) "}"
-    | Dict entries ->
-        let entry = function Str k, v -> key (k, v) | _ -> raise (Internal "a key") in
-        list "{" entry entries "}"
+    | Ctor ("vastra.json/JObject", [ Vector entries ]) ->
+        list "{" key (Array.to_list (by_key entries)) "}"
     | Ctor (("None" | "vastra.json/JNull"), []) -> add "null"
     | Ctor (c, []) -> text (Hashtbl.find words c)
     | Ctor (_, x :: _) -> go x

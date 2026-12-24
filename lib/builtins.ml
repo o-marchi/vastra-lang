@@ -13,6 +13,19 @@ let ok v = Ctor ("Ok", [ v ])
 let err e = Ctor ("Err", [ e ])
 let option = function Some v -> some v | None -> none
 let call f args = !apply f args
+
+(* Things told apart as = does, but NaN is one thing. Those that aren't numbers or
+   Strings share a bucket: = holds between maps whose keys are in another order. *)
+module Things = Hashtbl.Make (struct
+  type t = Value.t
+
+  let equal a b =
+    match (a, b) with Float x, Float y -> Float.equal x y | _ -> Value.equal a b
+
+  let hash = function
+    | (Int _ | Fixed _ | Float _ | Str _) as v -> Hashtbl.hash v
+    | _ -> 0
+end)
 let truthy name = function Bool b -> b | _ -> wrong name
 
 let arith name zop fop iop =
@@ -272,20 +285,21 @@ let request url ended =
     let header d line =
       match String.index_opt line ':' with
       | Some i ->
-          let k = Str (String.lowercase_ascii (String.trim (String.sub line 0 i))) in
+          let k = String.lowercase_ascii (String.trim (String.sub line 0 i)) in
           let v = String.trim (String.sub line (i + 1) (String.length line - i - 1)) in
-          let v =
-            match List.assoc_opt k d with Some (Str old) -> old ^ ", " ^ v | _ -> v
-          in
-          dict_insert k (Str v) d
+          let v = match List.assoc_opt k d with Some old -> old ^ ", " ^ v | None -> v in
+          (k, v) :: List.remove_assoc k d
       | None -> d
     in
+    (* By name, as a page's fetch lists them. *)
+    let headers = List.sort Stdlib.compare (List.fold_left header [] lines) in
+    let headers = List.map (fun (k, v) -> entry (Str k) (Str v)) headers in
     let status = Option.value (int_of_string_opt (read code)) ~default:0 in
     let answer =
       Record
         [|
           ("status", Int (Z.of_int status));
-          ("headers", Dict (List.fold_left header [] lines));
+          ("headers", Vector (Array.of_list headers));
           ("body", Str (read body));
         |]
     in
@@ -511,14 +525,18 @@ let all =
           of_list (List.map snd (List.stable_sort order keyed))
       | _ -> wrong "sort-by");
     vector "frequencies" (fun v ->
-        Dict
-          (Array.fold_left
-             (fun d x ->
-               let n =
-                 match List.assoc_opt x d with Some (Int n) -> Z.succ n | _ -> Z.one
-               in
-               dict_insert x (Int n) d)
-             [] v));
+        let counts = Things.create 16 and order = Dynarray.create () in
+        let count x =
+          match Things.find_opt counts x with
+          | Some n -> incr n
+          | None ->
+              let n = ref 1 in
+              Things.add counts x n;
+              Dynarray.add_last order (x, n)
+        in
+        Array.iter count v;
+        let counted (x, n) = entry x (Int (Z.of_int !n)) in
+        Vector (Dynarray.to_array (Dynarray.map counted order)));
     fn "result/partition" (function
       | [ Vector v ] ->
           let pick tag =
@@ -529,23 +547,6 @@ let all =
           in
           Record [| ("ok", pick "Ok"); ("err", pick "Err") |]
       | _ -> wrong "result/partition");
-    (* Dictionaries *)
-    ("dict/empty", Dict []);
-    fn "dict/insert" (function
-      | [ k; v; Dict d ] -> Dict (dict_insert k v d)
-      | _ -> wrong "dict/insert");
-    fn "dict/get" (function
-      | [ k; Dict d ] ->
-          option
-            (Option.map snd (List.find_opt (fun (k', _) -> Value.compare k k' = 0) d))
-      | _ -> wrong "dict/get");
-    fn "dict/count" (function
-      | [ Dict d ] -> Int (Z.of_int (List.length d))
-      | _ -> wrong "dict/count");
-    fn "dict/entries" (function
-      | [ Dict d ] ->
-          of_list (List.map (fun (k, v) -> Record [| ("key", k); ("value", v) |]) d)
-      | _ -> wrong "dict/entries");
     (* Tasks: [run] does the work and calls back with its value. *)
     fn "task/succeed" (function
       | [ v ] -> Task (fun k -> k v)

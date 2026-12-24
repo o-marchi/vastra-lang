@@ -522,7 +522,7 @@ and record entries =
           (name, analyze value)
       | _ ->
           fail_usage ~why:"maps" key.span "map keys must be keywords, like :name"
-            "for other kinds of keys, use a Dict: (dict/insert key value dict/empty)")
+            "for keys that are data, use a vector of maps: [{:key \"ana\" :value 30}]")
     entries
 
 (* A path: a keyword is a map's key, anything else is computed. *)

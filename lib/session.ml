@@ -558,11 +558,6 @@ let rec fits (env : Infer.env) (v : Value.t) was (ty : Types.t) =
         match was with Some (Con (("Vector" | "Buffer"), [ w ])) -> Some w | _ -> None
       in
       Array.for_all (fun v -> fits env v was e) vs
-  | Con ("Dict", [ k; e ]), Dict entries ->
-      let wk, we =
-        match was with Some (Con ("Dict", [ a; b ])) -> (Some a, Some b) | _ -> (None, None)
-      in
-      List.for_all (fun (a, b) -> fits env a wk k && fits env b we e) entries
   | Record row, Record fields ->
       let types = Types.fields row in
       let was = match was with Some (Record w) -> Types.fields w | _ -> [] in

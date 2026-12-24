@@ -1,10 +1,10 @@
 (ns vastra.http
   "Requests over HTTP, as tasks.")
 
-; Header names are lowercase, and a repeated header's values are joined with ", ".
+; Headers come sorted by name, in lowercase, a repeated one's values joined with ", ".
 (type Answer
   {:status Int
-   :headers (Dict String String)
+   :headers [{:key String :value String}]
    :body String})
 
 (enum Error

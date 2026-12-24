@@ -1611,12 +1611,10 @@ main.vas
   (match v
     [m::{| _} "map"]
     [xs::[_] "vector"]
-    [d::(Dict _ _) "dict"]
     [u::Unit "unit"]
     [_ (str "other " v)]))
 (kind {:a 1})
 (kind [])
-(kind (dict/insert "a" 1 dict/empty))
 (kind unit)
 (kind 1.5)
 
@@ -3504,12 +3502,28 @@ cond
 ;;; file: vector-mixed-elements
 [1 "two"]
 
-;;; file: dictionaries
+;;; file: frequencies-lists-each-thing-where-it-first-appeared
 (frequencies [3 1 3 2 3])
-(dict/insert "b" 2 (dict/insert "a" 1 dict/empty))
-(dict/get "a" (dict/insert "a" 1 dict/empty))
-(dict/count (frequencies ["x" "y"]))
-(dict/entries (frequencies ["b" "a" "b"]))
+(frequencies ["yes" "no" "yes"])
+(sort-by :key < (frequencies ["yes" "no" "yes"]))
+frequencies
+; It counts anything = compares, by what = says of it. NaN is one thing.
+(enum Mood Calm (Busy Int))
+(frequencies [Calm (Busy 1) (Busy 2) Calm (Busy 1)])
+(frequencies [{:x 1 :y 2} {:y 2 :x 1}])
+(let nan (- (/ 1.0 0.0) (/ 1.0 0.0)))
+(frequencies [0.0 nan 1.5 -0.0 nan])
+(frequencies [12345678901234567890 5 12345678901234567890])
+(map :value (frequencies [(to-u8 3) (to-u8 259)]))
+; One of many different things is found without going through them all.
+(count (frequencies (range 0 200000)))
+(count (frequencies (map (fn [n] (str n)) (range 0 200000))))
+
+;;; repl: there-are-no-dictionaries
+(dict/insert "ana" 30 dict/empty)
+(fn ages [people::(Dict String Int)] people)
+(fn age [people] (dict/get "ana" people))
+(frequencies [inc])
 
 ;;; file: keyword-functions
 :name
@@ -3531,11 +3545,11 @@ cond
 
 ;;; file: set-and-update-along-paths
 (let data {:users [{:name "Ana" :age 22} {:name "Bo" :age 30}]
-           :ages (dict/insert "Ana" 22 dict/empty)})
+           :ages [22 30]})
 (set data :users 1 :name "Angela")
 (update data :users 0 :age inc)
-(set data :ages "Ana" 23)
-(update data :ages "Ana" inc)
+(set data :ages 0 23)
+(update data :ages 0 inc)
 (fn rename [users i new-name] (set users i :name new-name))
 (rename (:users data) 0 "Ana Maria")
 
@@ -3543,7 +3557,6 @@ cond
 (set {:a 1} :b 2)
 (set {:user {:name "Ana"}} :user :email "ana@x.y")
 (set {:users [{:name "Ana"}]} :users 1 {:name "Bo"})
-(set (dict/insert "Ana" 22 dict/empty) "Bo" 30)
 
 ;;; file: missing-steps-leave-the-value-unaltered
 (let users [{:name "Ana"} {:name "Bo"}])
@@ -3551,9 +3564,6 @@ cond
 (set users 3 {:name "Cleo"})
 (set users -1 :name "Angela")
 (update users 2 :name (fn [n] (str n "!")))
-(let people (dict/insert "Ana" {:age 22} dict/empty))
-(set people "Cleo" :age 40)
-(update people "Cleo" :age inc)
 
 ;;; file: update-missing-key
 (update {:name "Ana"} :age inc)
@@ -3593,11 +3603,11 @@ cond
 (update {:count 1} :count (fn [s] (string-append s "!")))
 ;;; file: get-along-paths
 (let data {:users [{:name "Ana" :age 22} {:name "Bo" :age 30}]
-           :ages (dict/insert "Ana" 22 dict/empty)
+           :ages [22 30]
            :owner {:name "Cleo" :address {:city "Porto"}}})
 (get data :owner :address :city)
 (get data :users 1 :name)
-(get data :ages "Ana")
+(get data :ages 0)
 (get [[1 2] [3 4]] 1 0)
 (fn [d] (get d :users 1 :name))
 (fn [d] (get d :owner :address :city))
@@ -3606,7 +3616,6 @@ cond
 (let users [{:name "Ana"} {:name "Bo"}])
 (get users 5 :name)
 (get users -1 :name)
-(get (dict/insert "Ana" 22 dict/empty) "Cleo")
 (get [(Some 1) None] 1)
 (get [(Some 1) None] 2)
 
@@ -5166,7 +5175,7 @@ app.vas
 ;;; file: return-type-tells-the-decoding
 (ns app (:require [vastra.json :as json] [vastra.http :as http]))
 (type Item {:id Int :title? String})
-(let one (json/JObject (dict/insert "id" (json/JNumber 1.0) dict/empty)))
+(let one (json/JObject [{:key "id" :value (json/JNumber 1.0)}]))
 (fn read [data]::(Result Item) (json/decode data))
 [(read one) (read json/JNull)]
 (fn read-or-none [data]::Item (result/or (json/decode data) {:id 0 :title None}))
@@ -5456,7 +5465,7 @@ settings
 (fn age [data] (let n::number (result/or (json/decode data) 1)) n)
 
 ;;; file: written-type-leaves-each-blank-open
-(let ages::(Dict _ _) (dict/insert "Ana" 42 dict/empty))
+(let ages::[{:key _ :value _}] [{:key "Ana" :value 42}])
 (let read::(Result _) (Err "missing"))
 
 ;;; repl: written-type-names-types-that-exist
@@ -5539,7 +5548,7 @@ settings
 (fn answer [url header]
   (match @(http/get url)
     [(Ok got)
-     (let value (dict/get header (:headers got)))
+     (let value (first (filter #(= (:key %) header) (:headers got))))
      (let sign::String ": ")
      (str (:status got) sign value)]
     [(Err why::http/Error) (http/describe-error why)]))
@@ -5551,13 +5560,6 @@ settings
   (with [people::[{:name String | _}] (json/decode data)]
     [Ok        (map :name people)]
     [(Err why) []]))
-
-;;; file: json-doesnt-decode-to-a-dict
-(ns d (:require [vastra.json :as json]))
-(fn counts [data::json/Json]
-  (with [counts::(Dict String Int) (json/decode data)]
-    [Ok        counts]
-    [(Err why) dict/empty]))
 
 ;;; file: constructor-words-decode
 ;; Data decodes to a constructor only through its outside word.
@@ -5626,7 +5628,6 @@ fork
 (json/encode bytes)
 (json/encode [[] [1]])
 (json/encode {})
-(json/encode (dict/insert "b" [1] (dict/insert "a" [] dict/empty)))
 (enum Color Red "red" Green "green")
 ; A map's own :tag is a key as any other.
 (json/encode {:tag Red :other [Green Red] :text {:tag "None"}})
@@ -5640,6 +5641,21 @@ fork
 (fn again [text] (match (json/parse text) [(Ok data) (json/encode data)] [(Err why) why]))
 (again " {\"id\": 5, \"x\": 1.5, \"on\": [true, null, \"s\"], \"big\": 12345678901} ")
 (json/encode {:raw (json/JArray [json/JNull (json/JNumber 5.0)])})
+
+;;; file: a-json-object-keeps-its-keys-in-the-order-written
+(ns ages (:require [vastra.json :as json]))
+; A key written twice keeps its first place and its last value.
+(let text "{\"bia\": 1, \"10\": [], \"2\": {\"z\": 1, \"1\": 2}, \"ana\": 3, \"bia\": 4}")
+(json/parse text)
+(result/map (json/parse text) json/encode)
+(json/encode {:ages (json/JObject [{:key "bia" :value (json/JNumber 41.0)}])})
+(json/encode (json/JObject []))
+; What a type leaves as Json keeps them too.
+(type Known {:ana Int :2 json/Json})
+(with [data (json/parse text)
+       known::Known (json/decode data)]
+  [Ok (str known)]
+  [(Err why) why])
 
 ;;; file: json-keeps-every-digit-of-a-whole-number
 (ns posts (:require [vastra.json :as json]))
@@ -5675,8 +5691,8 @@ ids
 [(next 2) (next 2.5)]
 (fn told [x::encodable] (json/encode [x x]))
 [(told "a") (told None)]
-(fn all [entries key] (json/encode (dict/insert key 1 entries)))
-(all dict/empty "a")
+(fn all [entries key] (json/encode (conj entries {:key key :value 1})))
+(all [] "a")
 
 ;;; file: a-function-that-encodes-is-told-the-type
 (ns told (:require [vastra.json :as json]))
@@ -5714,8 +5730,6 @@ ids
 (enum Mixed A "a" B)
 (json/encode A)
 (json/encode (Ok 1))
-(json/encode (dict/insert 1 "a" dict/empty))
-(json/encode {:by-id (dict/insert 1 "a" dict/empty)})
 (json/encode (task/succeed 1))
 (fn export-tags [post] (json/encode (:tags post)))
 (export-tags {:tags inc})
@@ -6153,10 +6167,10 @@ counter
 (get table :cards 3 :face-up)
 
 ;;; repl: set!-changes-along-paths
-(let model {:count 0 :ages (dict/insert "Ana" 22 dict/empty) :users [{:name "Ana"}]})
+(let model {:count 0 :ages [22] :users [{:name "Ana"}]})
 (set! model :count 5)
-(update! model :ages "Ana" inc)
-(set! model :ages "Cleo" 40)
+(update! model :ages 0 inc)
+(set! model :ages 1 40)
 (set! model :users 1 {:name "Bo"})
 (update! model :users 0 :name (fn [n] (str n " Maria")))
 model
@@ -6224,9 +6238,9 @@ model
 (fn add [line] (update! log (fn [l] (conj l line))))
 (fn started [] (add "started"))
 log
-(let model {:lines [] :seen dict/empty :picked None})
+(let model {:lines [] :seen [] :picked None})
 (fn pick [n] (set! model :picked (Some n)))
-(fn seen [] (add "seen") (dict/get "a" (:seen model)))
+(fn seen [] (add "seen") (filter #(= % "a") (:seen model)))
 (fn twice [] (pick 2.5))
 model
 

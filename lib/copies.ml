@@ -303,10 +303,8 @@ let rec at_key (ty : Types.t) k =
 
 let element : Types.t option -> Types.t option = function
   | Some (Con (("Vector" | "Buffer"), [ a ])) -> Some a
-  | Some (Con ("Dict", [ _; v ])) -> Some v
   | _ -> None
 
-let is_dict = function Some (Types.Con ("Dict", _)) -> true | _ -> false
 let typed (e : expr) = match e.typed with Type t -> Some t | _ -> None
 
 (* A value of these types holds no vector or map. *)
@@ -1305,24 +1303,20 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
           | At i ->
               let st = see st e.span v in
               let st, _ = walk scope st i in
-              let held =
-                if is_dict ty then "a dictionary holds it" else "a vector holds it"
-              in
-              (st, make ~outer:held (), element ty))
+              (st, make ~outer:"a vector holds it" (), element ty))
         (st, t, typed target)
         path
     in
     (see st e.span v, v)
   (* Writing [id] at [w] along [steps], the last given what [last] makes of the
-     old value there. Each level is written but a dictionary, which is never
-     written in place; past an index, the element is held by its vector, and
-     copies. *)
+     old value there. Each level is written; past an index, the element is held
+     by its vector, and copies. *)
   and along st (w : expr) what ty steps last id =
     let st = see ~why:(lazy (still (render what))) st w.span id in
     let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
     let st =
       let level = Level (List.length (snd what)) in
-      if is_dict ty then st else wait ?keys st (w.span, level, fst what, snd what) id
+      wait ?keys st (w.span, level, fst what, snd what) id
     in
     match steps with
     | Key (k, _) :: rest ->
@@ -1334,7 +1328,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         in
         (st, make ~base:id ~fields:[ (k, child) ] ())
     | At i :: rest ->
-        let held = if is_dict ty then "a dictionary holds it" else "a vector holds it" in
+        let held = "a vector holds it" in
         let what = (fst what, snd what @ [ short (text i.span) ]) in
         let old = make ~outer:held () in
         let st =

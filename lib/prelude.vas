@@ -105,14 +105,8 @@
 (native sort (Fn [comparable] [comparable]))
 ; Calls its key and its order any number of times, so they take no action.
 (native sort-by (Fn (Fn a comparable) (Fn comparable comparable Bool) [a] [a]))
-(native frequencies (Fn [comparable] (Dict comparable Int)))
-
-; Dictionaries: keys are comparable, entries come sorted by key.
-(native dict/empty (Dict comparable v))
-(native dict/insert (Fn comparable v (Dict comparable v) (Dict comparable v)))
-(native dict/get (Fn comparable (Dict comparable v) (Option v)))
-(native dict/count (Fn (Dict k v) Int))
-(native dict/entries (Fn (Dict k v) [{:key k :value v}]))
+; How often each thing comes, in the order they first appear.
+(native frequencies (Fn [equatable] [{:key equatable :value Int}]))
 
 ;; Forms: code as data, for macros.
 (enum FormView

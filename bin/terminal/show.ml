@@ -1,7 +1,7 @@
 (* Results laid out by their shape, read back from their printed code:
-   tables, records and dictionaries between their braces, grids and text, under
-   a caption with the type and how many. Hints are colour, so what is copied is
-   the same text. [result] gives None for a shape it leaves as printed. *)
+   tables, records between their braces, grids and text, under a caption with the
+   type and how many. Hints are colour, so what is copied is the same text.
+   [result] gives None for a shape it leaves as printed. *)
 
 open Look
 module R = Vastra.Reader
@@ -45,10 +45,7 @@ let rec src (n : R.node) =
 let entries (n : R.node) = match n.form with Map es -> es | _ -> []
 let is_number (n : R.node) = match n.form with Int _ | Float _ -> true | _ -> false
 let is_str (n : R.node) = match n.form with Str _ -> true | _ -> false
-let is_keyword (n : R.node) = match n.form with Keyword _ -> true | _ -> false
-
-let is_record (n : R.node) =
-  entries n <> [] && List.for_all (fun (k, _) -> is_keyword k) (entries n)
+let is_record (n : R.node) = entries n <> []
 
 let variant (n : R.node) =
   match n.form with
@@ -369,7 +366,7 @@ let outline (v : R.node) =
   outlined := true;
   let many n what = faint (Printf.sprintf "… %d %s" n what) in
   match v.form with
-  | Map es when is_record v ->
+  | Map es when es <> [] ->
       punct "{"
       @ List.concat
           (List.mapi
@@ -379,33 +376,11 @@ let outline (v : R.node) =
                @ faint " …")
              es)
       @ punct "}"
-  | Map es -> punct "{" @ many (List.length es) "entries" @ punct "}"
   | Vector xs -> punct "[" @ many (List.length xs) "items" @ punct "]"
   | _ -> one v
 
 let count_label s =
   if s.count = 0 || s.unit = "" then "" else Printf.sprintf "%d %s" s.count s.unit
-
-(* A dictionary of counts tints each entry as far as its share, behind the text. *)
-let tint shares s =
-  let bar = 40 and top = List.fold_left max 1 shares in
-  let paint l share =
-    let n = max 1 (share * bar / top) in
-    let cells =
-      if width l.cells < n + 1 then l.cells @ spaces (n + 1 - width l.cells) else l.cells
-    in
-    {
-      l with
-      cells =
-        List.mapi
-          (fun i c ->
-            if i >= 1 && i <= n && c.style.bg = None then
-              { c with style = { c.style with bg = Some (Theme.selected ()) } }
-            else c)
-          cells;
-    }
-  in
-  { s with lines = List.map2 paint s.lines shares }
 
 let rec view ?prev ~depth w (n : R.node) =
   match n.form with
@@ -443,7 +418,7 @@ let rec view ?prev ~depth w (n : R.node) =
           code = (List.nth parts (List.length parts - 1)).code;
           boxed = true;
         }
-  | Map es when es <> [] -> pairs ?prev ~depth w n es
+  | Map es when es <> [] -> pairs ?prev ~depth w es
   | Str s when String.contains s '\n' || len (src n) > w -> text_block w s
   | List [ ({ form = Symbol c; _ } : R.node); x ] when variant n <> None ->
       let lead =
@@ -484,19 +459,16 @@ let rec view ?prev ~depth w (n : R.node) =
 (* One entry per line; what fits stays on its key's line. What doesn't starts
    there too if it opens a bracket, goes under it if it is a table or text, or
    past the second level becomes its outline. *)
-and pairs ?prev ~depth w n es =
-  let dict = not (is_record n) in
-  let key k = if dict then one k else text (fg (pal ()).keyword) (src k) in
+and pairs ?prev ~depth w es =
+  let key k = text (fg (pal ()).keyword) (src k) in
   let kw = List.fold_left (fun m (k, _) -> max m (width (key k))) 0 es in
-  let numeric = dict && List.for_all (fun (_, v) -> is_number v) es in
-  let vw = List.fold_left (fun m (_, v) -> max m (len (src v))) 0 es in
   let ends = ref true in
   let entry (k, v) =
     let q = at_key prev k in
     let s = one ?prev:q v and label = pad_right (key k) kw @ spaces 2 in
     if kw + 2 + width s <= w - 2 then (
       ends := true;
-      [ line (label @ if numeric then pad_left s vw else s) ])
+      [ line (label @ s) ])
     else if depth >= !outline_from then (
       ends := true;
       [ line (label @ fit (w - kw - 4) (outline v)) ])
@@ -518,26 +490,8 @@ and pairs ?prev ~depth w n es =
         :: List.map (fun l -> { cells = spaces 2 @ l.cells; n = 0 }) inner.lines
   in
   let lines = List.concat_map entry es in
-  let s =
-    enclose "{" "}"
-      {
-        lines;
-        unit = (if dict then "entries" else "");
-        count = List.length es;
-        code = !ends;
-        boxed = true;
-      }
-  in
-  let shares =
-    List.map
-      (fun (_, v) ->
-        match v.R.form with Int i when Z.fits_int i -> Z.to_int i | _ -> -1)
-      es
-  in
-  if
-    numeric && List.length lines = List.length es && List.for_all (fun x -> x >= 0) shares
-  then tint shares s
-  else s
+  enclose "{" "}"
+    { lines; unit = ""; count = List.length es; code = !ends; boxed = true }
 
 (* A tall result shows its first and last lines, with how many more between. *)
 let fold budget s =
