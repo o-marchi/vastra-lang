@@ -270,8 +270,12 @@ let decode (shape : Shape.t) j =
     | Float, Ctor ("vastra.json/JNumber", [ f ]) -> f
     | Float, Ctor ("vastra.json/JBigInt", [ Int n ]) -> Float (Z.to_float n)
     | Int, Ctor ("vastra.json/JBigInt", [ n ]) -> n
-    | Int, Ctor ("vastra.json/JNumber", [ Float f ]) when Float.is_integer f ->
-        Int (Z.of_float f)
+    | Int, Ctor ("vastra.json/JNumber", [ Float f ]) ->
+        let exact = Float.abs f < 0x1p53 in
+        if exact && Float.is_integer f then Int (Z.of_float f)
+        else
+          let why = if exact then "" else ", which may be rounded" in
+          fail ("expected a whole number, found " ^ Util.float_to_string f ^ why)
     | Option _, Ctor ("vastra.json/JNull", []) -> Ctor ("None", [])
     | Option s, _ -> Ctor ("Some", [ go named path s j ])
     | Or (_, default), Ctor ("vastra.json/JNull", []) -> of_default default

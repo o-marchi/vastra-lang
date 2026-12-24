@@ -303,6 +303,8 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   'passed as they are ["a",2]',
   "a function of JavaScript's in a map goes as it is: 9",
   "a BigInt is an Int: 1234571593826670369",
+  'read as Ints ["5" "expected a whole number, found 5.5" ' +
+    '"expected a whole number, found 1.2345715938266703e+18, which may be rounded"]',
   "read loop and k",
   "no global Nowhere",
   "no global Nowhere",
