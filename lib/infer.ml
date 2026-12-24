@@ -16,7 +16,7 @@ type typedef = {
   equatable : bool;
   shape : Types.t option;
   words : (string * string) list; (* each constructor's outside word *)
-  holds_itself : bool; (* a named map that holds itself is kept as its name (D85) *)
+  holds_itself : bool; (* a named map that holds itself is kept as its name *)
   defaults : (int * string * Types.default) list; (* of the [i]th map in it, a key's *)
   marked : (string * Types.t list) list;
       (* [shape], under "", and the fields of [ctors] that hold types with defaults,
@@ -719,7 +719,7 @@ and unify_types c a b =
   | Con (n, xs), Con (m, ys) when n = m && List.length xs = List.length ys ->
       inside (fun () -> List.iter2 (unify c) xs ys)
   (* A named map that holds itself is its map, opened one step where it meets
-     another type (D85). Two such met again are taken as equal, so comparing
+     another type. Two such met again are taken as equal, so comparing
      them ends. *)
   | Con _, Con _ when List.mem (a, b) c.met -> ()
   | Con (n, xs), _ when itself c n ->
@@ -1447,7 +1447,7 @@ let explain c error expected found span site =
 
 (* A function that walks maps holding more of themselves, as
    (map size (:replies c)), with no name written for them: the error points
-   at the parameter and gives the name to write (D85). [v] is in [ty]. *)
+   at the parameter and gives the name to write. [v] is in [ty]. *)
 let walking c v ty site =
   let rec mentions t =
     match resolve c t with
@@ -4497,7 +4497,7 @@ let taken span called by =
          "give this one a name of its own: a match could not tell the two apart")
 
 (* Types defined together, each kept under its key: each may name the others
-   and itself (D84), and a named map that does is kept as its name (D85). A
+   and itself, and a named map that does is kept as its name (D85). A
    type is equatable unless a field holds a function; parameters count as
    equatable. *)
 
@@ -4667,7 +4667,7 @@ let unknown c owner constr =
   c.unknowns <- Ints.add u (Open constr) c.unknowns;
   Unknown (u, owner)
 
-(* A function used above its definition, by a function it uses too (D84):
+(* A function used above its definition, by a function it uses too:
    until it is defined its type is an unknown, which its uses fix and its
    definition must fit. [known]: what is known of it already. *)
 let ahead ?(known = { (mono (Gen 0)) with vars = [| None |] }) (env : env) name =

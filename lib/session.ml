@@ -864,7 +864,7 @@ let changing st file source (nodes : Reader.node list) =
        Env.add file (List.map fst !found @ if file = "" then prompt else []) st.changers);
   }
 
-(* What a top-level form defines that may be used above it (D84): a
+(* What a top-level form defines that may be used above it: a
    function, or a type and its constructors. *)
 let hoisted (node : Reader.node) =
   let upper (n : Reader.node) =
@@ -1516,7 +1516,7 @@ and run_top s st text node top =
                 ty = show st ?width:s.width ~col:2 scheme;
               } )
 
-(* Types defined together: each may name the others (D84), and itself. *)
+(* Types defined together: each may name the others, and itself. *)
 and run_types s st members =
   let defs =
     List.map
@@ -1583,7 +1583,7 @@ and run_types s st members =
   List.fold_left_map one { st with env; values } (List.combine members defs)
 
 (* Runs a file's forms, or a submission's, and gives their outcomes. A
-   function or a type is known everywhere in it (D84), so one used above its
+   function or a type is known everywhere in it, so one used above its
    definition runs first, and one that reads a let further down waits for
    it; values run in the order written. Of functions that use each other,
    the first to run sees the others' types as unknowns (Infer.ahead). *)
@@ -1799,7 +1799,7 @@ and import s st (i : Ast.import) =
 (* Brings a module into scope, loading it first if needed. *)
 and require s st (r : Ast.require) =
   (* Files that require each other can't load: each runs its lets when it
-     loads, so none could load first (D84). *)
+     loads, so none could load first. *)
   if List.mem r.module_ s.loading then (
     let rec from = function m :: rest when m <> r.module_ -> from rest | loop -> loop in
     let loop = from (List.rev s.loading) in
