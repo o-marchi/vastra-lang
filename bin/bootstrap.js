@@ -75,29 +75,3 @@ function ocaml(s) {
   const each = (c) => escaped[c] ?? "\\" + String(c.charCodeAt(0)).padStart(3, "0");
   return '"' + s.replace(/[\\"\x00-\x1f]/g, each) + '"';
 }
-
-// A module the program imports, found beside the page, or a package in the
-// node_modules there, by the package's package.json.
-async function serveImport(spec) {
-  let url = spec;
-  if (!/^[./]|:/.test(spec)) {
-    const parts = spec.split("/");
-    const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-    url = "node_modules/" + spec;
-    if (name === spec) url += "/" + entry(await (await fetch(url + "/package.json")).text());
-  }
-  return import(new URL(url, document.baseURI).href);
-}
-
-function entry(manifest) {
-  let p;
-  try {
-    p = JSON.parse(manifest);
-  } catch (_) {
-    return "index.js";
-  }
-  let e = p.exports;
-  if (e && typeof e === "object" && "." in e) e = e["."];
-  while (e && typeof e === "object") e = e.browser || e.import || e.default;
-  return typeof e === "string" ? e : p.module || p.main || "index.js";
-}

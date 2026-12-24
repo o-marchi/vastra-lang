@@ -672,7 +672,7 @@ console.log("JavaScript from a page:");
 since = terminal.length;
 await open("/fixtures/js/index.html");
 await heard("page connected", since);
-check("a package in node_modules, and a module beside the page",
+check("a package in node_modules, which imports another, and a module beside the page",
   await until(async () => (await text("#greeting")) === "hello, page"), true);
 check("their answers decoded by the let's type", await text("#area"), "area 12");
 await click("Count");

@@ -90,6 +90,10 @@ type live = {
 
 let lives : (string, live) Hashtbl.t = Hashtbl.create 4
 
+(* The folder served, and the address there of what [p] imports. *)
+let root = ref ""
+let imported p = Packages.address ~root:!root p.base
+
 (* Prints the program in [vas] with --live, and remembers it as the page has it. *)
 let print_live p vas source =
   Mutex.protect checking (fun () ->
@@ -110,7 +114,7 @@ let print_live p vas source =
               printed = Hashtbl.create 8;
             };
           live.file)
-        (Vastra_javascript.live vas source))
+        (Vastra_javascript.live ~address:(imported p) vas source))
 
 (* What a save of [saved] sends the pages that run [vas] printed: the code that
    runs what changed, keeping the values whose lines didn't, as the page's
@@ -148,7 +152,8 @@ let changes vas saved =
                 Option.to_result ~none:why (live.again l.kept s.fresh)
           in
           let name = inside p.base vas in
-          match again (result, Vastra_javascript.live vas source) with
+          let live = Vastra_javascript.live ~address:(imported p) vas source in
+          match again (result, live) with
           | Ok code -> Some (Ok (name, code, s.restarted, s.notes))
           | Error why ->
               Hashtbl.remove lives vas;
@@ -411,7 +416,7 @@ let rec waited request (id, page) tries =
 (* [arg], typed at the prompt of a page that runs [vas] printed, as the page
    runs it, after what its prompt took before; once for each, as the REPL asks
    again for a result it holds. *)
-let printed_entry l vas source arg ~peek =
+let printed_entry l p vas source arg ~peek =
   let key =
     let typed = string_of_int (List.length l.typed) in
     Digest.string (String.concat "\000" [ source; arg; typed; string_of_bool peek ])
@@ -419,7 +424,8 @@ let printed_entry l vas source arg ~peek =
   match Hashtbl.find_opt l.printed key with
   | Some code -> Ok code
   | None -> (
-      match Vastra_javascript.live ~typed:l.typed ~entry:arg vas source with
+      let address = imported p in
+      match Vastra_javascript.live ~typed:l.typed ~entry:arg ~address vas source with
       | Error why -> Error why
       | Ok live -> (
           match live.typed l.kept ~kept:(not peek) with
@@ -454,7 +460,7 @@ let typed_answer page vas request arg =
   let checked =
     Mutex.protect checking (fun () ->
         match (Hashtbl.find_opt lives vas, Hashtbl.find_opt programs vas) with
-        | Some l, Some { good = Some source; _ } -> (
+        | Some l, Some ({ good = Some source; _ } as p) -> (
             let s = l.session in
             let state = s.state in
             (* Checked as a peek: what becomes *1 waits for the page's answer. *)
@@ -463,7 +469,7 @@ let typed_answer page vas request arg =
             let asked = (s.results, (if peek then [] else s.notes), s.changed) in
             if List.exists problem parts then Error parts
             else
-              match printed_entry l vas source arg ~peek with
+              match printed_entry l p vas source arg ~peek with
               | Error why -> Error [ Session.refused why ]
               | Ok code ->
                   let at = List.length l.typed in
@@ -585,7 +591,8 @@ let run ~port folder =
     let server = H.create ~addr:"127.0.0.1" ~port () in
     H.Dir.add_dir_path ~prefix:"" ~dir:folder server
       ~config:(H.Dir.config ~dir_behavior:Index_or_lists ());
-    let root = Unix.realpath folder in
+    root := Unix.realpath folder;
+    let root = !root in
     (* tiny_httpd's own check lets through a neighbour whose name starts with the
        folder's (site.txt next to site/). *)
     (* A folder's address gives its index.html in place, and is sent to the
@@ -647,20 +654,6 @@ let run ~port folder =
             announce why;
             ""
       in
-      (* A page can't find a package from its name: the bootstrap does, first,
-         as an import is found before any code runs. *)
-      let imported line =
-        match String.split_on_char ' ' line with
-        | "import" :: "*" :: "as" :: m :: "from" :: spec ->
-            let spec = String.concat " " spec in
-            Some (Printf.sprintf "const %s = await serveImport(%s);" m
-                    (String.sub spec 0 (String.length spec - 1)))
-        | _ -> None
-      in
-      let lines = String.split_on_char '\n' code in
-      let imports = List.filter_map imported lines in
-      let rest = List.filter (fun l -> imported l = None) lines in
-      let code = String.concat "\n" (imports @ rest) in
       let js = Vastra_javascript.js_string in
       let files = String.concat ", " (List.map (fun f -> js (path f)) (vas :: reads)) in
       Printf.sprintf "%s\n%s\nserve(%s, [%s]);\n" code Bootstrap_js.source (js build)
@@ -675,11 +668,12 @@ let run ~port folder =
         let path = H.Util.get_non_query_path req.H.Request.path in
         (* While developing, the browser asks again every time. *)
         let resp r = resp (H.Response.set_header "Cache-Control" "no-store" r) in
-        if beside path <> None then
+        let javascript text =
           resp
-            (H.Response.make_string
-               ~headers:[ ("Content-Type", "text/javascript") ]
-               (Ok (printed req (Option.get (beside path)))))
+            (H.Response.make_string ~headers:[ ("Content-Type", "text/javascript") ] text)
+        in
+        if beside path <> None then
+          javascript (Ok (printed req (Option.get (beside path))))
         else
           match file path with
           | `Outside -> resp (H.Response.make_raw ~code:403 "outside the served folder")
@@ -690,9 +684,7 @@ let run ~port folder =
               Mutex.protect lock (fun () ->
                   if not (Hashtbl.mem watched path) then
                     Hashtbl.replace watched path (real, saved));
-              (* Types tiny_httpd does not know: an .svg image is drawn, and an
-                 npm package's .mjs module runs, which a browser refuses without
-                 its type. *)
+              (* Types tiny_httpd does not know: an .svg image is drawn. *)
               let typed t = handler req ~resp:(fun r -> resp (H.Response.set_header "Content-Type" t r)) in
               (match Filename.extension real with
               (* tiny_httpd would send a folder's address to its index.html. *)
@@ -701,7 +693,9 @@ let run ~port folder =
                   resp
                     (H.Response.make_string ~headers:[ ("Content-Type", "text/html") ] (Ok html))
               | ".svg" -> typed "image/svg+xml"
-              | ".mjs" -> typed "text/javascript"
+              | ".js" | ".mjs" ->
+                  let text = In_channel.with_open_bin real In_channel.input_all in
+                  javascript (Ok (Packages.addressed ~root real text))
               | ".png" -> typed "image/png"
               | _ -> handler req ~resp)
           | `Missing -> handler req ~resp);

@@ -25,6 +25,10 @@ let compact = ref true
    another definition stays as it is. *)
 let live_page = ref false
 
+(* The address of a module that the program imports, for a page: as it is written,
+   unless vastra serve finds it. *)
+let address = ref Fun.id
+
 (* What a save runs again of a piece of a program printed with --live: always (a
    function, a handler, a view), when its name is among the fresh (a value), or
    never (a top-level expression). What was typed at a page's prompt is not the
@@ -2335,8 +2339,8 @@ let program ~show ?(typed = []) ?entry path source =
               else js
             in
             let m = if !compact then fresh () else named ^ "Module" in
-            let found = p "import * as %s from %s;" m (js_string spec) in
-            import_lines := found :: !import_lines;
+            let from = js_string (!address spec) in
+            import_lines := p "import * as %s from %s;" m from :: !import_lines;
             line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m))
           in
           List.iter (fun (i : Ast.import) -> Option.iter (import i) i.spec) imports
@@ -2620,6 +2624,7 @@ let refusals f =
    for a reader; and where it copies a vector or a map. *)
 let build ~show ~readable ~live:to_live path source =
   live_page := to_live;
+  address := Fun.id;
   compact := not (readable || to_live);
   refusals (fun () -> let _, file, _, _ = printed ~show path source in (file, !copied))
 
@@ -2635,9 +2640,10 @@ type live = {
 }
 
 (* With [entry]: what a page's prompt took before, [typed], then [entry],
-   typed now, which [typed] gives as a task. *)
-let live ?typed ?entry path source =
+   typed now, which [typed] gives as a task. [address]: of what it imports. *)
+let live ?typed ?entry ~address:found path source =
   live_page := true;
+  address := found;
   compact := false;
   refusals (fun () ->
       let kept, file, again, typed = printed ~show:false ?typed ?entry path source in
