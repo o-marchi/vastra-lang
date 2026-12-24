@@ -8,6 +8,13 @@ let map_in_order f items =
   in
   go [] items
 
+(* a; a and b; a, b and c. *)
+let rec listed = function
+  | [] -> ""
+  | [ x ] -> x
+  | [ x; y ] -> x ^ " and " ^ y
+  | x :: rest -> x ^ ", " ^ listed rest
+
 (* The shortest text that reads back as the same float. *)
 let float_to_string f =
   if Float.is_nan f then "NaN"

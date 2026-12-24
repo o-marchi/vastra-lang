@@ -1682,11 +1682,41 @@ let drop st name =
       };
   }
 
+(* The error of a submission whose redefinitions break the functions [broken],
+   each with its reason. *)
+let breaking st (broken : (suspension * Diagnostic.t) list) =
+  let quoted name = Printf.sprintf "`%s`" (short st name) in
+  let find name = List.find_opt (fun ((x : suspension), _) -> x.name = name) broken in
+  let broken = List.filter_map find st.order in
+  let causes =
+    List.sort_uniq compare (List.map (fun (x, _) -> (x.cause_span, x.cause)) broken)
+  in
+  let breaks (_, cause) =
+    let its = List.filter (fun (x, _) -> x.cause = cause) broken in
+    Printf.sprintf "redefining %s breaks %s" (quoted cause)
+      (Util.listed (List.map (fun (x, _) -> quoted x.name) its))
+  in
+  let mark d (span, _) = Diagnostic.mark span "" d in
+  let reason d (x, (e : Diagnostic.t)) =
+    Diagnostic.note (Printf.sprintf "in %s: %s" (quoted x.name) e.message) d
+  in
+  let which, all =
+    match broken with [ (x, _) ] -> (quoted x.name, "both") | _ -> ("them", "them all")
+  in
+  let d =
+    Diagnostic.make ~why:"redefinition" Type
+      (fst (List.hd causes))
+      (String.concat ", and " (List.map breaks causes))
+  in
+  List.fold_left reason (List.fold_left mark d (List.tl causes)) broken
+  |> Diagnostic.note
+       (Printf.sprintf "redefine %s in the same submission to change %s" which all)
+
 (* Restore the suspended definitions that still check. One that checks with a
    new type takes it, in a new version, and its own dependents, already
    suspended, are checked against it. *)
 let rec restore s st =
-  let check (x : suspension) =
+  let check st (x : suspension) =
     let def = Env.find x.name st.defs in
     let top = as_new def.top in
     try
@@ -1695,7 +1725,7 @@ let rec restore s st =
       (x, Ok (scheme, env, top))
     with Diagnostic.Error d -> (x, Error d)
   in
-  let attempts = List.map check st.suspended in
+  let attempts = List.map (check st) st.suspended in
   match List.find_map (function x, Ok r -> Some (x, r) | _ -> None) attempts with
   | Some (x, (scheme, env, top)) ->
       let st = { st with env } in
@@ -1719,13 +1749,28 @@ let rec restore s st =
         | _ -> !(Env.find (key st x.name) st.values)
       in
       restore s (set_value s st x.name scheme value)
+  | None when st.suspended = [] -> st
   | None -> (
+      (* What waits only for another may be fine, so each is checked again as if the
+         others had kept their types. When all have, they still check together. *)
+      let kept env (x : suspension) =
+        let old = { x.old with ty = Infer.current env x.old.ty } in
+        let suspended = Env.remove x.name env.Infer.suspended in
+        { env with Infer.vars = Env.add x.name old env.vars; suspended }
+      in
+      let st_kept = { st with env = List.fold_left kept st.env st.suspended } in
+      let again = List.map (check st_kept) st.suspended in
+      let same = function
+        | (x : suspension), Ok (scheme, env, _) -> Infer.same env scheme x.old
+        | _ -> false
+      in
       (* After a file changed, a function typed at the prompt that no longer
          checks is removed: an experiment never blocks the files. Its
          name starts a new version, so nothing reuses what running code has. *)
       let typed (x, _) = s.file <> None && (Env.find x.name st.defs).at = None in
       match List.partition typed attempts with
-      | (_ :: _ as typed), [] ->
+      | _ when List.for_all same again -> restore s st_kept
+      | typed, [] ->
           let remove st ((x : suspension), result) =
             (match result with
             | Error (d : Diagnostic.t) ->
@@ -1740,16 +1785,12 @@ let rec restore s st =
             drop st x.name
           in
           List.fold_left remove st typed
-      | _, (x, Error d) :: _ ->
-          Diagnostic.fail
-            (Diagnostic.make ~why:"redefinition" Type x.cause_span
-               (Printf.sprintf "redefining `%s` breaks `%s`" (short st x.cause)
-                  (short st x.name))
-            |> Diagnostic.note (Printf.sprintf "in `%s`: %s" (short st x.name) d.message)
-            |> Diagnostic.note
-                 (Printf.sprintf "redefine `%s` in the same submission to change both"
-                    (short st x.name)))
-      | _ -> st)
+      | _, failed ->
+          let errors =
+            List.filter_map (function x, Error d -> Some (x, d) | _, Ok _ -> None)
+          in
+          let own = errors (List.filter (fun r -> not (typed r)) again) in
+          Diagnostic.fail (breaking st (if own = [] then errors failed else own)))
 
 (* After a file runs, the names it defined and no longer defines are dropped,
    and so is the code typed at the prompt that uses them, which the notes name:

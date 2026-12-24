@@ -4752,6 +4752,34 @@ stopwatch.vas
 (let unit-price "ten")
 (total [1 2])
 
+;;; repl: a-redefinition-names-every-function-it-breaks
+(fn price [n] (* n 10))
+(fn total [n] (+ (price n) 1))
+(fn receipt [n] (+ (total n) (price n) 2))
+(fn discount [n] (- (price n) 1))
+(fn shown [n] (str (total n)))
+(fn price [n] (str n " reais"))
+(shown 1)
+(fn price [n] (str n " reais")) (fn total [n] (str (price n) "."))
+(let rate 1)
+(let fee 2)
+(fn with-rate [n] (* n rate))
+(fn with-fee [n] (+ n fee))
+(fn with-both [n] (+ (* n rate) fee))
+(let rate "one") (let fee "two")
+;; The Shape that area takes changes too, and areas doesn't break for it.
+(enum Shape (Circle Float) (Square Float))
+(fn area [s] (match s [(Circle r) (* 3.14 r r)] [(Square a) (* a a)]))
+(fn areas [shapes] (sum (map area shapes)))
+(fn sides [s] (match s [(Circle _) 0] [(Square _) 4]))
+(enum Shape (Circle Float) (Square Float) (Triangle Float))
+(areas [(Square 2.0)])
+;; Two that call each other are checked together, and these still check.
+(let start 10)
+(fn a [n] (if (= n 0) (str start) (b (- n 1)))) (fn b [n] (if (= n 0) "b" (a (- n 1))))
+(let start 2.5)
+(a 2)
+
 ;;; repl: a-value-keeps-its-type
 (fn base [] 1)
 (let total (+ (base) 1))
