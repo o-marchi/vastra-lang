@@ -1,0 +1,7 @@
+;; Another program of the page both.html, with a name that page.vas has too.
+
+(ns beside (:require [vastra.html :as html :refer [html]]))
+
+(let state "beside")
+
+(view "#beside" (html [:p state]))

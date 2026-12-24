@@ -842,7 +842,6 @@ console.log("vastra serve, a page's printed program:");
 await open("/fixtures/printed/index.html");
 check("serve prints page.vas, and the page draws it",
   await until(async () => (await text(".count")) === "0"), true);
-check("the program's names are entries of $", await evaluate("typeof $.total"), "number");
 await click("+");
 check("it runs: + counts", await text(".count"), "1");
 // Gone if the page loads again.
@@ -912,6 +911,10 @@ check("a save keeps the state",
   await heard("page.vas: reloaded, state kept", since), true);
 ask("(send clock/Tick)");
 check("and the file's handler", await ticksAre("10, 12"), true);
+await open("/fixtures/started/both.html");
+check("two programs of one page don't meet",
+  [await ticksAre("10, 10"), await text(".state"), await text("#beside")],
+  [true, "started", "beside"]);
 
 // A program written for both platforms: the page runs its own clauses, and the
 // module that runs only natively is checked, and is not in the page.

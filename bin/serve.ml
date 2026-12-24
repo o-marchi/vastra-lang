@@ -646,18 +646,18 @@ let run ~port folder =
       let p = Hashtbl.find programs vas in
       let reads = List.filter (String.starts_with ~prefix:(root ^ "/")) p.reads in
       List.iter register reads;
-      let code =
+      let file =
         match Option.map (print_live p vas) p.good with
-        | None -> ""
-        | Some (Ok code) -> code
+        | None -> Fun.id
+        | Some (Ok file) -> file
         | Some (Error why) ->
             announce why;
-            ""
+            Fun.id
       in
       let js = Vastra_javascript.js_string in
       let files = String.concat ", " (List.map (fun f -> js (path f)) (vas :: reads)) in
-      Printf.sprintf "%s\n%s\nserve(%s, [%s]);\n" code Bootstrap_js.source (js build)
-        files
+      file
+        (Printf.sprintf "%s\nserve(%s, [%s]);\n" Bootstrap_js.source (js build) files)
     in
     let beside path =
       match file (Filename.remove_extension path ^ ".vas") with

@@ -2654,7 +2654,13 @@ let printed ~show ?typed ?entry path source =
      again; and what the prompt sends it. *)
   let again known fresh = Option.map (fun e -> e ^ again fresh) (extend known) in
   let typed known ~kept = Option.map (fun e -> e ^ typed_code ~kept) (extend known) in
-  (kept, (if !compact then compactify all else all) ^ "\n", again, typed)
+  (* With [after], in a block, so that the programs of one page don't meet. A file
+     that imports is a module, which is apart as it is. *)
+  let file after =
+    let all = (if !compact then compactify all else all) ^ "\n" ^ after in
+    if imports = [] then "{\n" ^ all ^ "}\n" else all
+  in
+  (kept, file, again, typed)
 
 let refusals f =
   match f () with
@@ -2669,15 +2675,16 @@ let build ~show ~readable ~live:to_live path source =
   live_page := to_live;
   address := Fun.id;
   compact := not (readable || to_live);
-  refusals (fun () -> let _, file, _, _ = printed ~show path source in (file, !copied))
+  refusals (fun () -> let _, file, _, _ = printed ~show path source in (file "", !copied))
 
 (* For vastra serve, a program printed with --live: what its vastra part gives,
-   which a page keeps while it runs; the whole file, for a page that loads it;
+   which a page keeps while it runs; the whole file, and what is given after it,
+   for a page that loads it;
    what a save sends a page that loaded it, given what the page's vastra part
    gives and the names fresh since; and what its prompt sends it. *)
 type live = {
   kept : string list;
-  file : string;
+  file : string -> string;
   again : string list -> string list -> string option;
   typed : string list -> kept:bool -> string option;
 }
