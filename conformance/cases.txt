@@ -5641,6 +5641,27 @@ fork
 (again " {\"id\": 5, \"x\": 1.5, \"on\": [true, null, \"s\"], \"big\": 12345678901} ")
 (json/encode {:raw (json/JArray [json/JNull (json/JNumber 5.0)])})
 
+;;; file: json-keeps-every-digit-of-a-whole-number
+(ns posts (:require [vastra.json :as json]))
+(type Post {:id Int :likes? Float})
+(fn post [text]
+  (with [data (json/parse text)
+         post::Post (json/decode data)]
+    [Ok (str post)]
+    [(Err why) why]))
+(post "{\"id\": 1234567890123456789}")
+(post "{\"id\": -9007199254740993, \"likes\": 9007199254740993}")
+(post "{\"id\": 9007199254740991}")
+(post "{\"id\": 1234567890.5}")
+(post "{\"id\": 1234567890123456789-}")
+; One that a Float would round is a JBigInt; the others are JNumbers.
+(let ids (json/parse "[9007199254740991, 9007199254740992, 1.5, 1e25]"))
+ids
+(result/map ids json/encode)
+(= (json/parse "1234567890123456789") (json/parse "1234567890123456788"))
+(fn id [data] (match data [(json/JNumber n) (str (round n))] [(json/JBigInt n) (str n)] [_ "?"]))
+(result/map (json/parse "1234567890123456789") id)
+
 ;;; file: a-function-that-encodes-asks-it-of-its-callers
 (ns saved (:require [vastra.json :as json]))
 (fn save [path value] (str path ": " (json/encode value)))

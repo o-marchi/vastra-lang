@@ -3191,6 +3191,12 @@
     "stderr": "type error: a Json value is decoded by json/decode, which gives a Result\n --> json-is-decoded-by-json-decode.vas:3:20\n  |\n3 |   (let ages::[Int] data)\n  |                    ^^^^\n  = data from outside can always be wrong: (let people::(Result [Person]) (json/decode data))\n",
     "stdout": ""
   },
+  "json-keeps-every-digit-of-a-whole-number": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module posts\ntype Post\npost : (Fn String String)\n\"{:id 1234567890123456789, :likes None}\" : String\n\"{:id -9007199254740993, :likes (Some 9007199254740992)}\" : String\n\"{:id 9007199254740991, :likes None}\" : String\n\"in id: expected a whole number, found a number\" : String\n\"invalid number at character 28\" : String\nids : (Result json/Json String)\n(Ok (json/JArray [(json/JNumber 9007199254740991) (json/JBigInt 9007199254740992) (json/JNumber 1.5) (json/JNumber 1e+25)])) : (Result json/Json String)\n(Ok \"[9007199254740991,9007199254740992,1.5,1e+25]\") : (Result String String)\nfalse : Bool\nid : (Fn json/Json String)\n(Ok \"1234567890123456789\") : (Result String String)\n"
+  },
   "json-unicode-escapes": {
     "exit": 0,
     "mode": "file",

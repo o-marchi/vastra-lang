@@ -169,7 +169,11 @@ let parse text =
         do
           incr pos
         done;
-        match float_of_string_opt (String.sub text start (!pos - start)) with
+        let written = String.sub text start (!pos - start) in
+        let digit = function '-' | '0' .. '9' -> true | _ -> false in
+        match float_of_string_opt written with
+        | Some f when Float.abs f >= 0x1p53 && String.for_all digit written ->
+            ctor "JBigInt" [ Int (Z.of_string written) ]
         | Some f -> ctor "JNumber" [ Float f ]
         | None -> fail "invalid number")
     | _ -> fail "expected a JSON value"
@@ -196,7 +200,7 @@ let decode (shape : Shape.t) j =
     | Ctor ("vastra.json/JString", [ Str s ]) -> quoted s
     | Ctor ("vastra.json/JNull", []) -> "null"
     | Ctor ("vastra.json/JBool", _) -> "a boolean"
-    | Ctor ("vastra.json/JNumber", _) -> "a number"
+    | Ctor (("vastra.json/JNumber" | "vastra.json/JBigInt"), _) -> "a number"
     | Ctor ("vastra.json/JArray", _) -> "an array"
     | _ -> "an object"
   in
@@ -221,6 +225,8 @@ let decode (shape : Shape.t) j =
     | String, Ctor ("vastra.json/JString", [ s ]) -> s
     | Bool, Ctor ("vastra.json/JBool", [ b ]) -> b
     | Float, Ctor ("vastra.json/JNumber", [ f ]) -> f
+    | Float, Ctor ("vastra.json/JBigInt", [ Int n ]) -> Float (Z.to_float n)
+    | Int, Ctor ("vastra.json/JBigInt", [ n ]) -> n
     | Int, Ctor ("vastra.json/JNumber", [ Float f ]) when Float.is_integer f ->
         Int (Z.of_float f)
     | Option _, Ctor ("vastra.json/JNull", []) -> Ctor ("None", [])

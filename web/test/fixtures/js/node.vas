@@ -3,7 +3,7 @@
   (:require [vastra.js :as js]
             [vastra.console :as console])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]
-           JSON Math Date Promise undefined Nowhere))
+           JSON Math Date Promise BigInt undefined Nowhere))
 
 ; JavaScript reached from a program built for Node: the modules page.vas
 ; imports, found by Node from the built program's folder, and what Node has; what
@@ -99,6 +99,8 @@
         max                   @Math.max
         picked::Int           @(shapes.picking {:pick max})
         _                     @(say (str "a function of JavaScript's in a map goes as it is: " picked))
+        wide::Int             @(js/call BigInt "1234571593826670369")
+        _                     @(say (str "a BigInt is an Int: " wide))
         named::{:name String} @(shapes.looped)
         key::{:key String}    @(js/new shapes.Key)
         _                     @(say (str "read " (:name named) " and " (:key key)))
@@ -112,6 +114,7 @@
         _                     @(fails (Promise.reject "no"))
         _                     @(fails (JSON.stringify say))
         _                     @(fails (JSON.stringify (Ok 1)))
+        _                     @(fails (JSON.stringify {:id wide}))
         wrong::Int            @(JSON.stringify 1)]
     [Ok        @(say "not reached")]
     [(Err why) @(problem why)]))

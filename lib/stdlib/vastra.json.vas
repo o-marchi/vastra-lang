@@ -4,6 +4,7 @@
   JNull
   (JBool Bool)
   (JNumber Float)
+  (JBigInt Int)      ; a whole number past 2^53, where a Float loses digits
   (JString String)
   (JArray [Json])
   (JObject (Dict String Json)))

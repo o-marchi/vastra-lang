@@ -247,6 +247,7 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   'misfits ["a" "expected a string, found a number"]',
   'passed as they are ["a",2]',
   "a function of JavaScript's in a map goes as it is: 9",
+  "a BigInt is an Int: 1234571593826670369",
   "read loop and k",
   "no global Nowhere",
   "no global Nowhere",
@@ -258,6 +259,8 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "Error: no",
   "can't give JavaScript a function: give it with js/callback",
   "can't give JavaScript Ok, which holds values",
+  "can't give JavaScript 1234571593826670369, too big for a JavaScript number: " +
+    "give it as text, with (str id)",
   'unexpected value: expected a whole number, found "1"',
   "",
 ]);

@@ -1,6 +1,6 @@
 (ns vastra.decode
   "Decoders turn untrusted JSON into typed values, or explain why they cannot."
-  (:require [vastra.json :as json :refer [JNull JBool JNumber JString JArray JObject]]))
+  (:require [vastra.json :as json :refer [JNull JBool JNumber JBigInt JString JArray JObject]]))
 
 ; A decoder is a function from Json to a Result with a message.
 
@@ -12,6 +12,7 @@
     [JNull "null"]
     [(JBool _) "a boolean"]
     [(JNumber _) "a number"]
+    [(JBigInt _) "a number"]
     [(JString _) "a string"]
     [(JArray _) "an array"]
     [(JObject _) "an object"]))
@@ -19,11 +20,16 @@
 (fn expected [what j] (Err (str "expected " what ", found " (kind j))))
 
 (fn string [j] (match j [(JString s) (Ok s)] [_ (expected "a string" j)]))
-(fn float [j] (match j [(JNumber n) (Ok n)] [_ (expected "a number" j)]))
+(fn float [j]
+  (match j
+    [(JNumber n) (Ok n)]
+    [(JBigInt n) (Ok (to-float n))]
+    [_ (expected "a number" j)]))
 (fn bool [j] (match j [(JBool b) (Ok b)] [_ (expected "a boolean" j)]))
 
 (fn int [j]
   (match j
+    [(JBigInt n) (Ok n)]
     [(JNumber n) (if (= n (round n))
                    (option/or (option/map (fn [i] (Ok i)) (string/to-int (string/fixed n 0)))
                               (expected "a whole number" j))
