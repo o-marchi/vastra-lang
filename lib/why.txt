@@ -280,7 +280,8 @@ A macro's code goes where it is used, and only what comes through ~ is the
 user's. What a ` defines stays in it, new at each use, so it can't clash
 with a name around it nor be seen from there. Any other name means what it
 means where the macro is written, in its file or in Vastra. So a macro
-changes a name, or gives the file one, when it is handed it.
+changes a name, or gives the file one, when it is handed it. What it changes
+is one of its parameters, set! in its `, so the file can tell from the use.
 
   (macro start [] `(let state 0))         ; refused: no other code can use it
   (macro start [name] `(let ~name 0))     ; (start state)

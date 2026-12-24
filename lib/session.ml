@@ -67,6 +67,7 @@ type state = {
       (* the platforms that have what not all do: a module, as "vastra.js/", a name
          it imports, and an OCaml value it names *)
   changers : string list Env.t; (* each file's names its code set!s *)
+  hands : int list Env.t; (* the arguments that each macro changes *)
   handled : (string option * Ast.pattern) list;
       (* the patterns of the page's handlers, in order, and where they come from *)
   ahead : string list; (* the names the forms being run define further down *)
@@ -187,9 +188,19 @@ let use st (top : Ast.top) text = function
       | _ -> "by " ^ text)
 
 (* A name changes only in its own file, since what changes is found by
-   reading each file's own code, its macros' too. The prompt changes any name. *)
+   reading each file's own code, its macros' too. The prompt changes any name. A
+   macro's change that [changing] didn't find is refused. *)
 let own_changes s st (top : Ast.top) =
-  let rec go (e : Ast.expr) =
+  let unseen (e : Ast.expr) used n =
+    let counts =
+      match top with
+      | On _ | Def { value = { kind = Fn _; _ }; _ } -> true
+      | _ -> s.file <> None
+    in
+    counts && e.origin <> None && List.mem n used
+    && not (Env.mem (resolve st n) st.env.changing)
+  in
+  let rec go used (e : Ast.expr) =
     (match (e.kind, s.file) with
     | Change { target = { kind = Var n; span; _ }; _ }, Some (file, _) -> (
         let q = resolve st n in
@@ -207,11 +218,22 @@ let own_changes s st (top : Ast.top) =
               |> Diagnostic.note "call one of that file's functions to change it")
         | _ -> ())
     | _ -> ());
-    List.iter go (Ast.children e)
+    (match e.kind with
+    | Change { target = { kind = Var n; span; _ }; _ } when unseen e used n ->
+        Diagnostic.fail
+          (Diagnostic.make ~why:"macro-names" Type span
+             (Printf.sprintf "`%s` changes `%s`, and the names around it can't tell"
+                (Option.get e.origin) (short st (resolve st n)))
+          |> Diagnostic.note
+               "a macro changes a parameter of its own, where its ` says so: (macro \
+                bump [name] `(set! ~name (+ ~name 1)))")
+    | _ -> ());
+    List.iter (go used) (Ast.children e)
   in
+  let all e = go (Ast.references e) e in
   match top with
-  | Def { value = e; _ } | Expr e | On { handler = e; _ } -> go e
-  | View v -> List.iter go [ v.place; v.draw ]
+  | Def { value = e; _ } | Expr e | On { handler = e; _ } -> all e
+  | View v -> List.iter all [ v.place; v.draw ]
   | _ -> ()
 
 (* Where running code finds a global: its name, then a number for each version. *)
@@ -689,6 +711,34 @@ let changing st file source (nodes : Reader.node list) =
   let qualify n =
     match module_ with Some m when not (String.contains n '/') -> m ^ "/" ^ n | _ -> n
   in
+  let macros =
+    let macro (n : Reader.node) =
+      match n.form with
+      | List ({ form = Symbol "macro"; _ } :: { form = Symbol m; _ } :: _) ->
+          Some (qualify m, n)
+      | _ -> None
+    in
+    List.filter_map macro nodes
+  in
+  let changes hands = function
+    | "set!" | "update!" -> [ 0 ]
+    | name ->
+        let known q = Env.find_opt q hands in
+        let q = qualify name in
+        Option.value (if known q = None then known (resolve st name) else known q)
+          ~default:[]
+  in
+  (* A macro may use one further down. *)
+  let rec worked_out hands =
+    let work found (m, node) =
+      Env.add m (Expand.changes_of ~changes:(changes hands) node) found
+    in
+    let next = List.fold_left work hands macros in
+    if Env.equal ( = ) next hands then hands else worked_out next
+  in
+  let hands =
+    worked_out (List.fold_left (fun hands (m, _) -> Env.add m [] hands) st.hands macros)
+  in
   let found = ref [] in
   let note where x (n : Reader.node) =
     let line = Diagnostic.line source n.span.start in
@@ -709,9 +759,9 @@ let changing st file source (nodes : Reader.node list) =
   (* [own]: the names the function gives where [n] is, which its lines change. *)
   let rec scan where own (n : Reader.node) =
     match n.form with
-    | List ({ form = Symbol "fn"; _ } :: { form = Symbol f; _ } :: rest) ->
+    | List ({ form = Symbol ("fn" | "macro"); _ } :: { form = Symbol f; _ } :: rest) ->
         lines (Some ("in `" ^ f ^ "`")) (params rest @ own) rest
-    | List ({ form = Symbol ("fn" | "macro"); _ } :: rest) ->
+    | List ({ form = Symbol "fn"; _ } :: rest) ->
         lines where (params rest @ own) rest
     | List ({ form = Symbol "on"; _ } :: pattern :: rest) ->
         lines (Some "in a handler") (names_in pattern @ own) rest
@@ -725,10 +775,14 @@ let changing st file source (nodes : Reader.node list) =
         List.iter (fun c -> clause where (if of_error c then own else given) c) rest
     | List ({ form = Symbol "do"; _ } :: items) | Vector items -> lines where own items
     | List items ->
+        let change args i =
+          match List.nth_opt args i with
+          | Some { Reader.form = Symbol x; _ } when not (List.mem x own) -> note where x n
+          | _ -> ()
+        in
         (match items with
-        | { form = Symbol ("set!" | "update!"); _ } :: { form = Symbol x; _ } :: _
-          when not (List.mem x own) ->
-            note where x n
+        | { form = Symbol head; _ } :: args ->
+            List.iter (change args) (changes hands head)
         | _ -> ());
         List.iter (scan where own) items
     | Map entries -> List.iter (fun (_, v) -> scan where own v) entries
@@ -766,6 +820,7 @@ let changing st file source (nodes : Reader.node list) =
   {
     st with
     env = { st.env with changing };
+    hands;
     changers =
       (let prompt = Option.value (Env.find_opt "" st.changers) ~default:[] in
        Env.add file (List.map fst !found @ if file = "" then prompt else []) st.changers);
@@ -923,7 +978,10 @@ let known_names st node =
   let given, used, around = Expand.written ~is_upper:Analyze.is_upper node in
   let given = List.map Reader.to_source (given_names node) @ given in
   let known name =
-    List.mem name (Analyze.special_forms @ given) || defined st (resolve st name)
+    List.mem name (Analyze.special_forms @ given)
+    || defined st (resolve st name)
+    (* A macro of the file, maybe further down. *)
+    || Env.mem (qualify st name) st.hands
   in
   let check (n : Reader.node) =
     let name = Reader.to_source n in
@@ -1585,6 +1643,12 @@ and run_nodes s st source nodes =
           st := { !st with env };
           let next, outcome = run_analyzed s !st (text i) nodes.(i) (top i) in
           st := next;
+          (* Only now are the macros of the files it requires known. *)
+          (match top i with
+          | Ns { requires = _ :: _; _ } ->
+              let file = Option.map fst s.file in
+              st := changing !st file source (Array.to_list nodes)
+          | _ -> ());
           finish i outcome
   in
   (* A value that needs a let below it, itself or through a function. *)
@@ -2198,6 +2262,7 @@ let create ?(base_dir = ".") ?(trace = false) () =
       loaded = [];
       only = Env.empty;
       changers = Env.empty;
+      hands = Env.empty;
       handled = [];
       ahead = [];
       scopes = Env.empty;

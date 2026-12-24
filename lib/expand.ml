@@ -116,3 +116,26 @@ let written ~is_upper (node : node) =
   in
   outside node;
   (!given, List.rev !used, !around)
+
+(* Which of its arguments a macro's `s change, by their place: those they hand to a set!,
+   an update! or a macro that changes them, as [changes] says of each name. *)
+let changes_of ~changes (macro : node) =
+  match macro.form with
+  | List (_ :: _ :: { form = Vector params; _ } :: body) ->
+      let place (arg : node) =
+        match arg.form with
+        | List [ { form = Symbol "unquote"; _ }; { form = Symbol x; _ } ] ->
+            List.find_index (fun (p : node) -> p.form = Symbol x) params
+        | _ -> None
+      in
+      let rec go (n : node) =
+        match n.form with
+        | List ({ form = Symbol head; _ } :: args) ->
+            let changed = List.filter_map (List.nth_opt args) (changes head) in
+            List.filter_map place changed @ List.concat_map go args
+        | List items | Vector items -> List.concat_map go items
+        | Map entries -> List.concat_map (fun (_, v) -> go v) entries
+        | _ -> []
+      in
+      List.sort_uniq compare (List.concat_map go body)
+  | _ -> []

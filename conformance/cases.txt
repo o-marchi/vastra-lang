@@ -5161,6 +5161,33 @@ calls
 (macro worth [size] `(match ~size [(Bg n) (* n rate)] [Small 0]))
 (fn times [x] `(* ~x rates))
 
+;;; repl: a-name-that-a-macro-changes-is-one-that-changes
+(macro bump [name] `(set! ~name (+ ~name 1)))
+(macro twice [name] `(do (bump ~name) (bump ~name)))
+(let calls 0)
+(let hits 0)
+(fn hit [] (twice calls) calls)
+(hit)
+(fn read [] calls)
+(macro counted [x] `(do (set! hits (+ hits 1)) ~x))
+(fn read [] hits)
+(macro clear [& names] `(do ~@(map (fn [name] `(set! ~name 0)) names)))
+(let kept 1)
+(clear calls kept)
+(fn clean [] (clear kept))
+(fn steps [] (let step 1) (clear step) step)
+(steps)
+
+;;; file: a-name-handed-to-another-file's-macro-changes
+(ns app (:require [counting :refer [twice]]))
+(let calls 0)
+(fn read [] calls)
+(fn hit [] (twice calls))
+;;;; file: counting.vas
+(ns counting)
+(macro twice [name] `(do (bump ~name) (bump ~name)))
+(macro bump [name] `(set! ~name (+ ~name 1)))
+
 ;;; file: macro-rejects-input
 (macro only-symbols [x]
   (match (form/view x)

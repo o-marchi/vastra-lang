@@ -1193,6 +1193,12 @@
     "stderr": "",
     "stdout": "size : Int\nside : Int\nrow : (Fn Int Int)\ncolumn : (Fn Int Int)\n4 : Int\n-5 : Int\n1019 : Int\n"
   },
+  "a-name-handed-to-another-file's-macro-changes": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `calls` changes in `hit`, line 4: take it as a parameter\n --> a-name-handed-to-another-file's-macro-changes.vas:3:13\n  |\n3 | (fn read [] calls)\n  |             ^^^^^\n  = `read` changes nothing, so it sees no change: handlers read the names that change, and so do functions that change one or wait with @\n",
+    "stdout": ""
+  },
   "a-name-holding-a-buffer-shows-it": {
     "exit": 0,
     "mode": "repl",
@@ -1276,6 +1282,12 @@
     "mode": "repl",
     "stderr": "type error: missing key :extra\n  | (set! model :extra 1)\n  |             ^^^^^^\n  = this path goes through :extra, so the map needs it\n  = expected: {:extra _ ...}\n  = found:    {:count Int, :note (Option String)}\ntype error: missing key :title\n  | (:title ada)\n  |         ^^^\n  = (:title m) needs a map with the key :title\n  = expected: {:title _ ...}\n  = found:    {:name String}\n",
     "stdout": "vastra> model : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 0, :note (Some \"bye\")} : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 1, :note None} : {:count Int, :note (Option String)}\nvastra> vastra> ada : {:name String}\nvastra> vastra> unit : Unit\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "a-name-that-a-macro-changes-is-one-that-changes": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: `calls` changes in `hit`, line 1: take it as a parameter\n  | (fn read [] calls)\n  |             ^^^^^\n  = `read` changes nothing, so it sees no change: handlers read the names that change, and so do functions that change one or wait with @\ntype error: `hits` changes in `counted`, line 1: take it as a parameter\n  | (fn read [] hits)\n  |             ^^^^\n  = `read` changes nothing, so it sees no change: handlers read the names that change, and so do functions that change one or wait with @\ntype error: `clear` changes `kept`, and the names around it can't tell\n  | (fn clean [] (clear kept))\n  |                     ^^^^\n  = a macro changes a parameter of its own, where its ` says so: (macro bump [name] `(set! ~name (+ ~name 1)))\n",
+    "stdout": "vastra> macro bump\nvastra> macro twice\nvastra> calls : Int\nvastra> hits : Int\nvastra> hit : (Fn! Int)\nvastra> 2 : Int\nvastra> vastra> macro counted\nvastra> vastra> macro clear\nvastra> kept : Int\nvastra> unit : Unit\nvastra> vastra> steps : (Fn number)\nvastra> 0 : Int\nvastra> vastra> \n"
   },
   "a-name-that-does-not-exist-is-an-error-in-the-macro": {
     "exit": 0,
