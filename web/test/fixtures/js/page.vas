@@ -1,8 +1,8 @@
 ;; JavaScript reached from a page, for the browser checks: a module
 ;; beside the page, a package in node_modules, and a button the page's own
 ;; HTML holds, whose clicks a callback counts, and one whose clicks don't fit
-;; what its callback takes. JavaScript sends the page messages: through
-;; vastra.send, and through window.pick, which sends Picked.
+;; what its callback takes. JavaScript sends the page messages by calling
+;; window.zoomed and window.pick.
 
 (ns page
   (:target :js)
@@ -23,8 +23,6 @@
 (on (Zoomed level) (set! zoom level))
 (on (Picked item) (set! picked (:id item)))
 
-(js/receive Msg [(Err why) (set! problem why)])
-
 (fn clicked [] (set! clicks (inc clicks)))
 (fn detailed [event] (set! problem (:detail event)))
 
@@ -33,14 +31,20 @@
 (fn start []
   (let detail
     (js/callback detailed [event::{:detail String}] [(Err why) (set! problem why)]))
-  (let picks (js/message Picked [(Err why) (set! problem why)]))
+  (let zoomed
+    (js/callback (fn [level] (send (Zoomed level))) [level::Float]
+      [(Err why) (set! problem why)]))
+  (let pick
+    (js/callback (fn [item] (send (Picked item))) [item::{:id String}]
+      [(Err why) (set! problem why)]))
   (with [hello::String @(js/call greet "page")
         a::Int        @(shapes.area 3 4)
         button        @(document.getElementById "plain")
         _             @(button.addEventListener "click" (js/callback clicked []))
         misfit        @(document.getElementById "misfit")
         _             @(misfit.addEventListener "click" detail)
-        _             @(js/set window.pick picks)]
+        _             @(js/set window.zoomed zoomed)
+        _             @(js/set window.pick pick)]
     [Ok
     (set! greeting hello)
     (set! area a)]

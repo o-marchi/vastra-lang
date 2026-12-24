@@ -3,7 +3,7 @@
   (:require [vastra.js :as js]
             [vastra.console :as console])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]
-           JSON Math Date Promise BigInt undefined Nowhere))
+           JSON Math Date Promise BigInt undefined Nowhere globalThis))
 
 ; JavaScript reached from a program built for Node: the modules page.vas
 ; imports, found by Node from the built program's folder, and what Node has; what
@@ -122,7 +122,23 @@
     [Ok        @(say "not reached")]
     [(Err why) @(problem why)]))
 
+; JavaScript calls what the program sets, and its handlers take the messages.
+(enum Message (Zoomed Float))
+
+(on (Zoomed level) @(say (str "zoomed to " level)))
+
+(fn zooms []
+  (let zoomed
+    (js/callback (fn [level] (send (Zoomed level))) [level::Float]
+      [(Err why) @(say why)]))
+  (with [_ @(js/set globalThis.zoomed zoomed)
+        _ @(shapes.zoom 2.5)
+        _ @(shapes.zoom "big")]
+    [Ok        unit]
+    [(Err why) @(problem why)]))
+
 @(fallbacks)
 @(handles)
 @(nothing)
 @(main)
+@(zooms)

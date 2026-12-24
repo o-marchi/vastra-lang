@@ -3785,45 +3785,11 @@ and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
       try unify c ret (without_error t) with Unify _ -> ())
   | _ -> ());
   let ret = call_type c func func_ty name args e.span hint in
-  (match (name, args) with
-  | Some ("vastra.js/message*" | "vastra.js/receive*"), given :: _ ->
-      sent c func func_ty given
-  | _ -> ());
   (match resolve c func_ty with
   | Fun (_, _, action) ->
       c.calls <- { made = e; action; quiet = c.quiet; line = None } :: c.calls
   | _ -> ());
   ret
-
-(* What JavaScript may send the natives of js/message and js/receive: the
-   file's messages, a constructor's values decoded as a let decodes them. They
-   are told the constructor [given] makes, or every one of the type it gives. *)
-and sent c (func : Ast.expr) func_ty (given : Ast.expr) =
-  let made = match resolve c func_ty with Fun (f :: _, _, _) -> resolve c f | t -> t in
-  let params, message = match made with Fun (ps, r, _) -> (ps, r) | t -> ([], t) in
-  let refuse what example =
-    Diagnostic.fail
-      (Diagnostic.make ~why:"messages" Type given.span (what ^ " of the file's messages")
-      |> Diagnostic.note example)
-  in
-  let values (ctor, types) =
-    let form = Reader.Symbol (shown c.env ctor) in
-    let written = { Reader.form; span = given.span; origin = None } in
-    (ctor, List.map (describe ~javascript:true c written) types)
-  in
-  let shape =
-    match (func.kind, given.kind, resolve c message) with
-    | Var "vastra.js/message*", Var ctor, _ when Env.mem ctor c.env.ctors ->
-        messages c message given.span;
-        Shape.Message [ values (ctor, params) ]
-    | Var "vastra.js/message*", _, _ ->
-        refuse "js/message takes a constructor" "(js/message Picked [(Err why) ...])"
-    | _, _, Con (k, _) when (Env.find k c.env.types).ctors <> [] ->
-        messages c message given.span;
-        Message (List.map values (Env.find k c.env.types).ctors)
-    | _ -> refuse "js/receive takes the type" "(js/receive Msg [(Err why) ...])"
-  in
-  func.typed <- Told_type shape
 
 (* What a dot reaches into is JavaScript's. *)
 and reached c func (owner : Ast.expr) path ty =

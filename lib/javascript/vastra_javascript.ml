@@ -1190,10 +1190,6 @@ let program ~show ?(typed = []) ?entry path source =
     | Outside -> "\"Outside\""
     | Named s -> p "{ named: %s }" (shape_js s)
     | Again i -> p "{ again: %d }" i
-    | Message ctors ->
-        let values ss = String.concat ", " (List.map shape_js ss) in
-        let ctor (c, ss) = p "[%s, [%s]]" (js_string (tag c)) (values ss) in
-        p "[%s]" (String.concat ", " (List.map ctor ctors))
   in
   let rec expr env (e : expr) : string * int =
     let tail = !tail_call in
@@ -1711,16 +1707,9 @@ let program ~show ?(typed = []) ?entry path source =
     | "string/trim", [ x ] -> (p "%s(%s)" (native "string/trim") (go x), call)
     | "sqrt", [ x ] -> (p "Math.sqrt(%s)" (go x), call)
 
-    (* JavaScript reaches a page's vastra part as vastra.send. *)
-    | "vastra.js/receive*", _ when not (Hashtbl.mem exports [ "send" ]) ->
-        Hashtbl.replace natives "jsSend" ();
-        Hashtbl.replace exports [ "send" ] "jsSend";
-        native_call env n f xs
-    (* What JavaScript gives back is decoded by the type on its let, if any;
-       what it sends the page, by the messages' types. *)
+    (* What JavaScript gives back is decoded by the type on its let, if any. *)
     | ( "vastra.js/read*" | "vastra.js/call*" | "vastra.js/new*" | "vastra.http/get"
-      | "vastra.json/decode" | "vastra.js/decode" | "vastra.js/message*"
-      | "vastra.js/receive*" ), _ ->
+      | "vastra.json/decode" | "vastra.js/decode" ), _ ->
         let shape = match f.typed with Told_type s -> shape_js s | _ -> "null" in
         (layout (value_of n ^ "(") (shape :: reaching xs) ")", call)
     | "vastra.js/value", [ x ] -> js_value x

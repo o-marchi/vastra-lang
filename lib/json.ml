@@ -283,7 +283,6 @@ let decode (shape : Shape.t) j =
     | Int, _ -> expected "a whole number"
     | Vector _, _ -> expected "an array"
     | Record _, _ -> expected "an object"
-    | Message _, _ -> raise (Internal "a message is decoded by its values")
   in
   match go [] [] shape j with
   | v -> Ctor ("Ok", [ v ])

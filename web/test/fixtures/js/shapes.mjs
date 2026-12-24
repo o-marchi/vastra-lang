@@ -13,5 +13,8 @@ export function find(name) { return null; }
 // Options holding a function, as a library's often do.
 export function picking(options) { return options.pick(3, 9); }
 
+// What the program that imports this set, called from here.
+export function zoom(level) { zoomed(level); }
+
 // A property its prototype gives, as a KeyboardEvent's key.
 export class Key { get key() { return "k"; } }
