@@ -2411,6 +2411,13 @@ let program ~show ?(typed = []) ?entry path source =
      ends, and what it started stops with it. *)
   let sends = Hashtbl.mem natives (internal "send") in
   if sends then line (p "%s();" (native "handle-sent"));
+  (* What the lines after a view did shows too. *)
+  let rec after_view = function
+    | (View _, _, _) :: rest -> rest
+    | _ :: rest -> after_view rest
+    | [] -> []
+  in
+  if List.exists acts (after_view entries) then line (p "%s();" (native "redraw"));
   List.iter
     (fun code -> pieces := (true, Always, fun () -> code) :: !pieces)
     (List.rev !helper_code);

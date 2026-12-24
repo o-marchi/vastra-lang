@@ -904,6 +904,7 @@ await heard("page connected", since);
 const ticksAre = (shown) => until(async () => (await text(".ticks")) === shown);
 check("the page's lines come after those of the file it requires",
   await ticksAre("10 then 10"), true);
+check("a line after the view shows in it", await text(".state"), "started");
 ask("(send clock/Tick)");
 check("whose handler runs", await ticksAre("10 then 11"), true);
 since = rewrite(path.join(site, "fixtures/started/page.vas"), '" then "', '", "');

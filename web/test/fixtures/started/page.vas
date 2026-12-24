@@ -10,3 +10,5 @@
   (html [:main
          [:p {:class "ticks"} (str clock/first-tick " then " clock/ticks)]
          [:p {:class "state"} state]]))
+
+(set! state "started")
