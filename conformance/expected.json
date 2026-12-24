@@ -479,6 +479,12 @@
     "stderr": "",
     "stdout": "level : (Fn Float Int)\ngrow : (Fn number number)\nlight : (Fn Float Int)\n26 : Int\n201 : Int\n-9999999999999998758486015 : Int\n1000000000000000000000000000001 : Int\n"
   },
+  "a-function-in-a-map-takes-maps-of-more-keys": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "actions : {:count (Fn {:n Int | r} Int), :same (Fn a a)}\n2 : Int\n{:n 1, :x \"two\"} : {:n Int, :x String}\nmarks : [(Fn {:done a | r} {:done Bool | r})]\n[{:done true, :x 2}] : [{:done Bool, :x Int}]\n"
+  },
   "a-function-made-inside-reads-a-vector-from-outside": {
     "exit": 0,
     "mode": "file",

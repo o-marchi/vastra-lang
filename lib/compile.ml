@@ -1144,10 +1144,11 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           type_of l.body )
   in
   (* The type variables a function a let names is generic in: each use gives
-     them types of its own, so they appear nowhere outside the function. A
-     clause of a match on types is generic in those it is written with. Any
-     other variable left at the end of a map's type stands for no keys, since
-     nothing adds one to the keys a map was written with. *)
+     them types of its own, so they appear nowhere outside the function. So does
+     each use of one held in a map or a vector that a let names. A clause of a
+     match on types is generic in those it is written with. Any other variable left
+     at the end of a map's type stands for no keys, since nothing adds one to the
+     keys a map was written with. *)
   let count table (e : expr) =
     let rec go (e : expr) =
       (match type_of e with
@@ -1165,13 +1166,23 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let everywhere = Hashtbl.create 256 and functions = ref [] in
   let generalized = Hashtbl.create 64 in
   let is_generalized v = Hashtbl.replace generalized v () in
+  let rec held : Types.t -> unit = function
+    | Fun _ as t -> List.iter is_generalized (vars_of t)
+    | Con (_, ts) -> List.iter held ts
+    | Record t -> held t
+    | Row_extend (_, t, rest) ->
+        held t;
+        held rest
+    | _ -> ()
+  in
+  let named (value : expr) =
+    match value.kind with
+    | Fn _ -> functions := value :: !functions
+    | _ -> Option.iter held (type_of value)
+  in
   let rec walk (e : expr) =
     (match e.kind with
-    | Let { bindings; _ } ->
-        List.iter
-          (function
-            | _, ({ kind = Fn _; _ } as fn) -> functions := fn :: !functions | _ -> ())
-          bindings
+    | Let { bindings; _ } -> List.iter (fun (_, value) -> named value) bindings
     | Match { clauses; _ } ->
         List.iter
           (fun ((q : pattern), _) ->
@@ -1188,10 +1199,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         walk e
       in
       match top with
-      | Def { value = { kind = Fn _; _ } as fn; _ } ->
-          functions := fn :: !functions;
-          each fn
-      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> each e
+      | Def { value; _ } ->
+          named value;
+          each value
+      | Expr e | On { handler = e; _ } -> each e
       | View { place; draw; _ } ->
           each place;
           each draw

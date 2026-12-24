@@ -5983,6 +5983,13 @@ n
 (let all (map (fn [p::{:n Int}] (set p :m (+ (:n p) 1))) [{:n (big 1)} {:n 2}]))
 (reduce (fn [sum p] (+ sum (:n p) (:m p))) 0 all)
 
+;;; file: a-function-in-a-map-takes-maps-of-more-keys
+(let actions {:count (fn [m] (+ 1 (:n m))) :same (fn [m] m)})
+((:count actions) {:n 1 :x "two"})
+((:same actions) {:n 1 :x "two"})
+(let marks [(fn [m] (set m :done true))])
+(map (fn [mark] (mark {:done false :x 2})) marks)
+
 ;;; repl: optional-fields-are-supplied-afresh
 (type Person {:name String :age? Int})
 (fn make [] (let p::Person {:name "Ana"}) p)
