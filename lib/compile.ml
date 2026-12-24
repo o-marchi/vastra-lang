@@ -4195,19 +4195,14 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | RRecord i, Key (k, _) :: rest ->
         Option.map
           (fun inner c ->
-            let x = name "r" and v = name "v" in
+            let x = name "r" in
             let old = read i k x in
-            let copy = with_fields i x [ (k, v) ] in
-            (* A vector changed in place is the same array, and a key given the
-               value it holds changes nothing: the map stays as it is. A Float
-               is left out, since comparing two would box them. *)
-            let kept =
-              match field_rep i k with
-              | RFloat -> ""
-              | _ -> p "if %s == %s then %s else " v old x
-            in
+            (* A new map, even when the key is given the value it holds: what
+               comes after may write it in place. *)
             if copies level then
-              p "(let %s = %s in let %s = %s in %s%s)" x c v (inner old) kept copy
+              let v = name "v" in
+              p "(let %s = %s in let %s = %s in %s)" x c v (inner old)
+                (with_fields i x [ (k, v) ])
             else (
               Hashtbl.replace refilled i ();
               p "(let %s = %s in %s; %s)" x c

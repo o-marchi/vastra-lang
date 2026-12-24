@@ -875,6 +875,12 @@
     "stderr": "",
     "stdout": "placed : (Fn Float {:x Float, :y Float, :z Float})\n{:x -1.0, :y -2.0, :z 0.0} : {:x Float, :y Float, :z Float}\n{:x 3.0, :y 1.0, :z 6.0} : {:x Float, :y Float, :z Float}\n"
   },
+  "a-map-held-elsewhere-is-copied-when-a-key-is-set-to-what-it-holds": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "before : {:log [Int], :best Int}\ngame : {:log [Int], :best Int}\nkeep : (Fn! Unit)\nstep : (Fn! [{:log [Int], :best Int}])\n[{:log [3], :best 4} {:log [7], :best 4}] : [{:log [Int], :best Int}]\n"
+  },
   "a-map-held-twice-in-a-vector-is-copied-at-a-set": {
     "exit": 0,
     "mode": "file",

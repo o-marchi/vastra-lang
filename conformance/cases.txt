@@ -3863,6 +3863,17 @@ state.vas
   (let t (if true (set m :x 1) m))
   {:m m :t t})
 
+;;; file: a-map-held-elsewhere-is-copied-when-a-key-is-set-to-what-it-holds
+(let before {:log [1] :best 2})
+(let game {:log [3] :best 4})
+(fn keep [] (set! before game))
+(fn step []
+  (keep)
+  (set! game :best (:best game))
+  (set! game :log [7])
+  [before game])
+(step)
+
 ;;; file: a-map-written-in-many-ifs-in-a-row
 (let game {:a 0 :b 0})
 (fn step [n]
