@@ -60,14 +60,15 @@ let generic (fn : Ast.expr) locals closure =
         (fun types -> closure (List.map2 (fun v t -> (told v, Told t)) vars types @ locals))
   | _ -> closure locals
 
-(* Whether the clause of a match on types takes its value. *)
-let taken ev locals (value, takes) =
+(* What the clause of a match on types is given, if it takes its value. *)
+let taken ev locals v (value, takes) =
   let shape n args =
     match Env.find_opt ("'" ^ n) !(ev.globals) with
     | Some { contents = Told n } -> Some (Types.given args (Ast.type_told n))
     | _ -> None
   in
-  Types.fit ~shape (type_ locals value) (type_ locals takes) <> None
+  let its, v = Value.of_error (type_ locals value) v in
+  Option.map (fun _ -> v) (Types.fit ~shape its (type_ locals takes))
 
 (* The bindings [p] makes when it matches [v], innermost first. *)
 let rec matches (p : Ast.pattern) v binds =
@@ -288,8 +289,8 @@ and run ev (e : Ast.expr) locals =
       let rec first = function
         | [] -> internal e.span "no clause matched"
         | ((p : Ast.pattern), (body : Ast.expr)) :: rest -> (
-            let fits = Option.fold p.takes ~none:true ~some:(taken ev locals) in
-            match ((if fits then matches p v [] else None), body.kind) with
+            let given = Option.fold p.takes ~none:(Some v) ~some:(taken ev locals v) in
+            match (Option.bind given (fun v -> matches p v []), body.kind) with
             | None, _ -> first rest
             | Some binds, If { condition; then_branch; else_branch = { kind = Pass; _ } }
               ->

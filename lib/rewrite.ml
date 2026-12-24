@@ -231,14 +231,14 @@ let retyped subst (typed : typed) =
   | Use ns -> Use (List.map (told_with subst) ns)
   | t -> t
 
-(* The clauses of a match on types that take the value, up to one that always
-   does, each with the types in it, once what the match goes by of its value's
-   type, as [ty] gives it, is known. *)
-let rec taking ty = function
+(* The clauses of a match on types that take a value of type [value], up to one that
+   always does, each with the types in it, once what the match goes by of that type is
+   known. *)
+let rec taking ty value = function
   | [] -> Some []
   | (({ takes = None; _ } : pattern), _) as c :: _ -> Some [ (c, []) ]
-  | (({ takes = Some (value, takes); _ }, body) as c) :: rest -> (
-      let value = retype ty value and takes = retype ty takes in
+  | (({ takes = Some (_, takes); _ }, body) as c) :: rest -> (
+      let takes = retype ty takes in
       let shape n args =
         match Infer.Env.find_opt n !types with
         | Some { Infer.shape = Some t; holds_itself = true; _ } -> Some (given args t)
@@ -246,12 +246,19 @@ let rec taking ty = function
       in
       match Types.fit ~shape value takes with
       | Some ([], own) when passes body ->
-          Option.map (fun more -> (c, own) :: more) (taking ty rest)
+          Option.map (fun more -> (c, own) :: more) (taking ty value rest)
       | Some ([], own) -> Some [ (c, own) ]
       | Some _ -> None
-      | None -> taking ty rest)
+      | None -> taking ty value rest)
 
 let on_types clauses = List.exists (fun ((q : pattern), _) -> q.takes <> None) clauses
+
+(* The same for each type that the value can have, an error that can have several. *)
+let taking_each ty clauses =
+  let value ((q : pattern), _) = Option.map fst q.takes in
+  let its = Types.each_error (retype ty (Option.get (List.find_map value clauses))) in
+  let all = List.map (fun t -> taking ty t clauses) its in
+  if List.mem None all then None else Some (List.map Option.get all)
 
 (* Whether a match in [e] is still to be told its value's type. *)
 let rec asks (e : expr) =
@@ -302,7 +309,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
   in
   let taken =
     match e.kind with
-    | Match { clauses; _ } when on_types clauses -> taking ty clauses
+    | Match { clauses; _ } when on_types clauses -> taking_each ty clauses
     | _ -> None
   in
   match e.kind with
@@ -313,7 +320,7 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
         | [] -> { e with kind = Pass; typed = ty e.typed }
         | (((q : pattern), body), types) :: rest -> (
             let ty typed = retyped types (ty typed) in
-            let env = List.map (fun n -> (n, named ty)) (names q) @ env in
+            let env = List.map (fun n -> (n, named q ty)) (names q) @ env in
             let go = renamed ~origin ty env in
             match body.kind with
             | If { condition; then_branch; _ } when passes body && rest <> [] ->
@@ -324,15 +331,32 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
             | If { then_branch; _ } when passes body -> go then_branch
             | _ -> go body)
       in
-      let clauses = Option.get taken in
+      let named n _ ty (v : expr) = { v with kind = Var n; typed = ty v.typed } in
+      let each whole = function
+        | [ clauses ] -> chain whole clauses
+        | all ->
+            let pattern pat =
+              { pat; pat_span = e.span; written = None; made = true; takes = None }
+            in
+            let tagged k p = pattern (PCtor (k, [ p ])) in
+            let clause i clauses =
+              let n = made_name "why" in
+              let given (q : pattern) = (if q.takes = None then whole else named n) q in
+              ( Infer.nth_error tagged (List.length all) i (pattern (PVar n)),
+                chain given clauses )
+            in
+            let scrutinee = whole (pattern PWild) Fun.id value in
+            let kind = Match { scrutinee; clauses = List.mapi clause all } in
+            { e with kind; typed = ty e.typed }
+      in
+      let all = Option.get taken in
       (match scrutinee.kind with
       | Var x when List.mem_assoc x env ->
-          chain (fun _ _ -> { value with kind = value.kind }) clauses
+          each (fun _ _ _ -> { value with kind = value.kind }) all
       | _ ->
-          let name = match clauses with ((q, _), _) :: _ -> names q | [] -> [] in
+          let name = match all with (((q, _), _) :: _) :: _ -> names q | _ -> [] in
           let n = made_name (match name with n :: _ -> n | [] -> "_") in
-          let named ty (v : expr) = { v with kind = Var n; typed = ty v.typed } in
-          let_ [ (binding_of e n, value) ] (chain named clauses))
+          let_ [ (binding_of e n, value) ] (each (named n) all))
   | Var n ->
       let copy =
         match List.assoc_opt n env with

@@ -3523,6 +3523,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
               unmatched,
             r )
         else
+          let value_type ((pat : pattern), _) = Option.map fst pat.takes in
+          let matched = List.find_map value_type clauses in
           let clause (pat, body) =
             let guards = ref [] in
             let pattern = pattern guards pat in
@@ -3547,10 +3549,26 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
                   ([ p "(%s%s)" unboxed (want env RBool condition) ], then_branch)
               | _ -> ([], body)
             in
+            (* The last clause of a match on types has no type, and names the value
+               itself. *)
+            let pattern, unboxed =
+              match (matched, pat.takes, pat.pat) with
+              | None, _, _ -> (pattern, unboxed)
+              | _, Some _, _ -> (p "its, %s" pattern, unboxed)
+              | _, _, PVar n -> ("_", p "let %s = whole in %s" (local n) unboxed)
+              | _ -> ("_", unboxed)
+            in
             let guards = Option.to_list (Option.map (taken env) pat.takes) @ !guards in
             p "| %s%s -> %s%s" pattern (guard (guards @ test)) unboxed (want env r body)
           in
-          ( p "(match %s with %s %s)" (box h c)
+          let whole, value =
+            match matched with
+            | None -> ("", box h c)
+            | Some t ->
+                ( p "let whole = %s in " (box h c),
+                  p "Value.of_error %s whole" (type_code env t) )
+          in
+          ( p "(%smatch %s with %s %s)" whole value
               (String.concat " " (List.map clause clauses))
               unmatched,
             r )
@@ -4323,10 +4341,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     p "(function [ %s ] -> %s | _ -> Rt.internal \"wrong number of arguments\")"
       (String.concat "; " (List.map local names))
       (want env RValue l.body)
-  (* Whether a clause of a match on types takes the value. *)
-  and taken env (value, takes) =
+  (* Whether a clause of a match on types takes the value, whose type is [its]. *)
+  and taken env (_, takes) =
     asks_types := true;
-    p "Types.fit ~shape %s %s <> None" (type_code env value) (type_code env takes)
+    p "Types.fit ~shape its %s <> None" (type_code env takes)
   (* A pattern on a typed scrutinee: its OCaml pattern, guards and names, or
      None for one only a Value.t can take. *)
   and typed_pattern h (pat : pattern) =

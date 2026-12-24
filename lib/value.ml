@@ -284,6 +284,14 @@ let rec to_display = function
   | Ctor (("macro/OneError" | "macro/AnotherError"), [ v ]) -> to_display v
   | v -> to_string v
 
+(* An error that can have several types, with the type it has. *)
+let rec of_error (ty : Types.t) v =
+  match (ty, v) with
+  | Con ("macro/Errors", [ t; _ ]), Ctor ("macro/OneError", [ v ])
+  | Con ("macro/Errors", [ _; t ]), Ctor ("macro/AnotherError", [ v ]) ->
+      of_error t v
+  | _ -> (ty, v)
+
 (* What a map holds at [key], if it has it. *)
 let at_key key fields =
   Array.find_map (fun (k, v) -> if k = key then Some v else None) fields

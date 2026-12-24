@@ -581,9 +581,6 @@ let rec satisfy c k ty =
       | Some (Child _), _ | _, Some (Child _) -> raise Unsatisfied
       | Some k, Some k' -> set (Some (stronger k k')))
   | ty when (match k with Child _ -> true | _ -> false) -> child c k ty
-  (* A match on types goes by one, which such an error doesn't have. *)
-  | Con ("macro/Errors", _) when (match k with Asked _ -> true | _ -> false) ->
-      raise Unsatisfied
   | ty when (match k with Asked _ -> true | _ -> false) ->
       Option.iter (fun k -> satisfy c k ty) (fst (asks (Some k)))
   | ty when k = Encodable || k = Equatable ->
@@ -869,9 +866,16 @@ let generic c (fn : Ast.expr) ty =
 (* Hold what a match asks to what is known of its value now: the clauses that
    can still take it, up to one that takes it whatever the rest of it is. The
    parts they go by keep the question; once one type is left, it is the
-   value's, unless a clause for the rest can take it. *)
-let weigh c ask =
-  let value = deep c ask.value and takes = List.map (deep c) ask.takes in
+   value's, unless a clause for the rest can take it. Of an error of several
+   types, each is asked. *)
+let rec weigh c ask =
+  match deep c ask.value with
+  | Con ("macro/Errors", _) as t ->
+      List.iter (fun value -> weigh c { ask with value }) (each_error t)
+  | value -> weigh_one c ask value
+
+and weigh_one c ask value =
+  let takes = List.map (deep c) ask.takes in
   (* What the match goes by from around it is asked too. *)
   let around = ref [] in
   let note k a =
@@ -2508,6 +2512,8 @@ let typed_as c (e : Ast.expr) t =
     | Var k | Call { func = { kind = Var k; _ }; _ }
       when k = "macro/OneError" || k = "macro/AnotherError" ->
         ()
+    (* A function's parameter, given each error a Result can have. *)
+    | Var _ when List.length (each_error t) > 1 -> ()
     | _ when Types.misplaced t ->
         Diagnostic.fail
           (Diagnostic.make ~why:"several-errors" Type e.span
@@ -3039,28 +3045,39 @@ let told_apart c subject known clauses types () =
       ("the value matched is " ^ String.concat " or " (List.map said ts))
   in
   let full rows = missing c rows = None in
+  let last = fst (List.nth clauses (List.length clauses - 1)) in
+  let covered take = full (rows_for c types take) in
+  let for_rest = List.length types < List.length clauses in
   let known = known subject in
   let check before (p : Ast.pattern) row =
     if not p.made then
       Exhaustive.never (signature c.env) before known row
       |> Option.iter (matching p.pat_span "this clause can never match")
   in
-  let certain =
-    List.fold_left
-      (fun before { p; t; row; test } ->
-        match can_take c subject t with
-        | Some unknown when not (full before) ->
-            check before p (List.hd row);
-            if unknown = [] && not test then before @ [ row ] else before
-        | _ -> never p)
-      [] types
+  let one_type () =
+    let certain =
+      List.fold_left
+        (fun before { p; t; row; test } ->
+          match can_take c subject t with
+          | Some unknown when not (full before) ->
+              check before p (List.hd row);
+              if unknown = [] && not test then before @ [ row ] else before
+          | _ -> never p)
+        [] types
+    in
+    let all_covered a =
+      (not a.rest) && a.value = subject && List.for_all covered a.takes
+    in
+    if for_rest then
+      if full certain || List.exists all_covered (asked_of c subject) then never last
+      else check certain last W
   in
-  let last = fst (List.nth clauses (List.length clauses - 1)) in
-  let covered take = full (rows_for c types take) in
-  let all_covered a = (not a.rest) && a.value = subject && List.for_all covered a.takes in
-  if List.length types < List.length clauses then
-    if full certain || List.exists all_covered (asked_of c subject) then never last
-    else check certain last W
+  match each_error subject with
+  | [ _ ] -> one_type ()
+  | each ->
+      let takes_none { t; _ } = List.for_all (fun a -> can_take c a t = None) each in
+      List.iter (fun t -> if takes_none t then never t.p) types;
+      if for_rest && List.for_all covered each then never last
 
 (* A last clause for the rest, with a type of its own, as its lines ask only of what the
    clauses before it leave; and the variables of that, each with what is known of it. *)
@@ -4053,6 +4070,9 @@ and call_type c (func : Ast.expr) func_ty name args span ~wanted =
           match (arg.kind, resolve c param) with
           | Fn l, Fun (types, result, _) when List.length types = List.length l.params ->
               let origin = if arg.origin <> None then arg.origin else origin in
+              (* Its lines say which errors a parameter takes, of those it is given. *)
+              let several t = List.length (each_error (resolve c t)) > 1 in
+              let types = List.map (fun t -> if several t then fresh c else t) types in
               infer_fn
                 ~expected:(types, result, Returned { index; func = name; origin })
                 ?origin:arg.origin c l

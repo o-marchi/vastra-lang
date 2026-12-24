@@ -5526,6 +5526,22 @@ last
     [(Err why::String)      why]))
 (map shared [1 5 10])
 
+;;; file: a-function-takes-every-type-its-match-has-a-clause-for
+(fn parse [n] (if (= n 0) (Err "zero") (if (= n 1) (Err 1) (Ok n))))
+(fn describe [why] (match why [Int "a number"] [String why]))
+(fn show [r] (match r [(Ok n) "ok"] [(Err why) (describe why)]))
+[(show (parse 0)) (show (parse 1)) (show (parse 2))]
+(map show [(parse 0) (parse 1) (parse 2)])
+;; The clauses can go by more than the type, and one can take the rest.
+(fn size [why] (match why [(> why 0) "big"] [Int "small"] [_ (str "not an Int: " why)]))
+(fn sized [r] (match r [(Ok n) "ok"] [(Err why) (str (size why) [why])]))
+[(sized (parse 0)) (sized (parse 1)) (sized (parse 2)) (sized (Err 0))]
+;; What an error is made into has one type.
+(result/map-err (parse 0) (fn [why] (str why)))
+(result/map-err (parse 1) describe)
+(fn weight [why] (match why [Int (+ why 1)] [String (string/length why)]))
+(map #(result/map-err % (fn [why] (weight why))) [(parse 0) (parse 1) (parse 2)])
+
 ;;; run: a-task-fails-with-a-file-or-an-http-error
 settings.vas
 ;;;; file: settings.vas
@@ -5568,17 +5584,18 @@ settings
 (fn why-of [r] (match r [(Err why) (Some why)] [_ None]))
 (why-of (parse 0))
 :why
-(result/map-err (parse 0) (fn [why] why))
-(result/map-err (parse 0) (fn [_] "failed"))
 (result/partition [(parse 0) (parse 1)])
-(fn kind-of [r] (match r [(Err why) (match why [String "text"] [_ "other"])] [_ "ok"]))
-(kind-of (parse 0))
+;; A function takes the types that its match has clauses for, and no other.
+(fn text-of [r] (match r [(Err why) (match why [String why])] [_ "ok"]))
+(text-of (parse 0))
+(fn show [r] (match r [(Err why::String) why] [(Err why::Bool) "no"] [_ "ok"]))
+(show (parse 0))
+(map show [(Err "one") (parse 0)])
+(fn less? [r] (match r [(Err why) (< why why)] [_ false]))
+(less? (parse 0))
 (let r::(Result Int String) (parse 0))
 (let r::(Result Int String) (Err "none"))
 (set! r (parse 10))
-;; Nor do the errors of two arguments join.
-(= (Err "zero") (parse 0))
-(result/and-then (parse 0) (fn [n] (Err "after")))
 (fn wrap [n] (match (wrap n) [(Err why) (Err [why])] [_ (Err "one")]))
 
 ;;; file: written-word-takes-each-type-that-can-do-it
