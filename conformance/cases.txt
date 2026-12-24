@@ -5572,6 +5572,39 @@ last
 (map checked [0 1 2 3])
 (= (Err "zero") (parse 0))
 
+;;; file: a-clause-passes-on-the-errors-the-others-leave
+(fn parse [n]
+  (match n [0 (Err "zero")] [1 (Err 1)] [2 (Err {:over n})] [_ (Ok n)]))
+(fn skip [r]
+  (match r
+    [(Err why::String) (Ok 0)]
+    [(Err why)         (Err why)]
+    [(Ok n)            (Ok n)]))
+(map skip [(parse 0) (parse 1) (parse 2) (parse 3)])
+[(skip (Err "text")) (skip (Ok 3))]
+(skip (Err true))
+;; What it gives has no text among its errors.
+(match (skip (parse 1))
+  [(Ok n)              "ok"]
+  [(Err why::Int)      "a number"]
+  [(Err {:over n | _}) "over"])
+(fn skip-numbers [r]
+  (match r
+    [(Err why::Int) (Ok why)]
+    [(Err why)      (Err why)]
+    [(Ok n)         (Ok n)]))
+(fn skip-both [r] (skip (skip-numbers r)))
+(map skip-both [(parse 0) (parse 1) (parse 2) (parse 3)])
+(fn say [r]
+  (match r [(Err why::String) why] [(Err why) (str "other: " why)] [(Ok n) "ok"]))
+(map say [(parse 0) (parse 1) (parse 2) (parse 3)])
+(fn first-of [r]
+  (with [n r]
+    [Ok                (Ok n)]
+    [(Err why::String) (Ok 0)]
+    [(Err why)         (Err why)]))
+(map first-of [(parse 0) (parse 1) (parse 2) (parse 3)])
+
 ;;; run: a-task-fails-with-a-file-or-an-http-error
 settings.vas
 ;;;; file: settings.vas
@@ -5621,6 +5654,8 @@ settings
 (fn show [r] (match r [(Err why::String) why] [(Err why::Bool) "no"] [_ "ok"]))
 (show (parse 0))
 (map show [(Err "one") (parse 0)])
+(fn skip [r] (match r [(Err why::String) (Ok 0)] [(Err why) (Err why)] [(Ok n) (Ok n)]))
+(match (skip (parse 0)) [(Ok _) "ok"] [(Err why::String) why] [(Err why) "a number"])
 (fn less? [r] (match r [(Err why) (< why why)] [_ false]))
 (less? (parse 0))
 (let r::(Result Int String) (parse 0))

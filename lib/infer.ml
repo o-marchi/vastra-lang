@@ -2415,6 +2415,28 @@ let rec join c a b =
       | others, _ -> Some (Con ("Result", [ x; one_of_errors c (es @ others) ])))
   | _ -> None
 
+(* An error that a function's Result can have besides those its match tells apart: any,
+   while nothing asks what it is. *)
+let any_other c t =
+  match resolve c t with Var v -> fst (asks (snd (state c v))) = None | _ -> false
+
+(* Whether the Result [a], or the task of one, takes a [b] for the errors that it leaves
+   open, which are then what [b] has besides those [a] names. *)
+let rec takes_others c a b =
+  match (resolve c a, resolve c b) with
+  | Con ("Task", [ a ]), Con ("Task", [ b ]) -> takes_others c a b
+  | Con ("Result", [ x; e ]), Con ("Result", [ y; f ]) -> (
+      let errors = each_error (deep c f) in
+      let open_ = any_other c in
+      match List.rev (each_error (deep c e)) with
+      | rest :: (_ :: _ as named)
+        when open_ rest && (not (List.exists open_ errors)) && agree c x y ->
+          let is_named e = List.exists (agree c e) named in
+          let others = List.filter (fun e -> not (is_named e)) errors in
+          others = [] || agree c rest (one_of_errors c others)
+      | _ -> false)
+  | _ -> false
+
 (* The errors of a Result, the task of one, a vector of them or a function that gives
    one of these. *)
 let rec errors_of c t =
@@ -2469,7 +2491,8 @@ let rec each_pattern c t (p : Ast.pattern) =
       let errors = each_error (deep c t) in
       let one i error =
         let call k p = { p with Ast.pat = PCtor (k, [ p ]); written = None } in
-        if can_match c error p then
+        let plain = p.written = None && match p.pat with PVar _ -> true | _ -> false in
+        if if any_other c error then plain else can_match c error p then
           List.map (nth_error call (List.length errors) i) (each_pattern c error p)
         else []
       in
@@ -3508,7 +3531,7 @@ and goes ?(arg = false) c wanted (e : Ast.expr) found span site =
     | _ -> wanted
   in
   let undo = checkpoint c in
-  match join c all some with
+  match if takes_others c all some then Some all else join c all some with
   | Some t when t == all && count all > 1 ->
       unify_at c wanted as_wanted span site;
       widen c e found wanted
@@ -3526,19 +3549,25 @@ and count_told c (e : Ast.expr) =
   | None -> 0
 
 (* Of a Result whose error nothing says yet, clauses for errors of several types ask
-   that it can have any of them. *)
+   that it can have any of them, and one for the rest after them, any other. *)
 and ask_errors c subject clauses =
-  let says ((p : Ast.pattern), _) =
+  let error ((p : Ast.pattern), body) =
+    match p.pat with PCtor ("Err", [ why ]) -> Some (p, why, body) | _ -> None
+  in
+  let for_rest (_, (why : Ast.pattern), _) =
+    why.written = None && match why.pat with PVar _ | PWild -> true | _ -> false
+  in
+  let rec takes_all (p : Ast.pattern) =
     match p.pat with
-    | PCtor ("Err", [ { pat = PVar _ | PWild; written = None; _ } ]) -> false
-    | PCtor ("Err", _) -> true
+    | PVar _ | PWild -> true
+    | PMap m -> List.for_all (fun (_, p) -> takes_all p) m.parts
     | _ -> false
   in
   let unsaid t =
     let open_ t = match resolve c t with Var v -> snd (state c v) = None | _ -> false in
     match t with Con ("Result", [ _; e ]) -> open_ e | t -> open_ t
   in
-  let asked (p, _) =
+  let asked (p, _, _) =
     let t = infer_pattern c (ref []) p in
     written_in c p;
     t
@@ -3550,11 +3579,24 @@ and ask_errors c subject clauses =
         ignore (agree c all t);
         all
   in
-  match (List.filter says clauses, resolve c subject) with
-  | first :: (_ :: _ as more), subject' when unsaid subject' ->
-      let all = List.fold_left either (asked first) (List.map asked more) in
-      ignore (agree c subject all)
-  | _ -> ()
+  let errors = List.filter_map error clauses in
+  let rest, said = List.partition for_rest errors in
+  if said <> [] && unsaid (resolve c subject) then (
+    let types = List.map asked said in
+    let all = List.fold_left either (List.hd types) (List.tl types) in
+    (* Those whose every value a clause takes leave the rest none of them. *)
+    let taken t =
+      let takes (_, (why : Ast.pattern), body) t' =
+        takes_all why && (not (Ast.passes body)) && errors_of c t' = [ t ]
+      in
+      List.exists2 takes said types
+    in
+    let ts = errors_of c all in
+    if rest <> [] && List.for_all taken ts then
+      let or_ t others = Con ("macro/Errors", [ t; others ]) in
+      let any = List.fold_right or_ (each_error (one_of_errors c ts)) (fresh c) in
+      ignore (agree c subject (Con ("Result", [ fresh c; any ])))
+    else if List.length said > 1 then ignore (agree c subject all))
 
 (* The clauses of a match, each checked once for each type its error can have. *)
 and each_clause c subject clauses =
