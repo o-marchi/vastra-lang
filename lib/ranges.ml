@@ -108,11 +108,42 @@ let short s =
    every number the program makes it with. *)
 let slot c i = Printf.sprintf "%s#%d" (short c) i
 
+(* The keys that a set may add to a map: its other keys go into a map of another
+   type. *)
+let added entries =
+  let keys = Hashtbl.create 8 in
+  let step t s =
+    match (t, s) with
+    | Some (Types.Record row), Key (k, _) -> List.assoc_opt k (Types.fields row)
+    | Some (Con (("Vector" | "Buffer"), a :: _)), At _ -> Some a
+    | _ -> None
+  in
+  let rec look (e : expr) =
+    (match e.kind with
+    | Set { target; path; _ } -> (
+        match (List.rev path, List.fold_left step (type_of target) path) with
+        | Key (k, _) :: _, None -> Hashtbl.replace keys k ()
+        | _ -> ())
+    | _ -> ());
+    List.iter look (Ast.children e)
+  in
+  List.iter
+    (fun (top, _, _) ->
+      match top with
+      | Def { value = e; _ } | Expr e | On { handler = e; _ } -> look e
+      | View { place; draw; _ } ->
+          look place;
+          look draw
+      | _ -> ())
+    entries;
+  keys
+
 (* A key of a closed map type holds numbers of its own, apart from the same
-   key of other types: its name, then the type's keys. *)
-let key_of_type k (row : Types.t) =
+   key of other types: its name, then the type's keys, but those [added]. *)
+let key_of_type added k (row : Types.t) =
   let rec keys = function
-    | Types.Row_extend (k, _, r) -> Option.map (List.cons k) (keys r)
+    | Types.Row_extend (k, _, r) when Hashtbl.mem added k -> keys r
+    | Row_extend (k, _, r) -> Option.map (List.cons k) (keys r)
     | Row_empty -> Some []
     | _ -> None
   in
@@ -129,7 +160,7 @@ end)
    changes, [plain] a value defined once. *)
 let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
     ?(lambdas = Nodes.create 1) ?(fn_params = Hashtbl.create 1)
-    ?(outside = Hashtbl.create 16) ~cell ~plain entries =
+    ?(outside = Hashtbl.create 16) ~added ~cell ~plain entries =
   let each f =
     List.iter (fun (top, _, _) ->
         match top with
@@ -580,7 +611,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
      open may be in a map of any type, so each type's holds it too. *)
   let typed k (m : expr option) =
     match Option.bind m type_of with
-    | Some (Types.Record row) -> key_of_type k row
+    | Some (Types.Record row) -> key_of_type added k row
     | _ -> None
   in
   let store k m r =
@@ -1303,7 +1334,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
    once. *)
 type length = Not_yet | Is of int | Varies
 
-let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
+let lengths ~added ~(range : expr -> range) ~outside ~close ~plain entries =
   let join a b =
     match (a, b) with
     | Not_yet, x | x, Not_yet -> x
@@ -1335,7 +1366,7 @@ let lengths ~(range : expr -> range) ~outside ~close ~plain entries =
     match Option.map close t with Some (Types.Record row) -> Some row | _ -> None
   in
   let key t k =
-    match Option.bind (fields t) (key_of_type k) with Some tk -> tk | None -> k ^ " of ?"
+    match Option.bind (fields t) (key_of_type added k) with Some tk -> tk | None -> k ^ " of ?"
   in
   (* The type of what a step reads from a value of type t. *)
   let step t = function

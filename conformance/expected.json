@@ -665,6 +665,12 @@
     "stderr": "",
     "stdout": "module ages\ntext : String\n(Ok (json/JObject [{:key \"bia\", :value (json/JNumber 4.0)} {:key \"10\", :value (json/JArray [])} {:key \"2\", :value (json/JObject [{:key \"z\", :value (json/JNumber 1.0)} {:key \"1\", :value (json/JNumber 2.0)}])} {:key \"ana\", :value (json/JNumber 3.0)}])) : (Result json/Json String)\n(Ok \"{\\\"bia\\\":4,\\\"10\\\":[],\\\"2\\\":{\\\"z\\\":1,\\\"1\\\":2},\\\"ana\\\":3}\") : (Result String String)\n\"{\\\"ages\\\":{\\\"bia\\\":41}}\" : String\n\"{}\" : String\ntype Known\n\"{:ana 3, :2 (JObject [{:key \\\"z\\\", :value (JNumber 1.0)} {:key \\\"1\\\", :value (JNumber 2.0)}])}\" : String\n"
   },
+  "a-key-added-leaves-what-the-others-hold": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "big : (Fn number number)\nperson : {:n Int, :xs [Int]}\nscored : {:n Int, :xs [Int], :m Int}\n300000000000000000001 : Int\n[(Some 3) None] : [(Option Int)]\nall : [{:n Int, :m Int}]\n200000000000000000006 : Int\n"
+  },
   "a-key-added-to-a-map-gives-a-new-one": {
     "exit": 0,
     "mode": "file",

@@ -1263,12 +1263,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     in
     List.map (fun (top, outcome, shown) -> (go top, outcome, shown)) entries
   in
+  let added = Ranges.added entries in
   (* What each number may be; a copy's nodes take their original's. *)
   let analyse entries =
     let assumed = Hashtbl.create 64 and keys = Hashtbl.create 32 in
     let lambdas = Ranges.Nodes.create 64 and fn_params = Hashtbl.create 8 in
     let outside = Hashtbl.create 16 in
-    ( Ranges.analyse ~assumed ~keys ~lambdas ~fn_params ~outside
+    ( Ranges.analyse ~added ~assumed ~keys ~lambdas ~fn_params ~outside
         ~cell:(fun n -> Hashtbl.find_opt how n = Some Cell)
         ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
         entries,
@@ -1301,7 +1302,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   let origins = Ranges.Nodes.create 256 in
   let range e = range_of (Option.value (Ranges.Nodes.find_opt origins e) ~default:e) in
   let field_length, param_length =
-    Ranges.lengths ~range ~outside ~close
+    Ranges.lengths ~added ~range ~outside ~close
       ~plain:(fun n -> Hashtbl.find_opt how n = Some Plain)
       (List.filter (function Def { name; _ }, _, _ -> used name.name | _ -> true) entries)
   in
@@ -1316,7 +1317,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
      constructor holds. *)
   let small ?row k r =
     let typed =
-      Option.bind (Option.bind row (Ranges.key_of_type k)) (Hashtbl.find_opt keys)
+      Option.bind (Option.bind row (Ranges.key_of_type added k)) (Hashtbl.find_opt keys)
     in
     match (r, if typed = None then Hashtbl.find_opt keys k else typed) with
     | RInt, Some range when Ranges.safe range -> RSmall
@@ -1529,7 +1530,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* The length of field k of every record of type i, where all have one. *)
   let long i k =
     match Hashtbl.find_opt record_types i with
-    | Some (Types.Record row) -> Option.bind (Ranges.key_of_type k row) field_length
+    | Some (Types.Record row) -> Option.bind (Ranges.key_of_type added k row) field_length
     | _ -> None
   in
   (* A record's order is a float when its fields are, so it stays flat. *)

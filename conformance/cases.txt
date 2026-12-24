@@ -5972,6 +5972,17 @@ n
 ;;; file: missing-field-in-an-exact-type
 (fn age [person::{:name String}] (:age person))
 
+;;; file: a-key-added-leaves-what-the-others-hold
+;; The Ints a map holds stay whole, and its vectors their length, though a set
+;; makes its type another.
+(fn big [n] (* n 100000000000000000000))
+(let person {:n (big 3) :xs [1 2 3]})
+(let scored (set person :m 1))
+(+ 1 (:n scored))
+(map (fn [p] (get (:xs p) 2)) [scored {:n 1 :xs [1] :m 2}])
+(let all (map (fn [p::{:n Int}] (set p :m (+ (:n p) 1))) [{:n (big 1)} {:n 2}]))
+(reduce (fn [sum p] (+ sum (:n p) (:m p))) 0 all)
+
 ;;; repl: optional-fields-are-supplied-afresh
 (type Person {:name String :age? Int})
 (fn make [] (let p::Person {:name "Ana"}) p)

@@ -1028,7 +1028,7 @@ let program ~show ?(typed = []) ?entry path source =
   let range_of =
     if !live_page then fun _ -> any
     else
-      Ranges.analyse
+      Ranges.analyse ~added:(Ranges.added entries)
         ~cell:(fun n -> Hashtbl.find_opt how n = Some Compile.Cell)
         ~plain:(fun n -> Hashtbl.find_opt how n = Some Compile.Plain)
         entries
