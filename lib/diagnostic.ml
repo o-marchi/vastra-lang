@@ -205,6 +205,10 @@ let rec render ?(on_screen = false) d source origin =
   else frame ~on_screen d source origin
 
 and frame ~on_screen d source origin =
+  Printf.sprintf "%s: %s" (label d.phase) d.message ^ place ~on_screen d source origin
+
+(* What [d] says after its first line. *)
+and place ?(on_screen = false) d source origin =
   let on_screen = on_screen && d.file = None in
   let source, origin =
     match d.file with Some (o, s) -> (s, o) | None -> (source, origin)
@@ -261,12 +265,11 @@ and frame ~on_screen d source origin =
   in
   let start = floor_boundary source d.span.start in
   let line, line_start, _ = line_of source start in
-  Printf.sprintf "%s: %s" (label d.phase) d.message
-  ^ (if on_screen then ""
-     else
-       Printf.sprintf "\n%s--> %s:%d:%d\n%s |" gutter origin line
-         (char_count source line_start start + 1)
-         gutter)
+  (if on_screen then ""
+   else
+     Printf.sprintf "\n%s--> %s:%d:%d\n%s |" gutter origin line
+       (char_count source line_start start + 1)
+       gutter)
   ^ rows 0 lines
   ^ String.concat "" (List.map (Printf.sprintf "\n%s %s" gutter) (tail d source))
 

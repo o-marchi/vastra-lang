@@ -442,22 +442,35 @@ let new_version st name =
 
 (* A definition's value as it runs: a function calls itself in its new version;
    a value refers to the version it replaces. *)
-let running before after (value : Ast.expr) =
-  Ast.rename (key (match value.kind with Fn _ -> after | _ -> before)) value
+let running ?call before after (value : Ast.expr) =
+  Ast.rename ?call (key (match value.kind with Fn _ -> after | _ -> before)) value
+
+(* A call that may stop the program, given what a built one, which has no source,
+   says of its place. *)
+let placed s (e : Ast.expr) =
+  match e.kind with
+  | Call { func = { kind = Var "result/or-stop"; _ } as func; args } ->
+      let origin = Option.fold ~none:"" ~some:fst s.file in
+      let d = Diagnostic.make Runtime e.span "" in
+      let place = Diagnostic.place ~on_screen:(s.file = None) d s.source origin in
+      { e with kind = Call { func; args = args @ [ Ast.fresh e.span (Str place) ] } }
+  | _ -> e
 
 (* The top-level form as it runs, with keys: what `vastra build` compiles. *)
-let ran before after : Ast.top -> Ast.top = function
+let ran s before after : Ast.top -> Ast.top =
+  let call = placed s in
+  function
   | Def ({ name; value; _ } as d) ->
       Def
         {
           d with
           name = { name with name = key after name.name };
-          value = running before after value;
+          value = running ~call before after value;
         }
-  | Expr e -> Expr (Ast.rename (key before) e)
-  | On o -> On { o with handler = Ast.rename (key before) o.handler }
+  | Expr e -> Expr (Ast.rename ~call (key before) e)
+  | On o -> On { o with handler = Ast.rename ~call (key before) o.handler }
   | View v ->
-      let keyed = Ast.rename (key before) in
+      let keyed = Ast.rename ~call (key before) in
       View { v with place = keyed v.place; draw = keyed v.draw }
   | top -> top
 
@@ -1248,7 +1261,7 @@ let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let st', outcome = run_top s st text node top in
   (match top with Native _ | Macro _ -> note_copies s st' top | _ -> ());
   let top = match top with On o -> Ast.On { o with window = s.window } | top -> top in
-  traced s (ran st st' top, outcome, shown);
+  traced s (ran s st st' top, outcome, shown);
   (st', outcome)
 
 (* A dotted name reaches into JavaScript through vastra.js, which a file that writes

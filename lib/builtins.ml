@@ -641,15 +641,16 @@ let all =
     fn "macro/later-dropping" (function
       | [ task ] -> later task (fun _ -> Task (fun k -> k Unit))
       | _ -> wrong "macro/later-dropping");
+    (* In a built program, [place] is what it says of where this call is. *)
     fn "result/or-stop" (function
-      | [ Ctor ("Ok", [ v ]); _ ] -> Task (fun k -> k v)
-      | [ Ctor ("Err", [ e ]); describe ] ->
+      | Ctor ("Ok", [ v ]) :: _ -> Task (fun k -> k v)
+      | Ctor ("Err", [ e ]) :: describe :: place ->
           Task
             (fun _ ->
-              match call describe [ e ] with
-              | Str why ->
-                  Diagnostic.fail (Diagnostic.make Runtime Diagnostic.nowhere why)
-              | _ -> wrong "result/or-stop")
+              let text = function Str s -> s | _ -> wrong "result/or-stop" in
+              let said = List.map text (call describe [ e ] :: place) in
+              Diagnostic.fail
+                (Diagnostic.make Runtime Diagnostic.nowhere (String.concat "" said)))
       | _ -> wrong "result/or-stop");
     fn "stop" (function
       | [ Running r ] ->

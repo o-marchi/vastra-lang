@@ -226,10 +226,12 @@ def main():
         for mode, name, source in cases:
             if command.startswith("compiled"):
                 want = {k: expected[name][k] for k in ("exit", "stdout", "stderr")}
-                # A program that is built and runs has no source to show.
+                # A built program knows where it stops, but not the line that reached
+                # it, nor where its calls nest too deep.
                 want["stderr"] = re.sub(
-                    r"(\Aruntime error: .*?)\n *--> .*?(?=\n  = (?!reached)|\n\Z)", r"\1",
-                    want["stderr"], flags=re.S)
+                    r"(\n\.\.\.)?\n *\d+ \| .*\n *\| +-+ reached from here"
+                    r"|\n *= reached from line .*|(?<=too deeply)\n *--> [^=]*(?=\n *= )",
+                    "", want["stderr"])
                 got = run_compiled(binaries[0], mode, name, source, workdir, js=command == "compiled-js")
                 in_javascript = os.path.join(workdir, name.replace("/", "_"), "in-javascript")
                 if command == "compiled-js" and os.path.exists(in_javascript):

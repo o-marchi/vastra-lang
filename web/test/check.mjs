@@ -545,7 +545,10 @@ check("a function that acts is like a click", await until(async () => (await tex
 check("what goes wrong is a value", await heard('(Err "no") : (Result a String)',
   ask('@(task/succeed (Err "no"))')), true);
 check("result/or-stop ends the submission with the error",
-  await heard("runtime error: no", ask('(let lost @(result/or-stop (Err "no") (fn [why] why))) (+ 1 2)')), true);
+  await heard(`runtime error: no
+  | (let lost @(result/or-stop (Err "no") (fn [why] why))) (+ 1 2)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+`, ask('(let lost @(result/or-stop (Err "no") (fn [why] why))) (+ 1 2)')), true);
 check("and keeps nothing", await heard("unknown name `lost`", ask("lost")), true);
 since = terminal.length;
 fs.appendFileSync(counterVas, "\n; saved again\n");

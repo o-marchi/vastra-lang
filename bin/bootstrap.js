@@ -60,8 +60,10 @@ function answer(id, code) {
     fields.push(ocaml(p.notes), ocaml(p.text));
     told(["problem " + fields.join(" ")]);
   };
-  const plain = (x) =>
-    ({ label: "", message: String(x), start: 0, stop: 0, notes: "", text: String(x) });
+  const plain = (x) => {
+    const text = String(x).replace(/^Error: (?=runtime error: )/, "");
+    return { label: "", message: text, start: 0, stop: 0, notes: "", text };
+  };
   const fault = (x) => problem(x?.problem ?? plain(x));
   const shown = (v) => "evaluated " + ocaml(v) + ' ""';
   try {
