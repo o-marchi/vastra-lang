@@ -1422,7 +1422,18 @@ and run_nodes s st source nodes =
     ran := i :: !ran
   in
   let stood_in = ref [] in
-  let run i =
+  (* The functions [top] uses that aren't defined, with a type for its uses to fix. *)
+  let ahead known env top =
+    let one (env : Infer.env) x =
+      match Option.map (fun (j, _) -> tops.(j)) (Hashtbl.find_opt index x) with
+      | Some (Some (Ast.Def { value = { kind = Fn _; _ }; _ } as other))
+        when other != top && not (Env.mem x env.vars) ->
+          Infer.ahead ?known:(List.assoc_opt x known) env x
+      | _ -> env
+    in
+    List.fold_left one env (refers top)
+  in
+  let run ~known i =
     if not (finished i) then
       match top i with
       | Type _ when List.length (group i) > 1 ->
@@ -1438,14 +1449,9 @@ and run_nodes s st source nodes =
               traced s (top j, outcome, shown))
             members done_
       | _ ->
-          List.iter
-            (fun (x, j, _) ->
-              match top j with
-              | Def { value = { kind = Fn _; _ }; _ } when not (Env.mem x !st.env.vars) ->
-                  st := { !st with env = Infer.ahead !st.env x };
-                  stood_in := i :: !stood_in
-              | _ -> ())
-            (uses i);
+          let env = ahead known !st.env (top i) in
+          if env != !st.env then stood_in := i :: !stood_in;
+          st := { !st with env };
           let next, outcome = run_analyzed s !st (text i) nodes.(i) (top i) in
           st := next;
           finish i outcome
@@ -1475,9 +1481,19 @@ and run_nodes s st source nodes =
       |> Diagnostic.note "a let is known from its line on")
   in
   let waiting = ref [] in
+  let rec run_all ?known = function
+    | [] -> ()
+    | i :: _ as order when known = None && ahead [] !st.env (top i) != !st.env ->
+        let env = !st.env and platform = s.platform in
+        run_all order
+          ~known:(Infer.errors_ahead ~platform ~ahead env (List.map top order))
+    | i :: rest ->
+        run ~known:(Option.value known ~default:[]) i;
+        run_all ?known rest
+  in
   let attempt i =
     match needs i with
-    | order, None -> List.iter run order
+    | order, None -> run_all order
     | _, Some (_, j, _) when hoisted nodes.(i) <> [] -> waiting := (j, i) :: !waiting
     | _, Some (x, j, via) -> too_early i x j via
   in

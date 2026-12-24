@@ -5605,6 +5605,26 @@ last
     [(Err why)         (Err why)]))
 (map first-of [(parse 0) (parse 1) (parse 2) (parse 3)])
 
+;;; file: functions-that-call-each-other-have-each-others-errors
+(fn even [n] (if (= n 0) (Ok "even") (if (< n 0) (Err "negative") (odd (- n 1)))))
+(fn odd [n] (if (= n 0) (Err 1) (even (- n 1))))
+[(even 4) (even 3) (even -1) (odd 4)]
+;; Of three, one gives an error of a type defined further down.
+(fn one [n] (if (= n 0) (Err "zero") (two n)))
+(fn two [n]
+  (match n
+    [1 (Err (Bad n))]
+    [_ (with [m (three (- n 1))] [Ok (Ok (+ m 1))] [(Err why) (Err why)])]))
+(fn three [n] (if (= n 1) (Err 7) (if (< n 4) (Ok n) (one (- n 1)))))
+(enum Problem (Bad Int))
+(fn say [n]
+  (match (one n)
+    [(Ok m)         (str "ok " m)]
+    [(Err why::Int) (str "number " why)]
+    [(Err (Bad m))  (str "bad " m)]
+    [(Err why)      why]))
+(map say [0 1 2 5])
+
 ;;; run: a-task-fails-with-a-file-or-an-http-error
 settings.vas
 ;;;; file: settings.vas

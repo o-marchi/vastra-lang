@@ -2957,6 +2957,12 @@
     "stderr": "",
     "stdout": "steps : Int\nrest-of : (Fn! Int Int)\nwalk : (Fn! Int Int)\n3 : Int\n3 : Int\n"
   },
+  "functions-that-call-each-other-have-each-others-errors": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "odd : (Fn Int (Result String Int|String))\neven : (Fn Int (Result String Int|String))\n[(Ok \"even\") (Err 1) (Err \"negative\") (Err 1)] : [(Result String Int|String)]\ntype Problem\nthree : (Fn Int (Result Int Int|Problem|String))\ntwo : (Fn Int (Result Int Int|Problem|String))\none : (Fn Int (Result Int Int|Problem|String))\nsay : (Fn Int String)\n[\"zero\" \"bad 1\" \"number 7\" \"ok 4\"] : [String]\n"
+  },
   "functions-that-call-each-other-last-repeat-without-limit": {
     "exit": 0,
     "mode": "run",

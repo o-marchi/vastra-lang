@@ -167,6 +167,9 @@ and held = Z.t * string option
 exception Unify of unify_error
 exception More_errors
 
+(* A function used above its definition, whose type has errors that its uses don't. *)
+exception More_ahead of string * scheme
+
 (* Where code is, for what may change the file's names: the top level
    (the file, a handler, the prompt), a macro, or a function, named or not,
    at a point that runs when its task runs (after an @) or when it is called. *)
@@ -269,9 +272,10 @@ type checker = {
   mutable trail : (int * var_state) list;
   mutable weighing : asked list;
   errors : (int, scheme) Hashtbl.t; (* see [with_all_errors] *)
+  trying : bool; (* see [errors_ahead] *)
 }
 
-let checker ?(errors = Hashtbl.create 1) ?platform env =
+let checker ?(errors = Hashtbl.create 1) ?(trying = false) ?platform env =
   {
     platform;
     env;
@@ -312,6 +316,7 @@ let checker ?(errors = Hashtbl.create 1) ?platform env =
     trail = [];
     weighing = [];
     errors;
+    trying;
   }
 
 let later c note = c.later <- note :: c.later
@@ -3870,7 +3875,10 @@ and calls_itself c (name : Ast.binding) self value =
       | Some all when all != inside && List.length (errors_of c all) < 20 ->
           let any = Fun (List.map (fun _ -> fresh c) params, all, fresh c) in
           c.level <- 0;
-          Hashtbl.replace c.errors name.name_span.start (generalize c any);
+          let any = generalize c any in
+          if c.trying && List.mem name.name c.env.waiting then
+            raise (More_ahead (name.name, any));
+          Hashtbl.replace c.errors name.name_span.start any;
           raise More_errors
       | _ -> ())
   | _ -> ());
@@ -4511,13 +4519,18 @@ let unknown c owner constr =
 
 (* A function used above its definition, by a function it uses too (D84):
    until it is defined its type is an unknown, which its uses fix and its
-   definition must fit. *)
-let ahead (env : env) name =
-  let u = Ints.cardinal env.unknowns in
+   definition must fit. [known]: what is known of it already. *)
+let ahead ?(known = { (mono (Gen 0)) with vars = [| None |] }) (env : env) name =
+  let first = Ints.cardinal env.unknowns in
+  let parts = Array.mapi (fun i _ -> Unknown (first + i, name)) known.vars in
+  let add i k unknowns =
+    Ints.add (first + i) (Open (Option.map (map_constr (substitute parts)) k)) unknowns
+  in
+  let all = Array.to_list (Array.mapi add known.vars) in
   {
     env with
-    unknowns = Ints.add u (Open None) env.unknowns;
-    vars = Env.add name (mono (Unknown (u, name))) env.vars;
+    unknowns = List.fold_left (fun unknowns add -> add unknowns) env.unknowns all;
+    vars = Env.add name (mono (substitute parts known.ty)) env.vars;
     waiting = name :: env.waiting;
   }
 
@@ -4812,7 +4825,8 @@ let rec with_all_errors ?(errors = Hashtbl.create 1) code check =
    running it. [use]: how an error names this check, if it fixes a name's
    unknown, and [disputed], the unknowns a file fixes otherwise. Also gives
    the environment with what it fixed. *)
-let rec check_expr ?(general = false) ?(disputed = []) ?opened ~platform ~use env top =
+let rec check_expr ?(general = false) ?(disputed = []) ?opened ?trying ~platform ~use env
+    top =
   let code =
     match top with
     | Ast.Def { value; _ } | Expr value | On { handler = value; _ } -> [ value ]
@@ -4821,7 +4835,7 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~platform ~use en
   in
   let named = ref (Hashtbl.create 1) in
   let checked errors =
-    let c = { (checker ~errors ~platform env) with opened } in
+    let c = { (checker ~errors ?trying ~platform env) with opened } in
     named := c.named;
     check ~general ~use ~disputed c top
   in
@@ -4856,6 +4870,31 @@ let rec check_expr ?(general = false) ?(disputed = []) ?opened ~platform ~use en
                    by
              | _ -> Printf.sprintf "the type of `%s` was fixed %s" name by)
              d) with against = Some (owner, u) })
+
+(* Of functions that use each other, the first is checked before the others are, so its
+   uses don't say every way they can fail. [tops], checked here in their order with
+   [ahead] for the functions each uses above their definitions, tell it: what is known
+   of each. *)
+let rec errors_ahead ?(known = []) ~platform ~ahead env tops =
+  let types = function
+    | Ast.Type { name; params; ctors; shape } -> Some (name, params, ctors, shape)
+    | _ -> None
+  in
+  let check env = function
+    | Ast.Def ({ name; value = { kind = Fn _; _ } as value; _ } as d) as top ->
+        let value = Ast.rename Fun.id ~unseen:true value in
+        let scheme, env =
+          check_expr ~trying:true ~platform ~use:"" (ahead known env top)
+            (Def { d with value })
+        in
+        { env with vars = Env.add name.name scheme env.vars }
+    | _ -> env
+  in
+  match List.fold_left check (define_types env (List.filter_map types tops)) tops with
+  | _ | (exception Diagnostic.Error _) -> known
+  | exception More_ahead (name, type_) ->
+      let known = (name, type_) :: List.remove_assoc name known in
+      errors_ahead ~known ~platform ~ahead env tops
 
 (* The type of a value kept, as *1 is: it holds one of the types it is told. *)
 let kept_as env (s : scheme) =
