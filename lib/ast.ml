@@ -78,8 +78,8 @@ and copy =
 and typed =
   | Untyped
   | Literal of num (* a whole number of this type *)
-  | Use of num list (* a name told types, used at these *)
-  | Generic of int list (* a function told the types of these variables *)
+  | Use of num list * Types.t (* a name told types, used at these; and its type here *)
+  | Generic of int list * Types.t (* a function told the types of these variables *)
   | In_module of string (* a native given the module where it is used *)
   | Told_type of Shape.t (* a native told the written type of what it gives *)
   | Type of Types.t (* any other expression's type, for a printer that needs it *)
@@ -269,7 +269,7 @@ let rec value_of e =
    call that acts, or [always], one that does whatever the function around is given. *)
 let rec acts ?(always = false) e =
   match e.kind with
-  | Await _ | Send _ | Change _ -> true
+  | Run _ | Await _ | Send _ | Change _ -> true
   | Call _ when !(e.acts) = Always || ((not always) && !(e.acts) = When_given) -> true
   | Fn _ -> false
   | _ -> List.exists (acts ~always) (children e)

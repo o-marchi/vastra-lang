@@ -521,6 +521,18 @@
     "stderr": "",
     "stdout": "type Spot\nspot : (Fn Int {:x Int, :y Int})\nreach : (Fn {:x Int, :y Int} Int)\n[0 3000000 24000000 81000000 192000000 375000000 648000000 1029000000 1536000000] : [Int]\ngrow : (Fn {:x Int, :y Int} {:x Int, :y Int})\n[300000000000000000000000000000000000000000 6561000000] : [Int]\n"
   },
+  "a-function-of-any-type-by-another-name": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "describe : (Fn a String)\nshown : (Fn a String)\n[\"(Some 1)\" \"[1]\" \"{:a (Some [])}\"] : [String]\ntools : {:show (Fn a String), :all [(Fn b String)]}\n\"(Some 1)\" : String\n[\"[\\\"a\\\"]\" \"[\\\"a\\\"]\"] : [String]\ntype (Tool a)\ntool : (Tool a)\n\"it is (Some 1.5)\" : String\n\"it is [1]\" : String\npick : (Fn Bool (Fn a String))\n\"any (Some 1)\" : String\nmade : Int\ncounted : (Fn! a a)\nonce : (Fn a String)\n[\"1\" \"a\" \"1\"] : [String]\n"
+  },
+  "a-function-of-any-type-that-counts-too": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "both : (Fn a number String)\nuse : (Fn (Fn! (Option number) number1 a) a)\n\"(Some 1)8\" : String\nwith-count : (Fn number (Fn a String))\n[\"1(Some 1)\" \"[1]1.5\"] : [String]\n"
+  },
   "a-function-only-a-function-written-in-place-calls-goes-into-its-copy": {
     "exit": 0,
     "mode": "file",
@@ -856,6 +868,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "scaled : (Fn [number] number [number])\n[10 20 30] : [Int]\n[3.0 4.0] : [Float]\n"
+  },
+  "a-local-function-of-any-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "describe : (Fn a String)\nuse : (Fn (Fn! (Option number) number1 a) a)\nall : (Fn a [String])\n[\"1(Some 1)\" \"(Some 1)(Some 1)\" \"[1]\" \"(Some \\\"a\\\")\" \"(Some 1)4\" \"[1]5.0\" \"(Some 1)8\" \"(Some 2)\" \"[3]\"] : [String]\n[\"1[\\\"a\\\"]\" \"(Some 1)[\\\"a\\\"]\" \"[1]\" \"(Some \\\"a\\\")\" \"(Some 1)4\" \"[1]5.0\" \"(Some 1)8\" \"(Some 2)\" \"[3]\"] : [String]\n"
   },
   "a-local-function-takes-the-ranges-of-its-calls": {
     "exit": 0,

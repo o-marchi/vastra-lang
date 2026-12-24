@@ -867,7 +867,7 @@ let num c ty : Ast.num =
 let generic c (fn : Ast.expr) ty =
   let vars = told_vars c ty in
   c.generic <- vars @ c.generic;
-  if vars <> [] then fn.typed <- Generic vars
+  if vars <> [] then fn.typed <- Generic (vars, zonk c ty)
 
 (* Hold what a match asks to what is known of its value now: the clauses that
    can still take it, up to one that takes it whatever the rest of it is. The
@@ -1802,22 +1802,26 @@ let lookup c (e : Ast.expr) name =
   let span = e.span in
   (* A generic name is told the number types it is used at; a function's own
      name, inside it, those it was told. *)
-  let use told = if told <> [] then e.typed <- Use told in
+  let use told ty =
+    if told <> [] then e.typed <- Use (told, as_written c (zonk c ty))
+  in
   let generic (s : scheme) =
     let fresh = fresh_vars ~from:name c s in
     let told = List.filteri (fun i _ -> told s.vars.(i)) (Array.to_list fresh) in
-    later c (fun () -> use (List.map (num c) told));
+    let ty = knowns c (substitute fresh s.ty) in
+    later c (fun () -> use (List.map (num c) told) ty);
     Option.iter
       (fun (g, otherwise) ->
         c.telling <- (fresh.(g), knowns c (substitute fresh otherwise), e) :: c.telling)
       s.told;
     let marks t = c.marks <- (e, knowns c (substitute fresh t)) :: c.marks in
     Option.iter marks s.marked;
-    knowns c (substitute fresh s.ty)
+    ty
   in
   match List.assoc_opt name c.locals with
   | Some s when Option.fold c.self ~none:false ~some:(( == ) s) ->
-      later c (fun () -> use (List.map (fun v -> Ast.Hidden v) (told_vars c s.ty)));
+      later c (fun () ->
+          use (List.map (fun v -> Ast.Hidden v) (told_vars c s.ty)) s.ty);
       s.ty
   | Some s ->
       generic s

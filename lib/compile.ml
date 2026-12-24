@@ -39,7 +39,7 @@ let told v = "t" ^ string_of_int v (* a type a generic function is told *)
 (* A function generic over number waits for the types it is used at. *)
 let generic (fn : expr) code =
   match fn.typed with
-  | Generic vars ->
+  | Generic (vars, _) ->
       p
         "(Value.Generic (function [ %s ] -> %s | _ -> Rt.internal \"wrong number of \
          types\"))"
@@ -274,7 +274,6 @@ let needed ?(roots = []) entries =
       | View { place; draw; _ } -> List.iter visit (references place @ references draw)
       (* A definition that runs a task or changes the state runs, even if nothing
          uses its name. *)
-      | Def { name; value = { kind = Run _; _ }; _ } -> visit name.name
       | Def { name; value; _ } when Ast.acts value -> visit name.name
       | _ -> ())
     entries;
@@ -673,7 +672,9 @@ let within_tests (e : expr) xs =
     in
     let compare op b =
       let args = [ { x with kind = Var n }; bound b ] in
-      node (Call { func = node (Var op) (Use [ Known num ]); args }) (Type Types.bool)
+      let t = Types.con (Num.name num) in
+      let typed = Use ([ Known num ], Fun ([ t; t ], Types.bool, Types.plain)) in
+      node (Call { func = node (Var op) typed; args }) (Type Types.bool)
     in
     [ compare "<" 0x1p31; compare ">" (-0x1p31) ]
   in
@@ -1004,10 +1005,10 @@ let unique_vars entries =
           (match e.typed with
           | Type t -> Type (shift t)
           | Literal n -> Literal (num n)
-          | Use ns -> Use (List.map num ns)
-          | Generic vs ->
+          | Use (ns, t) -> Use (List.map num ns, shift t)
+          | Generic (vs, t) ->
               List.iter (fun v -> high := max !high v) vs;
-              Generic (List.map (( + ) k) vs)
+              Generic (List.map (( + ) k) vs, shift t)
           | t -> t)
       in
       List.iter (walk renumber) exprs;
@@ -1017,7 +1018,7 @@ let unique_vars entries =
 (* What the code in [fn] finds: the types it is told too. *)
 let telling (fn : expr) env =
   match fn.typed with
-  | Generic vars -> List.map (fun v -> (hidden v, (told v, RValue))) vars @ env
+  | Generic (vars, _) -> List.map (fun v -> (hidden v, (told v, RValue))) vars @ env
   | _ -> env
 
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
@@ -1804,7 +1805,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
   (* The types a generic name is used at, for a generic function's original,
      which is told them as it runs. *)
   let types env (e : expr) =
-    match e.typed with Use ns -> List.map (num env) ns | _ -> []
+    match e.typed with Use (ns, _) -> List.map (num env) ns | _ -> []
   in
   let at env (e : expr) code =
     match e.typed with
@@ -1891,14 +1892,15 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         in
         let numbers =
           match (use.typed, fn.typed) with
-          | Use ns, Generic vars when List.length ns = List.length vars ->
+          | Use (ns, _), Generic (vars, _) when List.length ns = List.length vars ->
               List.combine vars
                 (List.map type_told ns)
           | _ -> []
         in
         let subst =
           match use.typed with
-          | Type (Fun (ups, ur, _)) when List.length ups = List.length ps ->
+          | (Type (Fun (ups, ur, _)) | Use (_, Fun (ups, ur, _)))
+            when List.length ups = List.length ps ->
               List.fold_left2 bind (bind numbers r (Some ur)) ps
                 (List.map Option.some ups)
           | _ -> numbers
@@ -2773,8 +2775,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (typed_native (unversioned n) xs)
     in
     match (unversioned n, e.typed) with
-    | ("+" | "-" | "*"), Use [ Known t ] -> lambda [ num_rep t; num_rep t ]
-    | ("macro/negate" | "abs"), Use [ Known t ] -> lambda [ num_rep t ]
+    | ("+" | "-" | "*"), Use ([ Known t ], _) -> lambda [ num_rep t; num_rep t ]
+    | ("macro/negate" | "abs"), Use ([ Known t ], _) -> lambda [ num_rep t ]
     | _, Type (Fun (ps, _, _)) when ps <> [] && not (List.mem RValue (List.map rep_of ps))
       ->
         lambda (List.map rep_of ps)
@@ -4936,7 +4938,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           ^ say shown text )
     | (Def { name; _ } | Native { name; _ }) when not (used name.name) ->
         ("", say shown text)
-    | Def { name; value = { kind = Fn l; typed = Generic vars; _ } as value; _ }
+    | Def { name; value = { kind = Fn l; typed = Generic (vars, _); _ } as value; _ }
       when not (is_cell name.name) ->
         (told_function name.name l (List.map told vars) value, say shown text)
     | Def { name; value = { kind = Fn l; _ } as value; _ } when not (is_cell name.name) ->

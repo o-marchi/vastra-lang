@@ -50,12 +50,12 @@ let num span locals : Ast.num -> Ast.num = function
 
 (* The types a generic name is used at. *)
 let types (e : Ast.expr) locals =
-  match e.typed with Use ns -> List.map (num e.span locals) ns | _ -> []
+  match e.typed with Use (ns, _) -> List.map (num e.span locals) ns | _ -> []
 
 (* A function generic over what it is told waits for the types it is used at. *)
 let generic (fn : Ast.expr) locals closure =
   match fn.typed with
-  | Generic vars ->
+  | Generic (vars, _) ->
       Generic
         (fun types -> closure (List.map2 (fun v t -> (told v, Told t)) vars types @ locals))
   | _ -> closure locals

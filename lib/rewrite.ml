@@ -228,7 +228,7 @@ let retyped subst (typed : typed) =
   match typed with
   | Type t -> (Type (with_types subst t) : typed)
   | Literal n -> Literal (told_with subst n)
-  | Use ns -> Use (List.map (told_with subst) ns)
+  | Use (ns, t) -> Use (List.map (told_with subst) ns, with_types subst t)
   | t -> t
 
 (* The clauses of a match on types that take a value of type [value], up to one that
@@ -416,15 +416,17 @@ let rec renamed ?(origin = fun _ _ -> ()) ty env (e : expr) =
       origin e copy;
       copy
 
-(* The types a call of a function with [typed] and [l] gives its variables: a
-   number variable the type its use [f] names, the others from the arguments. *)
+(* What the variables of a function or a value with [typed] are at a use of its name. *)
+let used_at (use : expr) (typed : typed) =
+  match (typed, use.typed) with
+  | Generic (vars, t), Use (ns, u) when List.length ns = List.length vars ->
+      bind_types ~vars:true (List.combine vars (List.map type_told ns)) t u
+  | Type t, Type u -> bind_types ~vars:true [] t u
+  | _ -> []
+
+(* The types a call of a function with [typed] and [l] gives its variables: those of
+   its use [f], then those of the arguments. *)
 let types_of ?result (f : expr) (typed : typed) (l : lambda) (args : expr list) =
-  let numbers =
-    match (f.typed, typed) with
-    | Use ns, Generic vars when List.length ns = List.length vars ->
-        List.combine vars (List.map type_told ns)
-    | _ -> []
-  in
   let params =
     match typed with
     | Type (Fun (ps, _, _)) -> List.map Option.some ps
@@ -432,61 +434,68 @@ let types_of ?result (f : expr) (typed : typed) (l : lambda) (args : expr list) 
   in
   let given (a : expr) =
     match a.typed with
-    | Type t -> Some t
-    | Literal (Known n) | Use [ Known n ] -> Some (Types.con (Num.name n))
+    | Type t | Use (_, t) -> Some t
+    | Literal (Known n) -> Some (Types.con (Num.name n))
     | _ -> None
   in
-  let others =
-    let bind acc p a =
-      match (p, given a) with Some p, Some t -> bind_types ~vars:true acc p t | _ -> acc
-    in
-    if List.length params <> List.length args then []
-    else List.fold_left2 bind [] params args
+  let bind acc p a =
+    match (p, given a) with Some p, Some t -> bind_types ~vars:true acc p t | _ -> acc
+  in
+  let used = used_at f typed in
+  let all =
+    if List.length params <> List.length args then used
+    else List.fold_left2 bind used params args
   in
   (* The call's own type fixes what the arguments don't, such as a map's keys
      it gives back. *)
-  let others =
-    let gives = match typed with Type (Fun (_, r, _)) -> Some r | _ -> given l.body in
-    match (gives, Option.bind result given) with
-    | Some r, Some t -> bind_types ~vars:true others r t
-    | _ -> others
-  in
-  numbers @ List.filter (fun (v, _) -> not (List.mem_assoc v numbers)) others
+  let gives = match typed with Type (Fun (_, r, _)) -> Some r | _ -> given l.body in
+  Option.fold result ~none:all ~some:(bind all gives)
 
-(* A function a let names that is told types is one function at each set of
-   them it is used at, whose literals, arithmetic and matches know them. *)
+(* Whether [v], of type [t], is written once for each set of types it is used at: it may
+   hold a function of any type, and to make it again changes nothing. *)
+let by_use (v : expr) t =
+  let rec data (e : expr) =
+    match e.kind with
+    | Fn _ -> false
+    | Var n -> Analyze.is_upper n
+    | _ -> List.for_all data (Ast.children e)
+  in
+  has_var t && not (data v || Ast.acts v)
+
+(* A let of a function of any type, or of a value that holds one, is a let for each set
+   of types it is used at: what the function prints and compares, its literals,
+   arithmetic and matches, know them. *)
 let rec local_types (e : expr) =
   let e = map_children local_types e in
-  let rec uses n (e : expr) =
-    (match (e.kind, e.typed) with Var m, Use ns when m = n -> [ ns ] | _ -> [])
-    @ List.concat_map (uses n) (Ast.children e)
-  in
   match e.kind with
-  | Let
-      ({ bindings = [ (b, ({ kind = Fn _; typed = Generic vars; _ } as fn)) ]; body; _ }
-       as l) -> (
-      let at ?(env = []) ns =
-        let types = List.combine vars (List.map type_told ns) in
-        { (renamed (retyped types) env fn) with typed = Untyped }
+  | Let ({ bindings = [ (b, v) ]; body; _ } as l) ->
+      let rec elsewhere t (e : expr) =
+        (match (e.kind, e.typed) with Var n, Type u -> n = b.name && u <> t | _ -> false)
+        || List.exists (elsewhere t) (Ast.children e)
       in
-      match List.sort_uniq compare (uses b.name body) with
-      | [ ns ] when List.length ns = List.length vars ->
-          { e with kind = Let { l with bindings = [ (b, at ns) ] } }
-      | _ :: _ as sets when List.for_all (fun ns -> List.length ns = List.length vars) sets
-        ->
-          let named = List.map (fun ns -> (ns, made_name b.name)) sets in
-          let var n (v : expr) = { v with kind = Var n; typed = Untyped } in
-          let used (v : expr) =
-            match v.typed with Use ns -> var (List.assoc ns named) v | _ -> v
-          in
-          let_ ~how:l.how
-            (List.map
-               (fun (ns, n) -> (binding_of fn n, at ~env:[ (b.name, var n) ] ns))
-               named)
-            (renamed Fun.id [ (b.name, used) ] body)
-      (* One nothing uses is never told, so there is nothing to write. *)
-      | [] when not (List.mem b.name (free body)) -> body
-      | _ -> e)
+      let told, splits =
+        match (v.kind, v.typed) with
+        | Fn _, Generic _ -> (true, true)
+        | _, Type t -> (false, by_use v t && elsewhere t body)
+        | _ -> (false, false)
+      in
+      if not splits then e
+      else
+        let made = ref [] in
+        let untold (e : expr) = if told then { e with typed = Untyped } else e in
+        let named n (use : expr) = untold { use with kind = Var n } in
+        let used (use : expr) =
+          let types = List.sort compare (used_at use v.typed) in
+          if not (List.mem_assoc types !made) then
+            made := (types, made_name b.name) :: !made;
+          named (List.assoc types !made) use
+        in
+        let body = renamed Fun.id [ (b.name, used) ] body in
+        let copy (types, n) =
+          (binding_of v n, untold (renamed (retyped types) [ (b.name, named n) ] v))
+        in
+        (* One nothing uses is never told, so there is nothing to write. *)
+        if !made = [] then body else let_ ~how:l.how (List.rev_map copy !made) body
   | _ -> e
 
 (* The calls to each name, and the names used other than called. *)
@@ -631,7 +640,7 @@ let rec inline small stack scope (e : expr) =
              (* a function generic over numbers needs the types of this use *)
              &&
              match (typed, func.typed) with
-             | Generic vars, Use ns -> List.length vars = List.length ns
+             | Generic (vars, _), Use (ns, _) -> List.length vars = List.length ns
              | Generic _, _ -> false
              | _ -> true ->
           let bs, body = called (retyped (types_of ~result:e func typed l args)) l args in

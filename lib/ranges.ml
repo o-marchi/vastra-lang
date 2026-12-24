@@ -87,7 +87,7 @@ let fixed_type t =
 let type_of (e : expr) =
   match e.typed with
   | Type t -> Some t
-  | Literal (Known n) | Use [ Known n ] -> Some (Types.con (Num.name n))
+  | Literal (Known n) | Use ([ Known n ], _) -> Some (Types.con (Num.name n))
   | _ -> None
 
 let named t = match t with Some (Types.Con (c, _)) -> c | _ -> ""
@@ -176,7 +176,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   List.iter
     (fun (top, _, _) ->
       match top with
-      | Def { name; value = { kind = Fn _; typed = Generic (_ :: _ as vs); _ }; _ }
+      | Def { name; value = { kind = Fn _; typed = Generic ((_ :: _ as vs), _); _ }; _ }
         when not (cell name.name) ->
           Hashtbl.replace generic name.name vs
       | _ -> ())
@@ -185,7 +185,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   let rec walk (e : expr) =
     (match e.kind with
     | Var n when Hashtbl.mem generic n ->
-        Hashtbl.add used n (match e.typed with Use ns -> Some ns | _ -> None)
+        Hashtbl.add used n (match e.typed with Use (ns, _) -> Some ns | _ -> None)
     | _ -> ());
     List.iter walk (Ast.children e)
   in
@@ -219,7 +219,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
       | t -> t
     in
     match e.typed with
-    | Literal (Hidden v) | Use [ Hidden v ] -> Hashtbl.find_opt told v
+    | Literal (Hidden v) | Use ([ Hidden v ], _) -> Hashtbl.find_opt told v
     | _ -> Option.map (Types.map_type at) (type_of e)
   in
   (* The fields of maps defined at the top, as written: (get ambient :r) is 0.35. *)

@@ -780,35 +780,30 @@ let program ~show ?(typed = []) ?entry path source =
   if !live_page then List.iter (fun (n, _, _) -> if Hashtbl.mem own n then Hashtbl.replace bouncy n ()) functions;
   let written = Hashtbl.create 64 in
   List.iter (fun (n, _, _) -> Hashtbl.replace written n ()) functions;
-  (* A function generic over number gets a copy per number types it is used at. *)
+  (* A function of any type, or a value that holds one, gets a copy per types it is used
+     at, so its body knows its numbers, and how to print or compare what it is given:
+     the variables it is told, its type and what it is. *)
   let generics = Hashtbl.create 16 in
   List.iter
     (fun (top, _, _) ->
       match top with
-      | Def { name; value = { kind = Fn l; typed = Generic vars; _ }; _ } -> Hashtbl.replace generics name.name (vars, l)
-      | _ -> ())
-    entries;
-  (* So does a function generic over other types, per the types it is called
-     with, so its body knows how to print or compare what it is given. *)
-  let poly = Hashtbl.create 16 in
-  List.iter
-    (fun (top, _, _) ->
-      match top with
-      | Def { name; value = { kind = Fn l; typed = Type (Fun _ as t); _ }; _ }
-        when has_var t && Hashtbl.find_opt how name.name <> Some Compile.Cell ->
-          Hashtbl.replace poly name.name (t, l)
+      | Def { name = { name; _ }; value = { typed = Generic (vars, t); _ } as v; _ } ->
+          Hashtbl.replace generics name (vars, t, v)
+      | Def { name = { name; _ }; value = { typed = Type t; _ } as v; _ }
+        when by_use v t && not (cell name) ->
+          Hashtbl.replace generics name ([], t, v)
       | _ -> ())
     entries;
   (* While a copy is printed, the types of its variables. *)
   let copying = ref [] and copies = Hashtbl.create 16 and wanted = Queue.create () in
-  let resolve n = match retyped !copying (Use [ n ]) with Use [ n ] -> n | _ -> n in
+  let resolve n = match retyped !copying (Literal n) with Literal n -> n | _ -> n in
   let def_name n = if Hashtbl.mem own n then own_js n else internal n in
   let needed = Hashtbl.create 64 in
   let global n =
     match unversioned n with
     (* At a page's prompt, the values given last, which the page keeps. *)
     | ("*1" | "*2" | "*3") as r -> p "$[%s]" (js_string r)
-    | _ when Hashtbl.mem generics n || Hashtbl.mem poly n ->
+    | _ when Hashtbl.mem generics n ->
         fail ("generic " ^ n ^ " used without its types")
     | _ -> Hashtbl.replace needed n (); reach n (def_name n)
   in
@@ -875,31 +870,24 @@ let program ~show ?(typed = []) ?entry path source =
   in
   (* What the checker found an expression to be; a generic function's copy
      knows its number types. *)
+  let concrete =
+    let known v = Option.value (List.assoc_opt v !copying) ~default:(Types.Var v) in
+    Types.map_type (function Types.Var v -> known v | t -> t)
+  in
   let type_of (e : expr) =
-    let concrete = Types.map_type (function Types.Var v as t -> Option.value (List.assoc_opt v !copying) ~default:t | t -> t) in
     match e.typed with
-    | Type t -> Some (concrete t)
-    | Literal t | Use [ t ] -> (match resolve t with Known n -> Some (Types.con (Num.name n)) | _ -> None)
+    | Type t | Use (_, t) -> Some (concrete t)
+    | Literal t -> (
+        match resolve t with Known n -> Some (Types.con (Num.name n)) | _ -> None)
     | _ -> None
   in
   let named t = match t with Some (Types.Con (c, _)) -> c | _ -> "" in
-  (* A function's parameter types, as its body uses them. *)
-  let params_of n =
-    match Hashtbl.find_opt poly n with
-    | Some (Types.Fun (ps, _, _), _) -> List.map Option.some ps
-    | _ ->
-        let l = snd (Hashtbl.find generics n) in
-        List.map (fun (b : binding) -> find_var b.name l.body) l.params
-  in
   (* The copy of [n] for this use: number types as the checker told them, the rest
-     from the arguments [xs], or from the type of [f] when it is used as a value. *)
+     from the type of [f], or from the arguments [xs] of its call. *)
   let subst_for n (f : expr) xs =
-    let numbers =
-      match (f.typed, Hashtbl.find_opt generics n) with
-      | Use ns, Some (vars, _) ->
-          List.combine vars
-            (List.map (fun t -> match resolve t with Hidden _ -> fail ("types of " ^ n) | t -> type_told t) ns)
-      | _ -> []
+    let vars, t, _ = Hashtbl.find generics n in
+    let known t =
+      match resolve t with Hidden _ -> fail ("types of " ^ n) | t -> type_told t
     in
     (* None is an Option all the same where nothing says what of. *)
     let bind acc p t =
@@ -907,29 +895,26 @@ let program ~show ?(typed = []) ?entry path source =
       bind_types ~vars:true acc p unsaid
       |> List.filter (fun (_, t) -> t <> Types.Gen 0)
     in
-    let others =
-      match (xs, Hashtbl.find_opt poly n) with
-      | None, Some (t, _) -> Option.fold (type_of f) ~none:[] ~some:(bind [] t)
-      | Some xs, _ ->
-          let params = params_of n in
-          if List.length params <> List.length xs then []
-          else
-            List.fold_left2
-              (fun acc p (x : expr) ->
-                match (p, type_of x) with Some p, Some t -> bind acc p t | _ -> acc)
-              [] params xs
-      | None, None -> []
+    let numbers =
+      match f.typed with Use (ns, _) -> List.combine vars (List.map known ns) | _ -> []
     in
-    numbers @ List.filter (fun (v, _) -> not (List.mem_assoc v numbers)) others
+    let given acc p x = Option.fold (type_of x) ~none:acc ~some:(bind acc p) in
+    let used = given numbers t f in
+    match (t, xs) with
+    | Types.Fun (ps, _, _), Some xs when List.length ps = List.length xs ->
+        List.fold_left2 given used ps xs
+    | _ -> used
   in
   let copy_for n f xs = instance n (subst_for n f xs) in
   (* An operator on Ints goes through the runtime, which turns to BigInt past 2^53. *)
   let on_ints (f : expr) =
-    match f.typed with Use (t :: _) -> resolve t = Known Num.Int | _ -> false
+    match f.typed with Use (t :: _, _) -> resolve t = Known Num.Int | _ -> false
   in
   (* The fixed width an operator works at: its bits are a JavaScript number's. *)
   let fixed_of (f : expr) =
-    match f.typed with Use (t :: _) -> (match resolve t with Known (Num.Fixed x) -> Some x | _ -> None) | _ -> None
+    match f.typed with
+    | Use (t :: _, _) -> (match resolve t with Known (Num.Fixed x) -> Some x | _ -> None)
+    | _ -> None
   in
   (* [code], kept to the bits of [fx], as JavaScript's 32-bit operations leave it. *)
   let wrapped fx (code, prec) =
@@ -1266,10 +1251,10 @@ let program ~show ?(typed = []) ?entry path source =
         in
         let arg dots = dots ^ snd (bind env "a") in
         let args = in_function (fun () -> String.concat ", " (List.map arg dots)) in
-        let copied = Hashtbl.mem generics n || Hashtbl.mem poly n in
+        let copied = Hashtbl.mem generics n in
         let f = if copied then reach n (copy_for n e None) else value_of n in
         (p "(%s) => () => %s(%s)" args f args, arrow)
-    | Var n when Hashtbl.mem generics n || Hashtbl.mem poly n -> (reach n (copy_for n e None), atom)
+    | Var n when Hashtbl.mem generics n -> (reach n (copy_for n e None), atom)
     | Var (("+" | "-" | "*") as n) when on_ints e -> (native (int_op n), atom)
     | Var "/" -> (native "divide", atom)
     (* A native told the type it gives, as a value: it is given the type first,
@@ -1285,25 +1270,7 @@ let program ~show ?(typed = []) ?entry path source =
             let _, b = bind env "b" in
             (p "(%s, %s) => %s %s %s" a b a op b, arrow)
         | None -> (
-            let fn_type =
-              match (type_of e, e.typed) with
-              | Some (Types.Fun _ as t), _ -> Some t
-              | _, Use ns -> (
-                  let known t = match resolve t with Hidden _ -> None | t -> Some (type_told t) in
-                  match (Infer.Env.find_opt n s.state.env.vars, List.map known ns) with
-                  (* Told its number variables only, in order; the others stay. *)
-                  | Some scheme, ts when List.for_all Option.is_some ts
-                                         && List.length ts = List.length (List.filter Types.told (Array.to_list scheme.vars)) ->
-                      let rec fill i ts =
-                        if i = Array.length scheme.vars then []
-                        else if Types.told scheme.vars.(i) then List.hd ts :: fill (i + 1) (List.tl ts)
-                        else Types.Gen i :: fill (i + 1) ts
-                      in
-                      Some (given (fill 0 (List.map Option.get ts)) scheme.ty)
-                  | _ -> None)
-              | _ -> None
-            in
-            match fn_type with
+            match type_of e with
             (* A native given as a value: a function that calls it as a call is
                written, with the types it is used at. *)
             | Some (Types.Fun (params, _, _)) when Hashtbl.mem natives_of_program n && not (gives_task n) ->
@@ -1606,7 +1573,8 @@ let program ~show ?(typed = []) ?entry path source =
         (p "%s %s 1" (go ~level:add x) (if n = "inc" then "+" else "-"), add)
     | ("inc" | "dec"), [ x ] when named (type_of x) = "Int" -> (p "%s(%s, 1)" (native (if n = "inc" then "add" else "sub")) (go x), call)
     | ("inc" | "dec"), [ x ] when named (type_of x) = "Float" -> (p "%s %s 1" (go ~level:add x) (if n = "inc" then "+" else "-"), add)
-    | _ when Hashtbl.mem generics n || Hashtbl.mem poly n -> (layout (reach n (copy_for n f (Some xs)) ^ "(") (args xs) ")", call)
+    | _ when Hashtbl.mem generics n ->
+        (layout (reach n (copy_for n f (Some xs)) ^ "(") (args xs) ")", call)
     | ("+" | "-"), [ a; b ] when fixed_of f <> None ->
         wrapped (Option.get (fixed_of f)) (p "%s %s %s" (go ~level:add a) n (go ~level:(add + 1) b), add)
     | "*", [ a; b ] when fixed_of f <> None ->
@@ -2037,7 +2005,7 @@ let program ~show ?(typed = []) ?entry path source =
     let params = List.map (fun (b : binding) -> List.assoc b.name inner) l.params in
     (* A generic loop is printed for the types of this call. *)
     let saved = !copying in
-    if Hashtbl.mem generics f || Hashtbl.mem poly f then copying := subst_for f func (Some args);
+    if Hashtbl.mem generics f then copying := subst_for f func (Some args);
     let printed =
       versioned f l params inner (fun () ->
           p "%s: for (;;) {\n%s\n}" (def_name f) (block (stmts ~tail:(f, params) ?scalar inner l.body ret)))
@@ -2218,7 +2186,7 @@ let program ~show ?(typed = []) ?entry path source =
                 List.rev ((kind ^ " " ^ last) :: before)
             | _ -> p "let %s;" n :: lines)
       | Def { name; _ } when not ((!live_page && Hashtbl.mem own name.name) || used name.name) -> ()
-      | Def { name; _ } when Hashtbl.mem generics name.name || Hashtbl.mem poly name.name ->
+      | Def { name; _ } when Hashtbl.mem generics name.name ->
           let copies () =
             String.concat "\n" (List.rev (Hashtbl.find_all made name.name))
           in
@@ -2363,17 +2331,14 @@ let program ~show ?(typed = []) ?entry path source =
   (* Copies of generic functions, as their uses asked for them. *)
   while not (Queue.is_empty wanted) do
     let n, subst, js = Queue.pop wanted in
-    let l = match Hashtbl.find_opt generics n with Some (_, l) -> l | None -> snd (Hashtbl.find poly n) in
-    let l =
-      if not (asks l.body) then l
-      else
-        match renamed (retyped subst) [] (Ast.fresh l.body.span (Fn l)) with
-        | { kind = Fn l; _ } -> l
-        | _ -> l
-    in
+    let _, _, v = Hashtbl.find generics n in
+    let v = if asks v then renamed (retyped subst) [] v else v in
     copying := subst;
     mine := Hashtbl.mem own n;
-    Hashtbl.add made n (function_ ~env:[] ~task:(gives_task n) ~self:n js l);
+    Hashtbl.add made n
+      (match v.kind with
+      | Fn l -> function_ ~env:[] ~task:(gives_task n) ~self:n js l
+      | _ -> declare "const" js (fst (expr [] v)));
     copying := []
   done;
   mine := true;

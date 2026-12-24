@@ -3346,6 +3346,48 @@ cond
 (sum-to 100)
 (sum-to (to-u8 30))
 
+;;; file: a-function-of-any-type-by-another-name
+; What it prints is of a type known only where it is used: also by another name, held
+; in a map, a vector or a constructor, and given back by a function.
+(fn describe [x] (str x))
+(let shown describe)
+[(shown (Some 1)) (shown [1]) (shown {:a (Some [])})]
+(let tools {:show describe :all [describe describe]})
+((:show tools) (Some 1))
+(map #(% ["a"]) (:all tools))
+(enum (Tool a) (Tool String (Fn a String)))
+(let tool (Tool "it is " describe))
+(match tool [(Tool name f) (str name (f (Some 1.5)))])
+(match tool [(Tool name f) (str name (f [1]))])
+(fn pick [first?] (if first? describe #(str "any " %)))
+((pick false) (Some 1))
+; One that a call gives, which acts, is still made once.
+(let made 0)
+(fn counted [f] (set! made (inc made)) f)
+(let once (counted describe))
+[(once 1) (once "a") (str made)]
+
+;;; file: a-function-of-any-type-that-counts-too
+; One told its number type, given as a value or giving a function back.
+(fn both [x n] (str x (+ n n)))
+(fn use [f] (f (Some 1) 4))
+(use both)
+(fn with-count [n] (if (> n 1) #(str % n) #(str n %)))
+[((with-count 1) (Some 1)) ((with-count 1.5) [1])]
+
+;;; file: a-local-function-of-any-type
+(fn describe [x] (str x))
+(fn use [f] (f (Some 1) 4))
+(fn all [y]
+  (let one (fn [x] (str x y)))
+  (let two describe)
+  (let both (fn [x n] (str x (+ n n))))
+  (let kept {:f describe})
+  [(one 1) (one (Some 1)) (two [1]) (two (Some "a")) (both (Some 1) 2) (both [1] 2.5)
+   (use both) ((:f kept) (Some 2)) ((:f kept) [3])])
+(all (Some 1))
+(all ["a"])
+
 ;;; file: c-hash-and-random-numbers
 ;; A game's hash and random numbers, written in C, whose results match C's.
 ;; C's (uint32_t)x of a negative int is what to-u32 does.
