@@ -1516,14 +1516,18 @@ let program ~show ?(typed = []) ?entry path source =
       match t with
       | Types.Con (k, []) when unversioned k = "vastra.js/Value" -> Some "true"
       | Con (k, []) when unversioned k = "vastra.json/Json" -> Some "\"Json\""
-      | Con ("Option", [ t ]) -> outside t
-      | Con (("Vector" | "Buffer"), t :: _) -> Option.map (p "[%s]") (outside t)
+      | Con (("Option" | "Vector" | "Buffer"), t :: _) ->
+          Option.map (p "[%s]") (outside t)
       | Record row ->
           let rec fields = function
             | Types.Row_extend (k, t, rest) -> (k, t) :: fields rest
             | _ -> []
           in
-          let field (k, t) = Option.map (p "%s: %s" (js_string k)) (outside t) in
+          let field (k, t) =
+            match outside t with
+            | None when k <> "tag" -> None
+            | raw -> Some (p "%s: %s" (js_string k) (Option.value raw ~default:"false"))
+          in
           (match List.filter_map field (fields row) with
           | [] -> None
           | raw -> Some (p "{ %s }" (String.concat ", " raw)))
@@ -1727,7 +1731,10 @@ let program ~show ?(typed = []) ?entry path source =
     | "vastra.js/value", [ x ] -> js_value x
     | "vastra.js/to-json", [ x ] -> (p "%s(%s)" (native "json") (go x), call)
     | "vastra.js/set*", _ -> (layout (value_of n ^ "(") (reaching xs) ")", call)
-    | "vastra.js/reply", [ x ] -> expr env x
+    | "vastra.js/reply", [ x ] -> (
+        match type_of x with
+        | Some (Con ("Task", _)) -> (p "%s(%s)" (native "tail") (go x), call)
+        | _ -> (p "[%s]" (fst (js_value x)), atom))
     | "#settled", [ f ] -> (p "%s(%s)" (native "settled") (go f), call)
     | "#spare", [ b ] -> (p "%s(%s)" (native "spare") (go b), call)
     | "repeat", [ n; x ] -> (p "new Array(Math.max(0, %s)).fill(%s)" (go n) (go x), call)

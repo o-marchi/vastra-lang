@@ -319,6 +319,11 @@ check("it imports ES modules; calls are decoded by their let's type, and fail th
   "can't give JavaScript 1234571593826670369, too big for a JavaScript number: " +
     "give it as text, with (str id)",
   'unexpected value: expected a whole number, found "1"',
+  '{"tag":"lisp","pet":{"tag":null}} JString',
+  '[{"tag":"n","day":1},{"tag":"n","day":2}]',
+  "a function given back: 9",
+  "waited, then 1",
+  "waited, then 2",
   "zoomed to 2.5",
   'expected a number, found "big"',
   "",

@@ -1,6 +1,7 @@
 (ns node
   (:target :js)
   (:require [vastra.js :as js]
+            [vastra.clock :as clock]
             [vastra.console :as console])
   (:import [greet "greeter"] [shapes "./shapes.mjs"]
            JSON Math Date Promise BigInt undefined Nowhere globalThis))
@@ -125,6 +126,29 @@
     [Ok        @(say "not reached")]
     [(Err why) @(problem why)]))
 
+; A map goes as an object, its key tag too, which constructors have. What a
+; callback gives goes as it is by its type, and the task it gives runs.
+(fn tagged [n] {:tag "n" :day (js/value n)})
+(fn slowly [n] @(clock/sleep 0.01) @(say (str "waited, then " n)))
+
+(fn gives []
+  (with [post::String        @(JSON.stringify {:tag "lisp" :pet (Some {:tag None})})
+        read::{:tag String} @(JSON.parse "{\"tag\":\"JString\"}")
+        _                   @(say (str post " " (:tag read)))
+        numbers             @(JSON.parse "[1,2]")
+        tags                @(numbers.map (js/callback tagged [n::Int] [(Err _) unit]))
+        text::String        @(JSON.stringify tags)
+        _                   @(say text)
+        max                 @Math.max
+        functions           @(numbers.map (js/callback (fn [_] max) [n::js/Value]))
+        largest             @(functions.at 0)
+        nine::Int           @(largest.call largest 3 9)
+        _                   @(say (str "a function given back: " nine))
+        slow                (js/callback slowly [n::Int] [(Err why) @(say why)])
+        _                   @(numbers.forEach slow)]
+    [Ok        @(clock/sleep 0.05)]
+    [(Err why) @(problem why)]))
+
 ; JavaScript calls what the program sets, and its handlers take the messages.
 (enum Message (Zoomed Float))
 
@@ -144,4 +168,5 @@
 @(handles)
 @(nothing)
 @(main)
+@(gives)
 @(zooms)
