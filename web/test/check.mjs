@@ -191,7 +191,7 @@ await until(async () => (await told()).length === 5);
 check("a request decodes its body, or fails in one of three ways", await told(), [
   "Madam Ada, Madam Grace, Sir Edsger",
   'unexpected answer: in [1].gender: expected "female" or "male", found "f"',
-  "unexpected answer: not JSON: expected a JSON value at character 1",
+  "unexpected answer: not JSON: expected a JSON value at line 1, character 1",
   "the server answered 404: File not found",
   "200 no-store hello",
 ]);
@@ -215,7 +215,7 @@ twice.close();
 check("they give what the page's do, and fail the same ways", ran.stdout.split("\n"), [
   "Ada, Grace, Edsger",
   'unexpected answer: in [1].gender: expected "female" or "male", found "f"',
-  "unexpected answer: not JSON: expected a JSON value at character 1",
+  "unexpected answer: not JSON: expected a JSON value at line 1, character 1",
   "the server answered 404: File not found",
   "200 no-store hello",
   "200 one, two twice",

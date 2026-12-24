@@ -2549,6 +2549,12 @@
     "stderr": "type error: `+` takes a number, and this is a String\n --> both-clauses-of-a-platform-are-checked.vas:1:33\n  |\n1 | (platform [:native 1] [:js (+ 1 \"one\")])\n  |                               - ^^^^^ a String\n  |                               a number\n  = in argument 2 of `+`\n",
     "stdout": ""
   },
+  "broken-json-names-the-line-and-the-character": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module d\n(Err \"expected ] at line 3, character 2\") : (Result json/Json String)\n(Err \"expected } at line 1, character 19\") : (Result json/Json String)\n(Err \"expected a JSON value at line 3, character 2\") : (Result json/Json String)\n(Err \"invalid number at line 2, character 2\") : (Result json/Json String)\n(Err \"unexpected text after the JSON value at line 3, character 1\") : (Result json/Json String)\n(Err \"invalid escape at line 2, character 4\") : (Result json/Json String)\n(Err \"invalid escape at line 2, character 4\") : (Result json/Json String)\n(Err \"unterminated string at line 2, character 3\") : (Result json/Json String)\n(Err \"expected a JSON value at line 1, character 1\") : (Result json/Json String)\n"
+  },
   "buffer-copies-what-something-else-holds": {
     "exit": 0,
     "mode": "file",
@@ -3387,19 +3393,19 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module d\n(Ok (json/JObject [{:key \"name\", :value (json/JString \"Ana\")} {:key \"age\", :value (json/JNumber 30.0)} {:key \"tags\", :value (json/JArray [(json/JString \"a\") (json/JString \"b\")])} {:key \"pet\", :value json/JNull}])) : (Result json/Json String)\n(Err \"expected a JSON value at character 7\") : (Result json/Json String)\n(Err \"expected a JSON value at character 1\") : (Result json/Json String)\n"
+    "stdout": "module d\n(Ok (json/JObject [{:key \"name\", :value (json/JString \"Ana\")} {:key \"age\", :value (json/JNumber 30.0)} {:key \"tags\", :value (json/JArray [(json/JString \"a\") (json/JString \"b\")])} {:key \"pet\", :value json/JNull}])) : (Result json/Json String)\n(Err \"expected a JSON value at line 1, character 7\") : (Result json/Json String)\n(Err \"expected a JSON value at line 1, character 1\") : (Result json/Json String)\n"
   },
   "json-keeps-every-digit-of-a-whole-number": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module posts\ntype Post\npost : (Fn String String)\n\"{:id 1234567890123456789, :likes None}\" : String\n\"{:id -9007199254740993, :likes (Some 9007199254740992)}\" : String\n\"{:id 9007199254740991, :likes None}\" : String\n\"in id: expected a whole number, found a number\" : String\n\"invalid number at character 28\" : String\nids : (Result json/Json String)\n(Ok (json/JArray [(json/JNumber 9007199254740991) (json/JBigInt 9007199254740992) (json/JNumber 1.5) (json/JNumber 1e+25)])) : (Result json/Json String)\n(Ok \"[9007199254740991,9007199254740992,1.5,1e+25]\") : (Result String String)\nfalse : Bool\nid : (Fn json/Json String)\n(Ok \"1234567890123456789\") : (Result String String)\n"
+    "stdout": "module posts\ntype Post\npost : (Fn String String)\n\"{:id 1234567890123456789, :likes None}\" : String\n\"{:id -9007199254740993, :likes (Some 9007199254740992)}\" : String\n\"{:id 9007199254740991, :likes None}\" : String\n\"in id: expected a whole number, found a number\" : String\n\"invalid number at line 1, character 8\" : String\nids : (Result json/Json String)\n(Ok (json/JArray [(json/JNumber 9007199254740991) (json/JBigInt 9007199254740992) (json/JNumber 1.5) (json/JNumber 1e+25)])) : (Result json/Json String)\n(Ok \"[9007199254740991,9007199254740992,1.5,1e+25]\") : (Result String String)\nfalse : Bool\nid : (Fn json/Json String)\n(Ok \"1234567890123456789\") : (Result String String)\n"
   },
   "json-unicode-escapes": {
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module j\n(Ok (json/JString \"é 😀\")) : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at character 4\") : (Result json/Json String)\n"
+    "stdout": "module j\n(Ok (json/JString \"é 😀\")) : (Result json/Json String)\n(Err \"invalid \\\\u escape at line 1, character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at line 1, character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at line 1, character 4\") : (Result json/Json String)\n(Err \"invalid \\\\u escape at line 1, character 4\") : (Result json/Json String)\n"
   },
   "key-and-key-with-question-mark-in-one-map": {
     "exit": 1,
@@ -5841,7 +5847,7 @@
     "exit": 0,
     "mode": "file",
     "stderr": "",
-    "stdout": "module people\ndecode : (Fn String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet None} {:name \\\"Cy\\\", :age 9, :pet None}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at character 3\" : String\nread : (Fn String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject [{:key \\\"any\\\", :value (JArray [(JBool true) JNull])}]), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
+    "stdout": "module people\ndecode : (Fn String String)\n\"[{:name \\\"Ada\\\", :age 36, :pet (Some \\\"cat\\\")} {:name \\\"Bo\\\", :age 3, :pet None} {:name \\\"Cy\\\", :age 9, :pet None}]\" : String\n\"in [0].age: expected a whole number, found a number\" : String\n\"in [0]: missing field \\\"age\\\"\" : String\n\"in [0].name: expected a string, found an array\" : String\n\"expected an array, found an object\" : String\n\"not JSON: expected ] at line 1, character 3\" : String\nread : (Fn String String)\n\"{:x 1.0, :y 2.5, :tags [], :raw (JObject [{:key \\\"any\\\", :value (JArray [(JBool true) JNull])}]), :on true}\" : String\n\"in tags[1]: expected a string, found a number\" : String\n\"in on: expected a boolean, found \\\"yes\\\"\" : String\n"
   },
   "written-type-decodes-keys-that-may-be-missing": {
     "exit": 0,

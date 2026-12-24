@@ -32,7 +32,12 @@ let once written =
 let parse text =
   let pos = ref 0 in
   let peek () = if !pos < String.length text then Some text.[!pos] else None in
-  let fail what = raise (Bad (Printf.sprintf "%s at character %d" what (!pos + 1))) in
+  let fail what =
+    let at = min !pos (String.length text) in
+    let line, start, _ = Diagnostic.line_of text at in
+    let character = Diagnostic.char_count text start at + 1 in
+    raise (Bad (Printf.sprintf "%s at line %d, character %d" what line character))
+  in
   let rec blank () =
     match peek () with
     | Some (' ' | '\n' | '\r' | '\t') ->
@@ -107,7 +112,9 @@ let parse text =
                 fail "invalid \\u escape");
               Buffer.add_utf_8_uchar b (Uchar.of_int code);
               go ()
-          | _ -> fail "invalid escape")
+          | _ ->
+              decr pos;
+              fail "invalid escape")
       | Some c ->
           Buffer.add_char b c;
           incr pos;
@@ -191,7 +198,9 @@ let parse text =
         | Some f when Float.abs f >= 0x1p53 && String.for_all digit written ->
             ctor "JBigInt" [ Int (Z.of_string written) ]
         | Some f -> ctor "JNumber" [ Float f ]
-        | None -> fail "invalid number")
+        | None ->
+            pos := start;
+            fail "invalid number")
     | _ -> fail "expected a JSON value"
   in
   match

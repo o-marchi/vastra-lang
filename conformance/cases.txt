@@ -6715,6 +6715,18 @@ clock/now
 (json/parse "[1, 2,")
 (json/parse "not json")
 
+;;; file: broken-json-names-the-line-and-the-character
+(ns d (:require [vastra.json :as json]))
+(json/parse "{\"name\": \"Ana\",\n \"tags\": [\"a\", \"b\"\n \"age\": 30}")
+(json/parse "{\"name\": \"Inês 😀\" \"age\": 30}")
+(json/parse "[1,\n 2,\n\tx]")
+(json/parse "[1,\n 2-3]")
+(json/parse "[1]\n\n[2]")
+(json/parse "[\n\"a\\qb\"]")
+(json/parse "[\n\"a\\")
+(json/parse "[\n\"a")
+(json/parse "")
+
 ;;; file: a-match-on-a-map-makes-a-constructor-that-holds-a-value
 (ns drawing (:require [vastra.json :as json]))
 (enum Shape (Circle Float) (Square Float) Unknown)
