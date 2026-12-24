@@ -1614,14 +1614,19 @@ let program ~show ?(typed = []) ?entry path source =
            and the infinities give 0, and floor stays within whole bounds. *)
         | Call { func = { kind = Var "floor"; _ }; args = [ ({ kind = Var _; _ } as v) ] }, _ ->
             let r = range_of v and lo, hi = Num.range fx and v = go ~level:atom v in
-            let floor = p "Math.floor(%s)" v in
+            let within = r.lo >= Z.to_float lo && not r.nan in
+            let positive = Z.equal lo Z.zero && not within in
+            let whole = p "Math.floor(%s)" v in
+            let sign = if Ranges.maybe_zero r && not positive then " + 0" else "" in
+            let floor = whole ^ sign in
             let past bound infinity = if Float.is_finite infinity then bound else p "(%s === %s ? 0 : %s)" v (js_float infinity) bound in
             let upper =
               if r.hi < Z.to_float hi then floor
               else p "%s >= %s ? %s : %s" v (Z.to_string hi) (past (Z.to_string hi) r.hi) floor
             in
-            if r.lo >= Z.to_float lo && not r.nan then (upper, if upper = floor then call else ternary)
-            else if Z.equal lo Z.zero then (p "%s >= 0 ? %s : 0" v upper, ternary)
+            if positive then (p "%s > 0 ? %s : 0" v upper, ternary)
+            else if within then
+              (upper, if upper <> floor then ternary else if sign = "" then call else add)
             else (p "%s !== %s ? 0 : %s <= %s ? %s : %s" v v v (Z.to_string lo) (past (Z.to_string lo) r.lo) upper, ternary)
         | _, Some (Types.Con ("Float", [])) ->
             let lo, hi = Num.range fx in
@@ -1633,8 +1638,9 @@ let program ~show ?(typed = []) ?entry path source =
         let r = range_of x in
         let whole = match x.kind with Call { func = { kind = Var "floor"; _ }; _ } -> true | _ -> false in
         match () with
-        | () when safe r -> if whole then expr env x else (p "Math.trunc(%s)" (go x), call)
+        | () when safe r && whole && not (Ranges.maybe_zero r) -> expr env x
         | () when int32 r -> (p "%s | 0" (go ~level:(bitor + 1) x), bitor)
+        | () when safe r -> (p "Math.trunc(%s) + 0" (go x), add)
         | () -> (p "%s(%s)" (native "whole-part") (go x), call))
     | "to-int", [ x ] -> expr env x
     | "floor", [ x ] -> (p "Math.floor(%s)" (go x), call)
@@ -1653,7 +1659,12 @@ let program ~show ?(typed = []) ?entry path source =
     | ("+" | "-" | "*"), [ a; b ] when on_ints f ->
         let ra = range_of a and rb = range_of b in
         let r = match n with "+" -> plus ra rb | "-" -> minus ra rb | _ -> times ra rb in
-        if safe ra && safe rb && safe r then binary n (precedence n) xs
+        if safe ra && safe rb && safe r then
+          let code = binary n (precedence n) xs in
+          let square = match (a.kind, b.kind) with Var a, Var b -> a = b | _ -> false in
+          if n = "*" && Ranges.minus_zero ra rb && not square then
+            (p "%s + 0" (paren add code), add)
+          else code
         else (p "%s(%s, %s)" (native (int_op n)) (go a) (go b), call)
     | "/", [ a; b ]
       when Ranges.maybe_zero (range_of a) && Ranges.maybe_zero (range_of b) ->
@@ -1667,11 +1678,16 @@ let program ~show ?(typed = []) ?entry path source =
         binary (if n = "=" then "===" else "!==") eq xs
     | "=", [ a; b ] -> (p "%s(%s, %s)" (native "equal") (go a) (go b), call)
     | "not=", _ -> (p "!%s" (paren unary (native_call env "=" f xs)), unary)
-    | "macro/negate", [ x ] ->
+    | "macro/negate", [ x ] -> (
         (* --x would be a decrement; a fixed width wraps, as -(-128) does in an I8. *)
         let v = go ~level:unary x in
         let negated = ((if String.starts_with ~prefix:"-" v then p "-(%s)" v else "-" ^ v), unary) in
-        Option.fold (fixed_type (type_of x)) ~none:negated ~some:(fun fx -> wrapped fx negated)
+        let r = range_of x in
+        match fixed_type (type_of x) with
+        | Some fx -> wrapped fx negated
+        | None when named (type_of x) <> "Int" || not (Ranges.maybe_zero r) -> negated
+        | None when safe r -> (p "0 - %s" (go ~level:(add + 1) x), add)
+        | None -> (p "%s(0, %s)" (native "sub") (go x), call))
     | "not", [ x ] -> ("!" ^ go ~level:unary x, unary)
     | "to-float", [ x ] when safe (range_of x) || fixed_type (type_of x) <> None -> expr env x
     | "to-float", [ x ] -> (p "Number(%s)" (go x), call)

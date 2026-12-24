@@ -2447,6 +2447,12 @@
     "stderr": "",
     "stdout": "steps : (Fn Float Float Int)\n[21474836471 42949672951 42949672961 -42949672959 -42949672949 1] : [Int]\n4294967316 : Int\n2 : Int\n20 : Int\n"
   },
+  "an-int-is-never-minus-zero": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "zero : Int\nfloat : (Fn integer Float)\nnegated : (Fn number number)\ntimes : (Fn number number number)\n[0.0 0.0 0.0 0.0] : [Float]\n[0.0 0.0 -0.0 -0.0] : [Float]\n[0.0 -3.0] : [Float]\n[0.0 -5.0 -9007199254740992] : [Float]\n[0.0 1.0 0.0] : [Float]\n[0.0 0.0 -1.0 3000000000.0] : [Float]\n[-1.0 0.0 -2.0 3000000000.0] : [Float]\n[0.0 0.0 255.0] : [Float]\n[-1.0 0.0 127.0] : [Float]\n[0.0 0.0 1.0] : [Float]\n"
+  },
   "an-int-masked-by-a-whole-number-is-small": {
     "exit": 0,
     "mode": "file",

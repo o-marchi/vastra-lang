@@ -29,6 +29,11 @@ let widened old r =
 (* Every value is a safe integer: an Int that is a JavaScript number. *)
 let safe r = (not r.nan) && r.lo >= -9007199254740991. && r.hi <= 9007199254740991.
 let maybe_zero r = not (r.lo > 0. || r.hi < 0.)
+
+(* Whether the product of two whole numbers can be -0 as a Float: 0 times one below 0. *)
+let minus_zero a b =
+  (maybe_zero a && b.lo < 0.) || (maybe_zero b && a.lo < 0.)
+
 let int32 r = r.lo > -2147483648. && r.hi < 2147483648.
 
 (* Interval arithmetic. Where infinities meet, or one meets 0, NaN may come. *)

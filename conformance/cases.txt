@@ -2750,6 +2750,23 @@ two
 (left 0 [])
 (to-float (option/or (quot 1 -8) 9))
 
+;;; file: an-int-is-never-minus-zero
+; A Float has a -0.0, and JavaScript's numbers are Floats.
+(let zero (count []))
+(fn float [n] (to-float n))
+(fn negated [n] (- n))
+(fn times [a b] (* a b))
+[(float (* zero -5)) (float (* -5 zero)) (float (- zero)) (float (negated zero))]
+[(float (times zero -5)) (float (reduce * 1 [zero -5])) (times 0.0 -5.0) (- 0.0)]
+(map (fn [y] (to-float (* y -3))) [0 1])
+(map (fn [n] (float (- n))) [0 5 9007199254740993])
+(map (fn [a] (float (option/or (mod a 4) 9))) [-8 -7 0])
+(map (fn [x] (float (to-int x))) [-0.5 -0.0 -1.5 3000000000.5])
+(map (fn [x] (float (to-int (floor x)))) [-0.5 -0.0 -1.5 3000000000.5])
+(map (fn [x] (float (to-u8 (floor x)))) [-0.5 -0.0 300.0])
+(map (fn [x] (float (to-i8 (floor x)))) [-0.5 -0.0 300.0])
+(map (fn [x] (float (to-i32 x))) [-0.5 -0.0 1.5])
+
 ;;; file: quot-matches-mod-in-every-signed-width
 (fn both [a b] [(quot a b) (mod a b)])
 (both (to-i8 -128) -1)
