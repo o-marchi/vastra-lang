@@ -1395,7 +1395,7 @@ Circle
          [None 0])))
 
 ;;; file: match-float-pattern
-(match 1.5 [1.5 true] [_ false])
+(match (/ 3 2) [1.5 true] [_ false])
 
 ;;; file: match-literals-and-strings
 (fn sound [animal] (match animal ["dog" "woof"] ["cat" "meow"] [_ "..."]))
@@ -1434,7 +1434,7 @@ Circle
 (map rank [Red Green Blue])
 ;; The first that fits wins.
 (let small 3)
-(match 3 [3 "first"] [small "second"] [_ "neither"])
+(match small [3 "first"] [limit "second"] [_ "neither"])
 ;; What is matched is worked out once, and may be no name.
 (fn after [n] (match (+ n 1) [limit "at the limit"] [n "the same"] [_ "after"]))
 (map after [9 10])
@@ -1680,7 +1680,8 @@ seen
 (fn unused [] (let f (fn [v] (match v [s::String s] [_ "x"]))) 3)
 (unused)
 (map (fn [v] (match v [s::String s] [n::Int "n"])) [])
-(match None [(Some x) (match x [s::String s] [n::Int "n"])] [None "none"])
+(let nothing None)
+(match nothing [(Some x) (match x [s::String s] [n::Int "n"])] [None "none"])
 ;; Nor what a clause that takes nothing here would tell another function.
 (fn same [v]
   (let is (fn [u] (match u [p::{:a comparable :b comparable} "same"] [_ "not"])))
@@ -2054,7 +2055,8 @@ seen
 (held {:rows [[1 2] [3]] :of "numbers"})
 (held {:rows [["1"]]})
 (held (Some [None (Some "a")]))
-(match ["a" "b"] [[] "none"] [[String] "some"])
+(let words ["a" "b"])
+(match words [[] "none"] [[String] "some"])
 
 ;;; file: match-on-types-with-conditions
 ;; A clause can start with a condition: it takes the values that are of the type
@@ -2704,11 +2706,82 @@ two
 (fn tag [price] (match price [2.5 "low"] [0.0 "free"] [_ "other"]))
 (map tag [2.5 0.0 -0.0 2.4 (sqrt -1.0) (/ 1.0 0.0)])
 (match (+ 0.1 0.2) [0.3 "0.3"] [_ "not 0.3"])
-(match (Some 2.5) [(Some 2.5) "that"] [(Some x) (str x)] [None "none"])
-(match [1.5 2.5] [[1.5 x] x] [_ 0.0])
+(let found (Some 2.5))
+(match found [(Some 2.5) "that"] [(Some x) (str x)] [None "none"])
+(let two [1.5 2.5])
+(match two [[1.5 x] x] [_ 0.0])
 (let limit 2.5)
 (fn at [v::Float] (match v [limit "at the limit"] [10.0 "ten"] [_ "neither"]))
 (map at [2.5 10.0 3.0])
+
+;; What is written in a match is known, and its clauses are checked against it.
+;;; file: a-value-written-in-a-match
+(match 3 [3 "x"])
+(match 2.5 [2.5 "x"])
+(match 3 [3.0 "x"])
+(match -0.0 [0.0 "x"])
+(match "a" ["a" "x"])
+(match (Some 3) [(Some x) (inc x)])
+(match 3 [Int "x"])
+(enum Shape (Circle Float) (Square Float) Dot)
+(fn size [r] (match (Circle r) [(Circle 0.0) "none"] [(Circle r2) (str r2)]))
+(map size [0.0 2.5])
+(let limit 3)
+;; A name's value isn't.
+(match limit [3 "x"] [_ "other"])
+(match 3 [limit "x"] [3 "other"])
+(fn add [a b] (match [(Some a) (Some b)] [[(Some x) (Some y)] (+ x y)]))
+(add 1 2)
+
+;;; file: a-vector-written-in-a-match
+(fn wear [rain cold]
+  (match [rain cold]
+    [[true _]      "umbrella"]
+    [[false true]  "coat"]
+    [[false false] "shirt"]))
+[(wear true true) (wear false true) (wear false false)]
+(fn either [a b] (match [a b] [[1 2] "x"] [_ "y"]))
+[(either 1 2) (either 2 1)]
+(fn nested [a b]
+  (match [[a 1] [b true]]
+    [[[true _] _]     1]
+    [[_ [true _]]     2]
+    [[_ [false true]] 3]))
+[(nested true false) (nested false true) (nested false false)]
+(fn kind [a] (match [a a] [[1 _] "one"] [[Int] "Ints"]))
+(map kind [1 2])
+
+;; A macro may be given a value or a name.
+;;; file: a-value-written-in-a-match-a-macro-wrote
+(macro is [value pattern] `(match ~value [~pattern true] [_ false]))
+(let n 3)
+[(is n 3) (is 3 3) (is 3 4) (is (Some 3) (Some _)) (is None (Some _))]
+(macro both [a b]
+  `(match [~a ~b] [[true true] "both"] [[true false] "first"] [[false _] "no"]))
+(both true (= n 3))
+(macro three [] `(Some 3))
+(match (three) [(Some 3) "x"] [_ "other"])
+(match (-> 3 Some) [(Some x) x] [None 0])
+
+;;; repl: a-value-written-in-a-match-refusals
+(match 3 [3 "x"] [_ "other"])
+(match 3 [4 "x"] [_ "other"])
+(match 2.5 [3.5 "x"])
+(match (Some 3) [(Some x) x] [None 0])
+(match [1 2] [[a] a] [[a b] b])
+(let limit 3)
+(match limit [3 "x"])
+(match 3 [limit "x"])
+(match 3 [limit "x"] [4 "y"] [_ "other"])
+(match 3 [3 "x"] [limit "y"])
+(match 3 [3 "x"] [Int "y"])
+(match 3 ["a" "x"] [Int "y"])
+(fn wear [rain cold] (match [rain cold] [[true _] 1] [[false true] 2]))
+(fn wear [rain cold] (match [rain cold] [[true _] 1] [[false _] 2] [_ 3]))
+(fn wear [rain cold] (match [rain cold] [[true] 1] [_ 2]))
+;; The clauses are the program's own.
+(macro try-each [value & clauses] `(match ~value ~@clauses))
+(try-each 3 [3 "x"] [_ "other"])
 
 ;;; file: match-on-types-and-decimal-numbers
 (fn what [v] (match v [1.5 "one and a half"] [Float "a Float"] [Int "an Int"] [_ "?"]))
@@ -3683,7 +3756,7 @@ n
     s))
 (do
   (let s (repeat 2 0))
-  (match (Some 5)
+  (match (first [5])
     [(Some x) (set s 0 x)]
     [None s]))
 
@@ -4732,7 +4805,8 @@ unless
 (ns app (:require [geometry.shapes :as shapes]))
 (shapes/area (shapes/Circle 1.0))
 (fn [s] (shapes/area s))
-(match (shapes/Square 2.0) [(shapes/Square side) side] [(shapes/Circle r) r])
+(let square (shapes/Square 2.0))
+(match square [(shapes/Square side) side] [(shapes/Circle r) r])
 ;;;; file: geometry/shapes.vas
 (ns geometry.shapes)
 (enum Shape (Square Float) (Circle Float))
@@ -5139,7 +5213,7 @@ settings
 (fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why) (string/trim why)]))
 (fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why::Bool) "no"] [_ "other"]))
 (fn say [n] (match (parse n) [(Ok _) "ok"] [(Err why) "any"] [(Err why::String) why]))
-(match (Some (parse 0)) [(Some (Err why::String)) why] [(Some (Ok _)) "ok"] [None "none"])
+(match (Some (parse 0)) [(Some (Err why::String)) why] [(Some (Ok _)) "ok"])
 (match (parse 0) [(Err {:code c | _}) c] [_ 0])
 ;; Only a Result's error has several types.
 (fn why-of [r] (match r [(Err why) (Some why)] [_ None]))
@@ -6291,7 +6365,7 @@ order.vas
 (fn say [text] (task/map (console/print text) (fn [_] text)))
 @(console/print (str @(say "first") " then " @(say "second")))
 (let _ (if (> 2 1) @(say "chosen") @(say "not chosen")))
-(let _ (match (Some 1) [(Some n) @(say "matched")] [None @(say "not matched")]))
+(let _ (match (first [1]) [(Some n) @(say "matched")] [None @(say "not matched")]))
 
 ;;; repl: await-in-a-change-waits-before-it
 (let model {:count 0 :users [{:name "Ana"}]}) (fn reset [] (set! model {:count 0 :users []}))

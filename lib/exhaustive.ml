@@ -5,13 +5,15 @@
 
 type pat = W | C of string * pat list
 
-let rec of_ast keys (p : Ast.pattern) =
-  let of_ast = of_ast keys in
+(* [plain]: a part that a macro wrote is a wildcard. *)
+let rec of_ast ?(plain = false) keys (p : Ast.pattern) =
+  let of_ast = of_ast ~plain keys in
   match p.pat with
   | PWild | PVar _ -> W
+  | _ when plain && p.made -> W
   | PInt n -> C (Z.to_string n, [])
   (* -0.0 is 0.0, as = compares them. *)
-  | PFloat f -> C (Printf.sprintf "%h" (f +. 0.), [])
+  | PFloat f -> C (Util.float_to_string (f +. 0.), [])
   | PStr s -> C ("\"" ^ Value.escape s ^ "\"", [])
   | PBool b -> C (string_of_bool b, [])
   | PCtor (name, args) -> C (name, List.map of_ast args)
@@ -20,15 +22,18 @@ let rec of_ast keys (p : Ast.pattern) =
       let at k = Option.fold (List.assoc_opt k parts) ~none:W ~some:of_ast in
       C ("{" ^ String.concat " " keys, List.map at keys)
 
-(* A row for each pattern: they have the same keys. *)
-let rows (patterns : Ast.pattern list) =
+let keys (patterns : Ast.pattern list) =
   let rec keys (p : Ast.pattern) =
     match p.pat with
     | PCtor (_, ps) | PVector ps -> List.concat_map keys ps
     | PMap { parts; _ } -> List.concat_map (fun (k, p) -> k :: keys p) parts
     | _ -> []
   in
-  let keys = List.sort_uniq compare (List.concat_map keys patterns) in
+  List.sort_uniq compare (List.concat_map keys patterns)
+
+(* A row for each pattern: they have the same keys. *)
+let rows patterns =
+  let keys = keys patterns in
   List.map (fun p -> [ of_ast keys p ]) patterns
 
 let rec show = function
@@ -103,11 +108,31 @@ let rec useful signature rows q =
           in
           Option.map (fun w -> missing :: w) (useful signature default qs))
 
+(* The values that both match, if there are any. *)
+let rec both a b =
+  match (a, b) with
+  | W, p | p, W -> Some p
+  | C (k, ps), C (l, qs) when k = l ->
+      let parts = List.filter_map Fun.id (List.map2 both ps qs) in
+      if List.compare_lengths parts ps = 0 then Some (C (k, parts)) else None
+  | _ -> None
+
+(* Why a clause, [row], never takes the value written in its match, after [rows]. *)
+let never signature rows written row =
+  let seen = "the value matched is " ^ show written in
+  match both written row with
+  | _ when written = W -> None
+  | None -> Some seen
+  | Some q when useful signature rows [ q ] = None ->
+      Some (seen ^ ", which the clauses before it already match")
+  | _ -> None
+
 (* [clauses]: whose patterns these are: a match's, a with's, which take what
    its steps don't match, or a file's handlers', which take its messages.
-   [named]: what is missing, as the message shows it. *)
-let check ?(clauses = `Match) ?(named = Fun.id) signature (patterns : Ast.pattern list)
-    span =
+   [written]: what a match says of its value. [named]: what is missing, as the message
+   shows it. *)
+let check ?(clauses = `Match) ?written ?(named = Fun.id) signature
+    (patterns : Ast.pattern list) span =
   let why =
     match clauses with
     | `With -> "with"
@@ -117,6 +142,8 @@ let check ?(clauses = `Match) ?(named = Fun.id) signature (patterns : Ast.patter
   let fail span message note =
     Diagnostic.fail (Diagnostic.make ~why Type span message |> Diagnostic.note note)
   in
+  let known plain = Option.fold written ~none:W ~some:(of_ast ~plain (keys patterns)) in
+  let own = known true in
   let rows =
     List.fold_left2
       (fun rows (p : Ast.pattern) row ->
@@ -127,10 +154,13 @@ let check ?(clauses = `Match) ?(named = Fun.id) signature (patterns : Ast.patter
           else
             fail p.pat_span "this clause can never match"
               "the clauses before it already match every value it would";
+        if not p.made then
+          never signature rows own (List.hd row)
+          |> Option.iter (fail p.pat_span "this clause can never match");
         rows @ [ row ])
       [] patterns (rows patterns)
   in
-  match (useful signature rows [ W ], clauses) with
+  match (useful signature rows [ known false ], clauses) with
   | Some (w :: _), `With ->
       fail span "this step may give an error that no clause takes"
         ("missing: " ^ show (named w) ^ " (add a clause for it)")

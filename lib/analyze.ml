@@ -229,7 +229,7 @@ let optional_key key =
 
 let rec pattern (node : Reader.node) =
   let make ?(written = Some node) pat =
-    { pat; pat_span = node.span; written; takes = None }
+    { pat; pat_span = node.span; written; made = node.origin <> None; takes = None }
   in
   match node.form with
   | Symbol "_" -> make ~written:None PWild
@@ -1022,18 +1022,9 @@ and match_parts :
   | value :: clauses ->
       let clauses = clauses_of "match" clauses in
       let matched = analyze value in
-      let names = List.exists (fun (_, p, _) -> is_name p) clauses in
-      let is_var = match matched.kind with Var _ -> true | _ -> false in
-      (* What a name is compared with needs one. No program can write this. *)
-      let b = name_at "match value" value.span in
-      let named = names && not is_var in
-      let scrutinee = if named then fresh value.span (Var b.name) else matched in
-      let matching clauses =
-        let kind = Match { scrutinee; clauses } in
-        if named then
-          Let { bindings = [ (b, matched) ]; body = fresh span kind; how = Names }
-        else kind
-      in
+      let matching clauses = Match { scrutinee = matched; clauses } in
+      (* What a name is compared with needs one: the checker gives it this one. *)
+      let named = match matched.kind with Var _ as x -> x | _ -> Var "#matched" in
       let equals (p : Reader.node) =
         no_dot p.span (Reader.to_source p);
         if p.form = value.form then
@@ -1043,7 +1034,7 @@ and match_parts :
             |> Diagnostic.note "_ takes whatever is left"
             |> Diagnostic.fix (Edit (p.span, fun _ -> Some "_")));
         let name = { (analyze p) with origin = Some "match" } in
-        let args = [ fresh value.span scrutinee.kind; name ] in
+        let args = [ fresh value.span named; name ] in
         fresh p.span (Call { func = fresh p.span (Var "="); args })
       in
       let value = match value.form with Symbol v -> Some v | _ -> None in
@@ -1054,6 +1045,7 @@ and match_parts :
           else None
         in
         let taken = pattern (if test = None then p else { p with form = Symbol "_" }) in
+        let taken = { taken with made = c.origin <> None } in
         new_names ?value p taken;
         (taken, test, result c.span taken lines)
       in
@@ -1368,7 +1360,7 @@ let handler (node : Reader.node) (pattern_node : Reader.node) body =
   let rest =
     match p.pat with
     | PWild | PVar _ -> []
-    | _ -> [ ({ pat = PWild; pat_span = node.span; written = None; takes = None }, made (Var "None")) ]
+    | _ -> [ (pattern { node with form = Symbol "_" }, made (Var "None")) ]
   in
   (* No program can write this name: it has a space. *)
   let event = name_at "on event" node.span in

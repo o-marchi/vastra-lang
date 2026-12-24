@@ -12,11 +12,12 @@ let name_at name name_span = { name; name_span; written = None }
 (* A let's name is a pattern when the let has failure clauses. [written]: the type
    written on a name, or the pattern itself where it may be one, as String is.
    [takes]: in a match on types, the type of the value matched, and of those a
-   clause takes. *)
+   clause takes. [made]: whether a macro wrote it, or the clause it starts. *)
 type pattern = {
   pat : pat;
   pat_span : span;
   written : Reader.node option;
+  made : bool;
   mutable takes : (Types.t * Types.t) option;
 }
 
