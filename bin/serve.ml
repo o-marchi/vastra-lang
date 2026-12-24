@@ -17,7 +17,7 @@ let messages : (int option * string) Dynarray.t = Dynarray.create ()
 let pages = ref []
 let answers : (int, string) Hashtbl.t = Hashtbl.create 4
 let lock = Mutex.create ()
-let count = ref 0 (* numbers pages and requests *)
+let count = ref 0 (* numbers requests *)
 
 let fresh () =
   incr count;
@@ -342,6 +342,9 @@ let rec watch () =
    an earlier run is told to reload, since this run doesn't know what it runs. *)
 let build = Digest.to_hex (Digest.string (string_of_float (Unix.gettimeofday ())))
 
+(* Pages whose goodbye came before their connection did, as it may. *)
+let gone : (int, unit) Hashtbl.t = Hashtbl.create 4
+
 let forget page =
   Mutex.protect lock (fun () ->
       pages := List.filter (fun (p, _) -> p <> page) !pages;
@@ -349,18 +352,21 @@ let forget page =
       Hashtbl.remove runs page);
   tell ()
 
-(* A page's connection: its messages since it connected, and now and then a
-   ping, whose failure ends a connection the page has closed. *)
-let live ~name ?program front (module Page : H.SERVER_SENT_GENERATOR) =
-  let me, start, open_ =
-    Mutex.protect lock (fun () ->
-        let me = fresh () in
+(* Counts the page [me], unless it has gone already: the messages there were
+   before it, and how many pages are open. *)
+let connect me ~name ?program front =
+  Mutex.protect lock (fun () ->
+      if Hashtbl.mem gone me then None
+      else (
         pages := (me, front) :: !pages;
         Hashtbl.replace names me name;
         let program = Option.bind program (Hashtbl.find_opt watched) in
         Option.iter (fun (vas, _) -> Hashtbl.replace runs me vas) program;
-        (me, Dynarray.length messages, List.length !pages))
-  in
+        Some (Dynarray.length messages, List.length !pages)))
+
+(* The connection of the page [me]: its messages since it connected, and now
+   and then a ping, whose failure ends a connection the page has closed. *)
+let live me (module Page : H.SERVER_SENT_GENERATOR) (start, open_) =
   seen := true;
   tell ~pass:(Cheering, 1.5)
     ~message:
@@ -384,10 +390,7 @@ let live ~name ?program front (module Page : H.SERVER_SENT_GENERATOR) =
       loop seen 0)
     else loop seen (quiet + 1)
   in
-  (try
-     Page.send_event ~data:(Printf.sprintf "page\n%d" me) ();
-     loop start 0
-   with _ -> ());
+  (try loop start 0 with _ -> ());
   forget me
 
 (* Waits for [page]'s answer to request [id]. A page that closes before
@@ -703,10 +706,16 @@ let run ~port folder =
       H.Route.(exact ".vastra" @/ exact "live" @/ return)
       (fun req (module Page : H.SERVER_SENT_GENERATOR) ->
         let query = H.Request.query req in
+        let number name =
+          Option.value ~default:0
+            (Option.bind (List.assoc_opt name query) int_of_string_opt)
+        in
         if List.assoc_opt "build" query = Some build then
-          live ~name:(page_name req) ?program:(List.assoc_opt "program" query)
-            (Option.value ~default:0 (Option.bind (List.assoc_opt "front" query) int_of_string_opt))
-            (module Page)
+          let me = number "page" in
+          connect me ~name:(page_name req)
+            ?program:(List.assoc_opt "program" query)
+            (number "front")
+          |> Option.iter (live me (module Page))
         else (
           tell ~message:"a page from an earlier vastra serve connected: reloading it" ();
           Page.send_event ~data:"reload\n" ()));
@@ -734,7 +743,12 @@ let run ~port folder =
     H.add_route_handler ~meth:`POST server
       H.Route.(exact ".vastra" @/ exact "bye" @/ return)
       (fun req ->
-        Option.iter forget (int_of_string_opt req.H.Request.body);
+        Option.iter
+          (fun page ->
+            let unmet () = not (List.mem_assoc page !pages) in
+            Mutex.protect lock (fun () -> if unmet () then Hashtbl.replace gone page ());
+            forget page)
+          (int_of_string_opt req.H.Request.body);
         H.Response.make_string (Ok ""));
     H.add_route_handler ~meth:`POST server
       H.Route.(exact ".vastra" @/ exact "answer" @/ return)

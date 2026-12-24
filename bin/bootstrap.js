@@ -6,7 +6,9 @@
 // terminal; the page keeps running the version that did. What is typed at
 // serve's prompt runs here too, printed.
 function serve(build, files) {
-  let me = "";
+  // Its name, chosen here: a page left before serve has answered can still say
+  // which one it was.
+  const me = Math.floor(Math.random() * 2 ** 53);
   // When this tab last came to the front, kept across reloads: serve's REPL
   // talks to the page that came to the front last.
   let front = "0";
@@ -18,24 +20,24 @@ function serve(build, files) {
     try {
       sessionStorage.setItem("vastra-front", front);
     } catch (_) {}
-    if (me !== "") fetch("/.vastra/front", { method: "POST", body: me + "\n" + front });
+    fetch("/.vastra/front", { method: "POST", body: me + "\n" + front });
   };
   if (document.hasFocus()) cameToFront();
   addEventListener("focus", cameToFront);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") cameToFront();
   });
-  const query = "?build=" + build + "&front=" + front + "&program=" + encodeURIComponent(files[0]);
+  const query = "?build=" + build + "&page=" + me + "&front=" + front
+    + "&program=" + encodeURIComponent(files[0]);
   const events = new EventSource("/.vastra/live" + query);
   events.onmessage = (event) => {
     const [kind, about, ...rest] = event.data.split("\n");
-    if (kind === "page") me = about;
-    else if (kind === "code" && about === files[0]) eval(rest.join("\n"));
+    if (kind === "code" && about === files[0]) eval(rest.join("\n"));
     else if (kind === "run") answer(about, rest.join("\n"));
     else if (kind === "reload" || (kind === "vas" && files.includes(about))) location.reload();
   };
   // Gone at once, rather than when serve's next ping fails.
-  addEventListener("pagehide", () => navigator.sendBeacon("/.vastra/bye", me));
+  addEventListener("pagehide", () => navigator.sendBeacon("/.vastra/bye", String(me)));
 }
 
 // What was typed at serve's prompt, printed, which runs here, where it reaches

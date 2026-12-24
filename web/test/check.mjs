@@ -941,6 +941,34 @@ since = rewrite(nativeVas, '(* n "3")', "(* 2 n factor)");
 check("one that checks is",
   await heard("shared.vas: started again, because terminal.vas changed", since), true);
 
+// Frames that go away before they hear from serve, which has counted them; the
+// last goes at once, and its goodbye may come before its connection.
+console.log("vastra serve, a page left as it opened:");
+await page("Page.enable");
+const leaving = await page("Page.addScriptToEvaluateOnNewDocument", { source: `
+  if (window !== top) window.EventSource = class extends EventSource {
+    constructor(url) {
+      super(url);
+      setTimeout(() => {
+        const end = performance.now() + 30 * (parent.frames.length - 1);
+        while (performance.now() < end);
+        frameElement.remove();
+      });
+    }
+  };` });
+await open("/fixtures/counter/index.html");
+await evaluate(`for (let i = 0; i < 4; i++) {
+  const frame = document.createElement("iframe");
+  frame.src = location.href;
+  document.body.append(frame);
+}`);
+await until(async () => (await evaluate("frames.length")) === 0);
+await sleep(300);
+since = terminal.length;
+await page("Page.reload");
+check("isn't counted", await heard("page connected\n", since), true);
+await page("Page.removeScriptToEvaluateOnNewDocument", leaving.result);
+
 // Two pages: the REPL talks to the one whose tab came to the front last,
 // also after the other reloads, and to the other once that one closes.
 console.log("vastra serve, two pages:");
