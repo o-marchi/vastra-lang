@@ -4229,6 +4229,12 @@
     "stderr": "",
     "stdout": "users : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n[{:name \"Ana\"} {:name \"Bo\"}] : [{:name String}]\n"
   },
+  "module-constructors-need-the-alias": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: unknown constructor `Busy`\n --> module-constructors-need-the-alias.vas:2:12\n  |\n2 | (let today Busy)\n  |            ^^^^\n  try: (let today mood/Busy)\n",
+    "stdout": ""
+  },
   "module-declares-another-name": {
     "exit": 1,
     "mode": "file",
@@ -4256,7 +4262,7 @@
   "module-private-names-need-the-alias": {
     "exit": 1,
     "mode": "file",
-    "stderr": "name error: unknown name `shout`\n --> module-private-names-need-the-alias.vas:2:2\n  |\n2 | (shout \"hi\")\n  |  ^^^^^\n",
+    "stderr": "name error: unknown name `shout`\n --> module-private-names-need-the-alias.vas:2:2\n  |\n2 | (shout \"hi\")\n  |  ^^^^^\n  try: (text/shout \"hi\")\n",
     "stdout": ""
   },
   "module-refer-unknown": {
@@ -4282,6 +4288,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "module app\n3.0 : Float\n#<fn> : (Fn shapes/Shape Float)\nsquare : shapes/Shape\n2.0 : Float\n"
+  },
+  "module-types-need-the-alias": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: unknown type `Mood`\n --> module-types-need-the-alias.vas:2:13\n  |\n2 | (let today::Mood mood/Busy)\n  |             ^^^^\n  try: (let today::mood/Mood mood/Busy)\n",
+    "stdout": ""
   },
   "modules-that-require-each-other": {
     "exit": 1,

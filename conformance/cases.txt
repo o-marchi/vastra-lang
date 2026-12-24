@@ -5451,6 +5451,20 @@ unless
 (ns util.text)
 (fn shout [s] (str s "!"))
 
+;;; file: module-constructors-need-the-alias
+(ns app (:require [util.mood :as mood]))
+(let today Busy)
+;;;; file: util/mood.vas
+(ns util.mood)
+(enum Mood Calm Busy)
+
+;;; file: module-types-need-the-alias
+(ns app (:require [util.mood :as mood]))
+(let today::Mood mood/Busy)
+;;;; file: util/mood.vas
+(ns util.mood)
+(enum Mood Calm Busy)
+
 ;;; file: module-missing
 (ns app (:require [no.such.module :as x]))
 

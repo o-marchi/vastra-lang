@@ -1561,12 +1561,18 @@ let unknown ?(otherwise = Fun.id) env phase what name span candidates =
   let name = shown env name and candidates = List.map (shown env) candidates in
   let d = Diagnostic.make ~why:"unknown-name" phase span
             (Printf.sprintf "unknown %s `%s`" what name) in
+  let group = List.filter (String.starts_with ~prefix:(name ^ "/")) candidates in
+  (* A name written without its module's. *)
+  let near =
+    match List.filter (String.ends_with ~suffix:("/" ^ name)) candidates with
+    | [ whole ] when group = [] -> Some whole
+    | _ -> Diagnostic.suggest name candidates
+  in
   let d =
-    match Diagnostic.suggest name candidates with
+    match near with
     | Some s -> Diagnostic.fix (Edit (span, Diagnostic.rename name s)) d
     | None -> otherwise d
   in
-  let group = List.filter (String.starts_with ~prefix:(name ^ "/")) candidates in
   let shown = List.filteri (fun i _ -> i < 8) group in
   let more = List.length group - List.length shown in
   Diagnostic.fail
