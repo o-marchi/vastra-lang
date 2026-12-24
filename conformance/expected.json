@@ -1148,7 +1148,7 @@
   "a-misspelt-option-of-a-request": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: unexpected key :bdy\n --> a-misspelt-option-of-a-request.vas:2:17\n  |\n2 | (http/post \"/a\" {:bdy 1})\n  |                 ^^^^^^^^\n  = in argument 2 of `http/post`\n  = expected: {:query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n  = found:    {:bdy number, :query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n",
+    "stderr": "type error: unexpected key :bdy\n --> a-misspelt-option-of-a-request.vas:2:17\n  |\n2 | (http/post \"/a\" {:bdy 1})\n  |                 ^^^^^^^^\n  = in argument 2 of `http/post`\n  = expected: {:query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n  = found:    {:bdy number, :query (Option {...}), :headers (Option {...}), :body (Option String|http/Form|encodable)}\n  try: (http/post \"/a\" {:body 1})\n",
     "stdout": ""
   },
   "a-module-for-javascript-requires-no-native-one": {
@@ -4442,7 +4442,7 @@
   "optional-fields-still-check-their-spelling": {
     "exit": 1,
     "mode": "file",
-    "stderr": "type error: unexpected key :gae\n --> optional-fields-still-check-their-spelling.vas:1:21\n  |\n1 | (let p::{:age? Int} {:gae 4})\n  |                     ^^^^^^^^\n  = as written: `p::{:age? Int}`\n  = expected: {:age (Option Int)}\n  = found:    {:gae number, :age (Option Int)}\n",
+    "stderr": "type error: unexpected key :gae\n --> optional-fields-still-check-their-spelling.vas:1:21\n  |\n1 | (let p::{:age? Int} {:gae 4})\n  |                     ^^^^^^^^\n  = as written: `p::{:age? Int}`\n  = expected: {:age (Option Int)}\n  = found:    {:gae number, :age (Option Int)}\n  try: (let p::{:age? Int} {:age 4})\n",
     "stdout": ""
   },
   "optional-fields-still-check-their-type": {

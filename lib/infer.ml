@@ -1245,7 +1245,14 @@ let explain c error expected found span site =
         | Some s, Changed_key _ -> Diagnostic.fix (Edit (span, fun _ -> Some (":" ^ s))) d
         | Some s, _ -> rekey s key d
         | None, _ -> d)
-    | Extra_key key -> both (at ("unexpected key :" ^ key))
+    | Extra_key key ->
+        let d = both (at ("unexpected key :" ^ key)) in
+        let known =
+          match resolve c expected with
+          | Record row when path = [] -> List.map fst (fields (zonk c row))
+          | _ -> []
+        in
+        Option.fold (Diagnostic.suggest key known) ~none:d ~some:(fun s -> rekey key s d)
     | Recursive_row -> at mismatch |> note "these maps would need infinitely many keys"
     | Outside ((n, from), f) ->
         let lo, hi = Num.range f in
