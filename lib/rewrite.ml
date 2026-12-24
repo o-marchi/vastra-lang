@@ -127,7 +127,7 @@ let let_ ?(how = Names) bs (body : expr) =
 (* [e] with the copies the checker placed before calls and functions made
    written in, for a printer: of the parts of a call's arguments it writes, of
    each element of one, and of the parts of the file's state it, or the
-   function made, may change. *)
+   function made, may change, once what the call is given has been read. *)
 let rec copies_written (e : expr) =
   let go = copies_written in
   let e =
@@ -150,21 +150,36 @@ let rec copies_written (e : expr) =
     c.typed <- value.typed;
     c
   in
-  let e =
+  let states = List.filter_map (function State (x, _) -> Some x | _ -> None) cs in
+  let read_first (a : expr) =
+    match a.kind with
+    | Var x -> List.mem x states
+    | Int _ | Hex _ | Float _ | Bool _ | Str _ | Fn _ -> false
+    | _ -> states <> []
+  in
+  let e, first =
     match e.kind with
     | Call { func; args } ->
         let arg i a =
-          List.fold_left
-            (fun a -> function
-              | Arg (j, keys) when i = j -> copy a keys false
-              | Each j when i = j -> copy a [] true
-              | _ -> a)
-            a cs
+          let a =
+            List.fold_left
+              (fun a -> function
+                | Arg (j, keys) when i = j -> copy a keys false
+                | Each j when i = j -> copy a [] true
+                | _ -> a)
+              a cs
+          in
+          if read_first a then
+            let n = made_name "given" in
+            ({ a with kind = Var n }, [ (binding_of a n, a) ])
+          else (a, [])
         in
-        { e with kind = Call { func; args = List.mapi arg args } }
-    | _ -> e
+        let args, first = List.split (List.mapi arg args) in
+        ({ e with kind = Call { func; args } }, List.concat first)
+    | _ -> (e, [])
   in
-  List.fold_left
+  let_ first
+  @@ List.fold_left
     (fun e -> function
       | State (x, keys) ->
           let state = Ast.fresh e.span (Var x) in

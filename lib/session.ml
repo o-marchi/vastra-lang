@@ -225,8 +225,12 @@ let rec note_copies ?from s st (top : Ast.top) =
     let state x = if Env.mem x changing then Some (shared x) else None in
     let text (at : Reader.span) = String.sub source at.start (at.stop - at.start) in
     let line = Diagnostic.line source in
+    let keys x =
+      let of_type (s : Types.scheme) = Infer.keys st.env (Infer.resolved st.env s.ty) in
+      Option.fold (Env.find_opt x st.env.vars) ~none:[] ~some:of_type
+    in
     let found, worked, shares, refused =
-      Copies.top ~global ~state ~key:(key st) ~line ~text top
+      Copies.top ~global ~state ~keys ~key:(key st) ~line ~text top
     in
     (match refused with
     | (at, why) :: _ -> Diagnostic.fail (Diagnostic.make ~why:"buffers" Type at why)

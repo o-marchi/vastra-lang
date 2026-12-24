@@ -1464,6 +1464,19 @@ let rec resolved (env : env) ty =
       | t -> t)
     ty
 
+(* The keys to each vector and map that a value of type [ty], resolved, holds by
+   keys; [inside] are the named types it is in, as one may hold itself. *)
+let rec keys ?(inside = []) env ty =
+  let under (k, t) = List.map (List.cons k) (keys ~inside env t) in
+  match ty with
+  | Record row -> [] :: List.concat_map under (Types.fields row)
+  | Con (n, args) when not (List.mem n inside) -> (
+      match Env.find_opt n env.types with
+      | Some { shape = Some t; _ } ->
+          keys ~inside:(n :: inside) env (Types.given args (current env t))
+      | _ -> [ [] ])
+  | _ -> [ [] ]
+
 (* A line's value is used, or it is Unit: a value dropped may hold a failure. *)
 let dropped c (span : Reader.span) ty what =
   let fail message note =

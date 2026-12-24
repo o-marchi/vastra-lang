@@ -11,6 +11,18 @@
     "stderr": "syntax error: this line does nothing: its value is not used\n --> a-branch-line-that-changes-nothing.vas:2:3\n  |\n2 |   (if (> x 1) unit unit)\n  |   ^^^^^^^^^^^^^^^^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\n",
     "stdout": ""
   },
+  "a-buffer-a-call-reads-once-it-has-changed-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `screen` is a buffer, and (draw screen 7) would copy it, as the call reads it after the file's `screen` may change\n --> a-buffer-a-call-reads-once-it-has-changed-is-refused.vas:3:1\n  |\n3 | (draw screen 7)\n  | ^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
+  "a-buffer-given-to-a-call-that-changes-the-state-beside-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "screen : (Buffer Int)\nframes : Int\ngame : {:screen (Buffer Int), :ticks Int}\ndraw : (Fn! [a] (Option a))\n(Some 1) : (Option Int)\nclear : (Fn! [a] (Option a))\n(Some 1) : (Option Int)\n(Some 9) : (Option Int)\ntick : (Fn! {:screen [a], :ticks Int | r} [Int])\n[2 0] : [Int]\n[1 1] : [Int]\n"
+  },
   "a-buffer-given-while-held-is-refused": {
     "exit": 1,
     "mode": "file",
@@ -905,6 +917,12 @@
     "stderr": "",
     "stdout": "type Colour\nshown : (Fn {:a a | r} String)\nboth : (Fn a String)\n\"7! Red{:a Red}\" : String\nnamed : (Fn {:name a | r} String)\n[] : [String]\none : (Fn a String)\nnear : (Fn a (Fn b String))\n\"x\" : String\n"
   },
+  "a-map-made-from-another-shares-the-keys-not-written": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "first-game : {:log [Int], :marks [Int]}\ngame : {:log [Int], :marks [Int]}\nunit : Unit\nunit : Unit\n[(Some 2) (Some 6)] : [(Option Int)]\n"
+  },
   "a-map-made-of-names-moves-past-the-test-that-ends-before-it-is-read": {
     "exit": 0,
     "mode": "file",
@@ -1193,6 +1211,18 @@
     "stderr": "",
     "stdout": "doubling : (Fn number number1 number)\ncarry : (Fn a number a)\n1180591620717411303424 : Int\n1180591620717411303424 : Int\n5 : Int\n"
   },
+  "a-parameter-stays-when-a-function-the-call-calls-changes-the-state": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "log : [Int]\nwrite : (Fn! Int Unit)\nthrough : (Fn! [a] Int (Option a))\ntwice : (Fn! [a] Int (Option a))\n[(Some 1) (Some 5)] : [(Option Int)]\nby : (Fn (Fn! number a) [b] (Option b))\n[(Some 6) (Some 7)] : [(Option Int)]\nall : (Fn (Fn! number a) [b] [(Option b)])\n[(Some 7) (Some 7)] : [(Option Int)]\n[(Some 2) (Some 3)] : [(Option Int)]\n(Some 4) : (Option Int)\n"
+  },
+  "a-parameter-stays-when-the-call-changes-the-name-it-came-from": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "log : [Int]\nnote : (Fn! [a] Int (Option a))\n[(Some 1) (Some 5)] : [(Option Int)]\ngame : {:best Int, :last {:points Int}}\nscore : (Fn! {:best a, :last {:points a | r} | s} Int [a])\n[[1 1] [7 7]] : [[Int]]\nlocal : (Fn! [(Option Int)])\n[(Some 5) (Some 5) (Some 9)] : [(Option Int)]\n"
+  },
   "a-parameter-stays-when-the-name-it-was-given-changes": {
     "exit": 0,
     "mode": "file",
@@ -1204,6 +1234,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "score : Int\nhit : (Fn! Int Int)\ntwice : (Fn (Fn! Int Int) Int Int)\npress : (Fn {:press (Fn! Int Int) | r} Int)\nkeep : (Fn (Fn! Int Int) Int (Fn Int))\nrun : (Fn (Fn! Int Int) Int Int)\n7 : Int\n[3 4] : [Int]\n2 : Int\n2 : Int\n2 : Int\nkept : (Fn! Int)\n2 : Int\n7 : Int\n"
+  },
+  "a-part-of-the-state-stays-when-the-call-given-it-changes-that-part": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "game : {:log [Int], :marks {:x [Int]}}\nnote : (Fn! [a] Int (Option a))\n[(Some 1) (Some 5)] : [(Option Int)]\nmark : (Fn! {:x [a] | r} Int (Option a))\n[(Some 3) (Some 6)] : [(Option Int)]\nwhole : (Fn! {:log [a] | r} Int (Option a))\n[(Some 5) (Some 7)] : [(Option Int)]\n"
   },
   "a-path-change-of-another-files-name": {
     "exit": 1,
@@ -1498,6 +1534,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type W\nws : [{:flags Int}]\nbump : (Fn! Int {:flags Int})\nmark : (Fn! Int Int Unit)\nunit : Unit\n[{:flags 0} {:flags 5} {:flags 0} {:flags 0}] : [{:flags Int}]\n"
+  },
+  "a-set-stays-of-the-map-it-read-when-its-value-replaces-the-name": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "game : {:a [Int], :b [Int]}\nfresh : (Fn! Int [Int])\nstep : (Fn! {:a [Int], :b [Int]})\n[{:a [1], :b [5]} {:a [5], :b [5]}] : [{:a [Int], :b [Int]}]\nunit : Unit\n{:a [6], :b [5]} : {:a [Int], :b [Int]}\n"
   },
   "a-shift-right-makes-a-number-smaller-by-at-most-its-amount": {
     "exit": 0,
@@ -2206,6 +2248,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "frame : (Fn [number] [[number]])\n[[0 0 0] [9 0 0]] : [[Int]]\ng : (Fn [Int] [[Int]])\n[[4 5] [4 7]] : [[Int]]\n"
+  },
+  "buffers-change-places-in-a-call": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "front : (Buffer Int)\nback : (Buffer Int)\nshow : (Fn! [Int] Unit)\nframe : (Fn! Int Unit)\nunit : Unit\nunit : Unit\n[(Some 7) (Some 8)] : [(Option Int)]\n"
   },
   "c-double-conversions": {
     "exit": 0,
@@ -3827,6 +3875,12 @@
     "stderr": "type error: redefining `f` breaks `g`\n  | (fn f [x] (str x))\n  | ^^^^^^^^^^^^^^^^^^\n  = in `g`: `+` takes a number, and this is a String\n  = redefine `g` in the same submission to change both\ntype error: `g` takes a number, and this is a String\n  | (g \"a\")\n  |    ^^^\n  = in argument 1 of `g`\n",
     "stdout": "vastra> module m\nf : (Fn number number)\ng : (Fn number number)\nvastra> vastra> vastra> vastra> \n"
   },
+  "names-of-the-state-stay-apart-when-a-call-gives-one-what-another-held": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "front : [Int]\nback : [Int]\nswap : (Fn! Unit)\nswapped : (Fn! [(Option Int)])\n[(Some 2) (Some 9) (Some 1)] : [(Option Int)]\ntake-front : (Fn! [Int])\ntaken : (Fn! [(Option Int)])\n[(Some 5) (Some 0)] : [(Option Int)]\n"
+  },
   "names-that-are-javascripts-own-too": {
     "exit": 0,
     "mode": "file",
@@ -5249,6 +5303,12 @@
     "stderr": "syntax error: view is only allowed at the top level\n --> view-only-at-top-level.vas:1:15\n  |\n1 | (fn reset [] (view \"#app\" 1))\n  |               ^^^^\n",
     "stdout": ""
   },
+  "what-a-call-stores-in-the-state-stays-when-the-state-changes": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "log : [Int]\ngame : {:log [Int], :n Int}\nput : (Fn! [Int] Unit)\nput-key : (Fn! [Int] Unit)\nwrite : (Fn! Int Unit)\nstored : (Fn! [(Option Int)])\n[(Some 3) (Some 4) (Some 9) (Some 9)] : [(Option Int)]\nmade : (Fn! [Int])\ngiven : (Fn! [(Option Int)])\n[(Some 5) (Some 8)] : [(Option Int)]\ninside : (Fn! [(Option Int)])\n[(Some 6) (Some 7)] : [(Option Int)]\n"
+  },
   "what-a-constructor-holds-has-the-range-of-what-it-is-made-with": {
     "exit": 0,
     "mode": "file",
@@ -5284,6 +5344,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Box\ncount-in : (Fn {:lo Float, :hi Float} Float Int Int)\ngrid : (Fn Float Float Int)\n8 : Int\n6 : Int\n0 : Int\n"
+  },
+  "what-a-name-or-a-function-holds-stays-when-a-later-call-changes-the-state": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "log : [Int]\ncalls : Int\ncount-call : (Fn! Unit)\nwrite : (Fn! Int Unit)\nnamed : (Fn! [(Option Int)])\n[(Some 1) (Some 5)] : [(Option Int)]\nstored : (Fn! [Int] [(Option Int)])\n[(Some 2) (Some 6)] : [(Option Int)]\nkept : (Fn! [a] Int (Option a))\n[(Some 6) (Some 7) (Some 8)] : [(Option Int)]\n"
   },
   "what-a-some-holds-is-what-it-was-made-with": {
     "exit": 0,

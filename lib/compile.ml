@@ -2158,14 +2158,17 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
           let outlasts =
             match worked n with
             | Some (Copies.Worked s)
-              when (not s.made) && s.outer = None && s.inside = None ->
+              when let l = s.result in
+                   (not l.made)
+                   && l.outer = None && l.inside = None
+                   && List.compare_lengths (Copies.params_in l.gives) l.gives = 0 ->
                 List.concat_map
                   (fun (keys, part) ->
                     match (part, under result keys) with
-                    | Copies.Of _, _ -> []
+                    | Copies.Of (Param _, _), _ -> []
                     | _, Some r -> held [] r
                     | _, None -> given)
-                  s.parts
+                  s.result.parts
             | _ -> given
           in
           if values <> [] && not any then (

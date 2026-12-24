@@ -3720,6 +3720,154 @@ natives.vas
   (pair score (write 8)))
 (local)
 
+;;; file: a-parameter-stays-when-the-call-changes-the-name-it-came-from
+(let log [1])
+(fn note [xs n] (set! log 0 n) (get xs 0))
+[(note log 5) (get log 0)]
+(let game {:best 1 :last {:points 1}})
+(fn score [g n]
+  (set! game :best n)
+  (set! game :last :points n)
+  [(:best g) (:points (:last g))])
+[(score game 7) (score game 8)]
+(fn local []
+  (let before log)
+  (let given (note before 9))
+  [given (get before 0) (get log 0)])
+(local)
+
+;;; file: a-part-of-the-state-stays-when-the-call-given-it-changes-that-part
+(let game {:log [1 2] :marks {:x [3]}})
+(fn note [xs n] (set! game :log 0 n) (get xs 0))
+[(note (:log game) 5) (get game :log 0)]
+(fn mark [m n] (set! game :marks :x 0 n) (get m :x 0))
+[(mark (:marks game) 6) (get game :marks :x 0)]
+(fn whole [g n] (note [0] n) (get g :log 0))
+[(whole game 7) (get game :log 0)]
+
+;;; file: a-parameter-stays-when-a-function-the-call-calls-changes-the-state
+(let log [1])
+(fn write [n] (set! log 0 n))
+(fn through [xs n] (write n) (get xs 0))
+(fn twice [xs n] (through xs n) (get xs 0))
+[(through log 5) (twice log 6)]
+(fn by [f xs] (f 7) (get xs 0))
+[(by write log) (get log 0)]
+(fn all [f xs] (map (fn [n] (f n) (get xs 0)) [1 2]))
+(all write log)
+(map (fn [n] (through log n)) [3 4])
+(get log 0)
+
+;;; file: what-a-name-or-a-function-holds-stays-when-a-later-call-changes-the-state
+(let log [1])
+(let calls 0)
+(fn count-call [] (set! calls (+ calls 1)))
+(fn write [n] (set! log 0 n))
+(fn named []
+  (let before log)
+  (count-call)
+  (write 5)
+  [(get before 0) (get log 0)])
+(named)
+(fn stored [xs]
+  (set! log xs)
+  (count-call)
+  (write 6)
+  [(get xs 0) (get log 0)])
+(stored [2])
+(fn kept [xs n]
+  (let first (fn [] (get xs 0)))
+  (write n)
+  (first))
+[(kept log 7) (kept log 8) (get log 0)]
+
+;;; file: a-set-stays-of-the-map-it-read-when-its-value-replaces-the-name
+(let game {:a [1] :b [2]})
+(fn fresh [n] (set! game {:a [n] :b [n]}) [n])
+(fn step [] (set game :b (fresh 5)))
+[(step) game]
+(set! game :a (fresh 6))
+game
+
+;;; file: a-buffer-given-to-a-call-that-changes-the-state-beside-it
+(let screen (buffer [1 2 3]))
+(let frames 0)
+(let game {:screen (buffer [4 5]) :ticks 0})
+(fn draw [px] (set! frames (+ frames 1)) (get px 0))
+(draw screen)
+(fn clear [px] (let first (get px 0)) (set! screen 0 9) first)
+(clear screen)
+(get screen 0)
+(fn tick [g] (set! game :ticks 1) [(count (get g :screen)) (:ticks g)])
+(tick game)
+[frames (:ticks game)]
+
+;;; file: a-buffer-a-call-reads-once-it-has-changed-is-refused
+(let screen (buffer [1 2 3]))
+(fn draw [px n] (set! screen 0 n) (get px 0))
+(draw screen 7)
+
+;;; file: what-a-call-stores-in-the-state-stays-when-the-state-changes
+(let log [1])
+(let game {:log [1] :n 0})
+(fn put [xs] (set! log xs))
+(fn put-key [xs] (set! game :log xs) (set! game :n 1))
+(fn write [n] (set! log 0 n) (set! game :log 0 n))
+(fn stored []
+  (let a [3])
+  (let b [4])
+  (put a)
+  (put-key b)
+  (write 9)
+  [(get a 0) (get b 0) (get log 0) (get game :log 0)])
+(stored)
+(fn made [] (let a [5]) (set! log a) a)
+(fn given []
+  (let a (made))
+  (set! log 0 8)
+  [(get a 0) (get log 0)])
+(given)
+(fn inside []
+  (let a [6])
+  (let store (fn [] (set! log a)))
+  (store)
+  (write 7)
+  [(get a 0) (get log 0)])
+(inside)
+
+;;; file: names-of-the-state-stay-apart-when-a-call-gives-one-what-another-held
+(let front [1 1])
+(let back [2 2])
+(fn swap [] (let old front) (set! front back) (set! back old))
+(fn swapped []
+  (let before back)
+  (swap)
+  (set! front 0 9)
+  [(get before 0) (get front 0) (get back 0)])
+(swapped)
+(fn take-front [] (let old front) (set! front [0 0]) old)
+(fn taken []
+  (let mine (take-front))
+  (let after (set mine 1 5))
+  [(get after 1) (get front 1)])
+(taken)
+
+;;; file: a-map-made-from-another-shares-the-keys-not-written
+(let first-game {:log [1] :marks [2]})
+(let game {:log [0] :marks [0]})
+(set! game (set first-game :log 0 5))
+(set! game :marks 0 6)
+[(get first-game :marks 0) (get game :marks 0)]
+
+;;; file: buffers-change-places-in-a-call
+(let front (buffer [1 1]))
+(let back (buffer [2 2]))
+(fn show [next] (let old front) (set! front next) (set! back old))
+(fn frame [n] (show back) (set! back 0 n))
+(frame 7)
+(frame 8)
+[(get front 0) (get back 0)]
+
 ;;; file: a-call-copies-what-the-function-given-with-it-reads
 (fn spread [g n]
   (reduce (fn [g2 i] (set g2 :x i (inc (option/or (get g :x 0) 0)))) g (range 0 n)))
