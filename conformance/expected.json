@@ -959,10 +959,22 @@
     "stderr": "",
     "stdout": "count-up : (Fn number number)\npick : (Fn Bool number)\n11 : Int\n"
   },
+  "a-macro's-other-names-are-its-file's": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\nrate : Int\ncalls : Int\nprice : (Fn a String)\n400 : Int\nhit : (Fn! Int Int)\n2 : Int\n6 : Int\n[5 3] : [Int]\n80 : Int\n120 : Int\n"
+  },
   "a-macro-cannot-change-names": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: a macro cannot change the file's names\n --> a-macro-cannot-change-names.vas:1:18\n  |\n1 | (macro reset [x] (set! score 0) x)\n  |                  ^^^^^^^^^^^^^^\n  = a macro runs while code is read, before the program does\n",
+    "stdout": ""
+  },
+  "a-macro-changes-and-gives-the-names-it-is-handed": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "name error: unknown constructor `Click`\n  --> a-macro-changes-and-gives-the-names-it-is-handed.vas:13:5\n   |\n13 | (on Click (bump calls))\n   |     ^^^^^\n",
     "stdout": ""
   },
   "a-macro-gives-a-platform": {
@@ -1264,6 +1276,12 @@
     "mode": "repl",
     "stderr": "type error: missing key :extra\n  | (set! model :extra 1)\n  |             ^^^^^^\n  = this path goes through :extra, so the map needs it\n  = expected: {:extra _ ...}\n  = found:    {:count Int, :note (Option String)}\ntype error: missing key :title\n  | (:title ada)\n  |         ^^^\n  = (:title m) needs a map with the key :title\n  = expected: {:title _ ...}\n  = found:    {:name String}\n",
     "stdout": "vastra> model : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 0, :note (Some \"bye\")} : {:count Int, :note (Option String)}\nvastra> unit : Unit\nvastra> {:count 1, :note None} : {:count Int, :note (Option String)}\nvastra> vastra> ada : {:name String}\nvastra> vastra> unit : Unit\nvastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "a-name-that-does-not-exist-is-an-error-in-the-macro": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "name error: unknown name `rte`\n  | (macro priced [x] `(* ~x rte))\n  |                          ^^^\n  try: (macro priced [x] `(* ~x rate))\nname error: in a `, what the macro calls `x` is `~x`\n  | (macro twice [x] `(+ x x))\n  |                      ^\n  try: (macro twice [x] `(+ ~x x))\nname error: unknown name `rate-of`\n  | (macro sum [& xs] (let parts (map (fn [x] `(rate-of ~x)) xs)) `(+ ~@parts))\n  |                                             ^^^^^^^\nname error: unknown constructor `Bg`\n  | (macro worth [size] `(match ~size [(Bg n) (* n rate)] [Small 0]))\n  |                                     ^^\n  try: (macro worth [size] `(match ~size [(Big n) (* n rate)] [Small 0]))\nname error: unknown name `rates`\n  | (fn times [x] `(* ~x rates))\n  |                      ^^^^^\n  try: (fn times [x] `(* ~x rate))\n",
+    "stdout": "vastra> rate : Int\nvastra> vastra> vastra> vastra> type Size\nvastra> vastra> vastra> vastra> \n"
   },
   "a-named-fn-in-an-expression": {
     "exit": 1,
@@ -3497,12 +3515,6 @@
     "stderr": "type error: expected number, found String\n  | (twice \"a\")\n  |        ^^^\n  = in this use of `twice`\ntype error: expected number, found String\n  | (twice-at-the-use \"a\")\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = in this use of `twice-at-the-use`\n",
     "stdout": "vastra> macro twice\nvastra> 42 : Int\nvastra> vastra> macro twice-at-the-use\nvastra> vastra> vastra> \n"
   },
-  "macro-gensym": {
-    "exit": 0,
-    "mode": "file",
-    "stderr": "",
-    "stdout": "macro swap-pair\n{:a \"y\", :b \"x\"} : {:a String, :b String}\n{:a 2, :b 1} : {:a Int, :b Int}\n"
-  },
   "macro-is-not-a-value": {
     "exit": 1,
     "mode": "file",
@@ -4258,6 +4270,12 @@
     "mode": "repl",
     "stderr": "type error: `change` reads :a, and this map has no :a\n  | (change {:b 1})\n  |         ^^^^^^\n  = in argument 1 of `change`\n  = expected: {:a number ...}\n  = found:    {:b number}\ntype error: `more` reads :a, and this map has no :a\n  | (more {:b 1})\n  |       ^^^^^^\n  = in argument 1 of `more`\n  = expected: {:a number ...}\n  = found:    {:b number}\ntype error: `deeper` reads :in, and this map has no :in\n  | (deeper {:a 1})\n  |         ^^^^^^\n  = in argument 1 of `deeper`\n  = expected: {:in {...} ...}\n  = found:    {:a number}\ntype error: `marked` takes a map {...}, and this is a number\n  | (marked 3)\n  |         ^\n  = in argument 1 of `marked`\ntype error: missing key :b\n  | (:b (marked {}))\n  |     ^^^^^^^^^^^\n  = (:b m) needs a map with the key :b\n  = expected: {:b _ ...}\n  = found:    {:a number}\ntype error: at :a: expected String, found number\n  | (let one::{:a String} (marked {}))\n  |                       ^^^^^^^^^^^\n  = as written: `one::{:a String}`\ntype error: unexpected key :a\n  | (exact {:a 1 :b 1})\n  |        ^^^^^^^^^^^\n  = in argument 1 of `exact`\n  = expected: {:b Int}\n  = found:    {:a number, :b Int}\ntype error: unexpected key :b\n  | (only-a {:b 2})\n  |         ^^^^^^\n  = in argument 1 of `only-a`\n  = expected: {}\n  = found:    {:b number}\n",
     "stdout": "vastra> change : (Fn {:a number | r} {:a number | r})\nvastra> vastra> more : (Fn {:a number | r} {:a number | r})\nvastra> vastra> deeper : (Fn {:in {| r} | s} {:in {:a number | r} | s})\nvastra> vastra> marked : (Fn {| r} {:a number | r})\nvastra> vastra> vastra> vastra> exact : (Fn {:b Int} {:b Int, :a number})\nvastra> {:b 1, :a 1} : {:b Int, :a Int}\nvastra> vastra> {:a 1} : {:a Int}\nvastra> only-a : (Fn {} String)\nvastra> vastra> vastra> \n"
+  },
+  "only-what-comes-through-~-is-yours-in-a-macro": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "name error: unknown name `secret`\n  | (do (hide 1) secret)\n  |              ^^^^^^\nsyntax error: `secret` is the macro's own name, which no other code can use\n  | (hide 1)\n  | ^^^^^^^^\n  = a macro gives the file only a name it is handed, as in: (macro start [name] `(let ~name 0))\nsyntax error: `Shape` is the macro's own name, which no other code can use\n  | (shape)\n  | ^^^^^^^\n  = a macro gives the file only a name it is handed, as in: (macro start [name] `(let ~name 0))\nname error: unknown name `it`\n  | (do (found) it)\n  |             ^^\nsyntax error: `n#` is written `n`: the names in a ` are the macro's own\n  | (macro twice [x] `(do (let n# ~x) (+ n# n#)))\n  |                            ^^\n  try: (macro twice [x] `(do (let n ~x) (+ n# n#)))\n",
+    "stdout": "vastra> macro hide\nvastra> vastra> vastra> macro shape\nvastra> vastra> macro found\nvastra> vastra> vastra> vastra> \n"
   },
   "open-parts-fixed-by-uses": {
     "exit": 0,
@@ -5662,6 +5680,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Box\ncount-in : (Fn {:lo Float, :hi Float} Float Int Int)\ngrid : (Fn Float Float Int)\n8 : Int\n6 : Int\n0 : Int\n"
+  },
+  "what-a-macro-defines-stays-in-it": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "macro swap-pair\n{:a \"y\", :b \"x\"} : {:a String, :b String}\nmacro add-ten\nthirty : (Fn number number)\n30 : Int\nmacro first-or\nor-itself : (Fn a a)\n7 : Int\nmacro down\ngo : (Fn Int Int)\n0 : Int\nadded : (Fn number [number])\n[4 5] : [Int]\n"
   },
   "what-a-name-or-a-function-holds-stays-when-a-later-call-changes-the-state": {
     "exit": 0,

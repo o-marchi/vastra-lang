@@ -14,8 +14,13 @@ type form =
   | Vector of node list
   | Map of (node * node) list
 
-(* [origin] names the macro that produced a node, for error messages. *)
-and node = { form : form; span : span; origin : string option }
+(* [origin] names the macro that produced a node, for error messages, and [mark] tells
+   the names it wrote from the ones it was handed. *)
+and node = { form : form; span : span; origin : string option; mark : mark option }
+
+(* The module whose code wrote a name in a macro's `, and which use of the macro this
+   is, or 0 before one. *)
+and mark = { module_ : string option; use : int }
 
 type error_kind =
   | Unclosed of char
@@ -38,7 +43,13 @@ type error = { kind : error_kind; span : span }
 
 exception Read_error of error
 
-let node form span = { form; span; origin = None }
+let node form span = { form; span; origin = None; mark = None }
+
+(* A name that a macro gives in its use [n], which no program can write; and names as
+   written, in [text]. *)
+let own_name name n = Printf.sprintf "%s\001%d" name n
+let owned = Str.regexp "\001[\0010-9]*"
+let written text = Str.global_replace owned "" text
 let is c u = Uchar.equal u (Uchar.of_char c)
 
 (* Unicode White_Space. *)
@@ -341,7 +352,7 @@ let rec to_source (n : node) =
   | Float f -> Util.float_to_string f
   | Bool b -> string_of_bool b
   | Str s -> Printf.sprintf "%S" s
-  | Symbol s -> s
+  | Symbol s -> written s
   | Keyword k -> ":" ^ k
   | List [ { form = Symbol "quote"; _ }; x ] -> "'" ^ to_source x
   | List [ { form = Symbol "await"; _ }; x ] -> "@" ^ to_source x

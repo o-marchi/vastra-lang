@@ -304,7 +304,6 @@ and run ev (e : Ast.expr) locals =
   | Platform _ -> internal e.span "a platform the checker did not choose for"
   | Quote n -> Form (at_site n)
   | Quasi q ->
-      let fresh = Hashtbl.create 4 in
       let made form = made ~default:e.span form in
       let as_form = function
         | Form n -> n
@@ -312,14 +311,6 @@ and run ev (e : Ast.expr) locals =
       in
       let rec template = function
         | Ast.Leaf n -> at_site n
-        | Gensym base -> (
-            match Hashtbl.find_opt fresh base with
-            | Some n -> n
-            | None ->
-                incr gensyms;
-                let n = made (Symbol (Printf.sprintf "%s__%d" base !gensyms)) in
-                Hashtbl.add fresh base n;
-                n)
         | Unquote x -> as_form (here x)
         | Coll (coll, items) ->
             let items =

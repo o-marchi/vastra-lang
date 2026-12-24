@@ -91,8 +91,7 @@
   (let replied (map replying clause))
   (let args (map argument written))
   (let steps (reduce (fn [all a] (conj (conj all (:step a)) (:from a))) [] args))
-  (let given (gensym "given"))
-  (let call `(vastra.js/reply (~given ~@(map :name args))))
+  (let call `(vastra.js/reply (given ~@(map :name args))))
   (let body (if (empty? steps) call `(with ~(form/vector steps) [Ok ~call] ~@replied)))
   (let decoded (remove raw? written))
   (cond
@@ -106,7 +105,7 @@
                "data from outside can always be wrong"))]
     [_
      (Ok `(vastra.js/callback* ~(form/int (count written))
-            ((fn [~given]
+            ((fn [given]
                (fn ~(form/vector (map :value args)) ~body))
              ~f)))]))
 

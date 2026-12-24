@@ -720,7 +720,7 @@ let all =
           | Float f -> Ctor ("FloatView", [ Float f ])
           | Bool b -> Ctor ("BoolView", [ Bool b ])
           | Str s -> Ctor ("StringView", [ Str s ])
-          | Symbol s -> Ctor ("SymbolView", [ Str s ])
+          | Symbol s -> Ctor ("SymbolView", [ Str (Reader.written s) ])
           | Keyword k -> Ctor ("KeywordView", [ Str k ])
           | List items -> Ctor ("ListView", [ forms items ])
           | Vector items -> Ctor ("VectorView", [ forms items ])
@@ -747,12 +747,13 @@ let all =
           Form (made (Map (pairs (form_list v))))
       | _ -> wrong "form/map");
     fn "form/at" (function
-      | [ Form built; Form given ] -> Form { built with span = given.span }
+      | [ Form built; Form { span; mark; _ } ] -> Form { built with span; mark }
       | _ -> wrong "form/at");
     fn "gensym" (function
       | [ Str base ] ->
           incr gensyms;
-          Form (made (Symbol (Printf.sprintf "%s__%d" base !gensyms)))
+          let name = Reader.Symbol (Reader.own_name (base ^ "\001") !gensyms) in
+          Form { (made name) with mark = None }
       | _ -> wrong "gensym");
     (* Strings: lengths and padding count Unicode characters. *)
     fn "string/length" (function

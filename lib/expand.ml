@@ -12,8 +12,8 @@ let rec expand ~macro (node : node) : node =
   let count = ref 0 in
   let rec outer (node : node) =
     match node.form with
-    | List ({ form = Symbol name; _ } :: _ as items) -> (
-        match macro name with
+    | List (({ form = Symbol name; _ } as head) :: _ as items) -> (
+        match macro head with
         | Some run ->
             incr count;
             if !count > limit then
@@ -53,3 +53,66 @@ and holes ~macro (node : node) =
         form = Map (List.map (fun (k, v) -> (holes ~macro k, holes ~macro v)) entries);
       }
   | _ -> node
+
+let inside f (node : node) =
+  match node.form with
+  | List items -> { node with form = List (List.map f items) }
+  | Vector items -> { node with form = Vector (List.map f items) }
+  | Map entries ->
+      { node with form = Map (List.map (fun (k, v) -> (f k, f v)) entries) }
+  | _ -> node
+
+(* [node], expanded, with [f] on each of its names, and whether it is in a type. A form
+   quoted in a macro has its names marked as [here]'s instead, for the macro that gives
+   them to say which use of it does. *)
+let rec names ?(typed = false) ~here f (node : node) =
+  let go = names ~typed ~here f in
+  match node.form with
+  | Symbol _ -> f ~typed node
+  | List [ ({ form = Symbol ("quote" | "quasiquote"); _ } as q); template ] ->
+      { node with form = List [ q; marked ~here f template ] }
+  | List [ ({ form = Symbol "::"; _ } as colons); name; written ] ->
+      { node with form = List [ colons; go name; names ~typed:true ~here f written ] }
+  | List (({ form = Symbol head; _ } as h) :: rest) when List.mem head declarations ->
+      { node with form = List (h :: List.map (names ~typed:true ~here f) rest) }
+  | _ -> inside go node
+
+and marked ~here f (node : node) =
+  match node.form with
+  | List [ ({ form = Symbol ("unquote" | "unquote-splicing"); _ } as u); e ] ->
+      { node with form = List [ u; names ~here f e ] }
+  | _ ->
+      let mark = Option.value node.mark ~default:{ module_ = here; use = 0 } in
+      { (inside (marked ~here f) node) with mark = Some mark }
+
+(* The names that the `s in [node] use; the ones they may give to the code around them,
+   after a let, a fn or an on, and in a vector, alone or in a constructor; and the ones
+   outside them. *)
+let written ~is_upper (node : node) =
+  let given = ref [] and used = ref [] and around = ref [] in
+  let rec outside (n : node) =
+    match n.form with
+    | List [ { form = Symbol "quasiquote"; _ }; template ] -> go ~gives:true template
+    | Symbol x -> around := x :: !around
+    | List items | Vector items -> List.iter outside items
+    | Map entries -> List.iter (fun (_, v) -> outside v) entries
+    | _ -> ()
+  and go ~gives (n : node) =
+    match n.form with
+    | Symbol x -> if gives then given := x :: !given else used := n :: !used
+    | List [ { form = Symbol ("unquote" | "unquote-splicing"); _ }; e ] -> outside e
+    | List [ { form = Symbol "::"; _ }; n; _ ] -> go ~gives n
+    | List ({ form = Symbol head; _ } :: _) when List.mem head declarations -> ()
+    | List ({ form = Symbol ("let" | "fn" | "on"); _ } :: named :: rest) ->
+        go ~gives:true named;
+        List.iter (go ~gives:false) rest
+    | List (({ form = Symbol c; _ } as head) :: rest) when is_upper c ->
+        go ~gives:false head;
+        List.iter (go ~gives) rest
+    | List items -> List.iter (go ~gives:false) items
+    | Vector items -> List.iter (go ~gives:true) items
+    | Map entries -> List.iter (fun (_, v) -> go ~gives v) entries
+    | _ -> ()
+  in
+  outside node;
+  (!given, List.rev !used, !around)

@@ -76,16 +76,17 @@ let is_whole n = function
   | Fixed (f, x) -> Z.equal (Num.to_z f x) n
   | _ -> false
 
-(* While a macro runs: its name and where it is used. Code the macro builds
-   gets this location, so errors in an expansion point at the use. *)
-let site : (string * Reader.span) option ref = ref None
+(* While a macro runs: its name, where it is used, and what marks the names it writes.
+   Code the macro builds gets this location, so errors in an expansion point at the
+   use. *)
+let site : (string * Reader.span * Reader.mark) option ref = ref None
 let gensyms = ref 0
 
 (* [node]'s forms, all located at the current site (if a macro is running). *)
 let rec at_site (node : Reader.node) =
   match !site with
   | None -> node
-  | Some (name, span) ->
+  | Some (name, span, { use; _ }) ->
       let form : Reader.form =
         match node.form with
         | List items -> List (List.map at_site items)
@@ -93,13 +94,15 @@ let rec at_site (node : Reader.node) =
         | Map entries -> Map (List.map (fun (k, v) -> (at_site k, at_site v)) entries)
         | f -> f
       in
-      { form; span; origin = Some name }
+      let mark = Option.map (fun (m : Reader.mark) -> { m with use }) node.mark in
+      { form; span; origin = Some name; mark }
 
 (* A new node made by the running macro; [inner] forms keep their own locations. *)
 let made ?(default = { Reader.start = 0; stop = 0 }) form =
   match !site with
-  | Some (name, span) -> { Reader.form; span; origin = Some name }
-  | None -> { Reader.form; span = default; origin = None }
+  | Some (name, span, mark) ->
+      { Reader.form; span; origin = Some name; mark = Some mark }
+  | None -> Reader.node form default
 
 (* Each constructor's outside word, by its qualified name, for values
    going outside as data. *)

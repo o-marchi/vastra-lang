@@ -114,7 +114,7 @@ let rec free (e : expr) =
 
 (* Names the printer makes start with #, as no name of a program can: #x~3 is
    written x. *)
-let base_name n = Str.global_replace (Str.regexp "#\\|~[0-9]+") "" n
+let base_name n = Str.global_replace (Str.regexp "#\\|~[0-9]+") "" (Reader.written n)
 let made = ref 0
 
 let made_name base =

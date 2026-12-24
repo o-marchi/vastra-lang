@@ -1482,6 +1482,8 @@ let unknown ?(otherwise = Fun.id) env phase what name span candidates =
       (Diagnostic.make ~why:"maps" phase span "there are no dictionaries in this language"
       |> Diagnostic.note
            "use frequencies to count, or a vector of maps: [{:key \"ana\" :value 30}]");
+  let theirs n = String.contains n '\001' (* a macro's own *) in
+  let candidates = List.filter (Fun.negate theirs) candidates in
   let name = shown env name and candidates = List.map (shown env) candidates in
   let d = Diagnostic.make ~why:"unknown-name" phase span
             (Printf.sprintf "unknown %s `%s`" what name) in
@@ -1500,6 +1502,24 @@ let unknown ?(otherwise = Fun.id) env phase what name span candidates =
          (Printf.sprintf "names starting with %s/: %s%s" name (String.concat ", " shown)
             (if more > 0 then Printf.sprintf ", and %d more" more else ""))
          d)
+
+let unknown_name env name span locals =
+  if name = "task/all" then
+    Diagnostic.fail
+      (Diagnostic.make ~why:"unknown-name" Name span
+         "`task/all` is written `task/one-by-one`"
+      |> Diagnostic.note "it runs each task after the one before it ends"
+      |> Diagnostic.note
+           "task/concurrent starts them all at once, and they wait together");
+  if String.starts_with ~prefix:"^" name then
+    Diagnostic.fail
+      (Diagnostic.make ~why:"parallel" Name span
+         (Printf.sprintf "`%s` has no parallel version"
+            (String.sub name 1 (String.length name - 1))));
+  unknown env Name "name" name span (locals @ List.map fst (Env.bindings env.vars))
+
+let unknown_constructor env name span =
+  unknown env Name "constructor" name span (List.map fst (Env.bindings env.ctors))
 
 (* The file's messages, which [message] must be; the first that is fully
    known fixes them. *)
@@ -1754,28 +1774,15 @@ let lookup c (e : Ast.expr) name =
       | Some s ->
           if c.readers <> [] && Env.mem name c.env.changing then reads c name span;
           generic s
-      | None when name = "task/all" ->
-          Diagnostic.fail
-            (Diagnostic.make ~why:"unknown-name" Name span
-               "`task/all` is written `task/one-by-one`"
-            |> Diagnostic.note "it runs each task after the one before it ends"
-            |> Diagnostic.note
-                 "task/concurrent starts them all at once, and they wait together")
-      | None when String.starts_with ~prefix:"^" name ->
-          Diagnostic.fail
-            (Diagnostic.make ~why:"parallel" Name span
-               (Printf.sprintf "`%s` has no parallel version"
-                  (String.sub name 1 (String.length name - 1))))
-      | None ->
-          let names = List.map fst c.locals @ List.map fst (Env.bindings c.env.vars) in
+      | None -> (
           let compared = e.origin = Some "match" in
-          try unknown c.env Name "name" name span names
+          try unknown_name c.env name span (List.map fst c.locals)
           with Diagnostic.Error d when compared ->
             Diagnostic.fail
               (Diagnostic.note
                  "a name alone compares with what it holds: _ takes whatever is left, \
                   and a let before the match names the value"
-                 d))
+                 d)))
 
 (* [ty] with [change] of whether each function in it acts. One is [given] when it is
    what another takes; those it is given in turn stay as they are. *)
@@ -1837,8 +1844,7 @@ let fields_of ~marked def ctor =
 (* A constructor's field types and result type, with fresh type parameters. *)
 let constructor ?(marked = false) c name span =
   match Env.find_opt name c.env.ctors with
-  | None ->
-      unknown c.env Name "constructor" name span (List.map fst (Env.bindings c.env.ctors))
+  | None -> unknown_constructor c.env name span
   | Some ty ->
       let def = Env.find ty c.env.types in
       let params = Array.init def.params (fun _ -> fresh c) in
@@ -3421,7 +3427,7 @@ and infer_kind c expected (e : Ast.expr) =
   | Quote _ -> con "Form"
   | Quasi q ->
       let rec template = function
-        | Ast.Leaf _ | Gensym _ -> ()
+        | Ast.Leaf _ -> ()
         | Unquote (x : Ast.expr) -> unify_at c (con "Form") (infer c x) x.span Unquoted
         | Coll (_, items) ->
             List.iter

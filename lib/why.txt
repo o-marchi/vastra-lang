@@ -275,6 +275,18 @@ from a task or changes.
   (macro twice [x] (+ ~x ~x))       ; refused: ~ outside a `
   (macro twice [x] `(+ ~x ~x))
 
+## macro-names
+A macro's code goes where it is used, and only what comes through ~ is the
+user's. What a ` defines stays in it, new at each use, so it can't clash
+with a name around it nor be seen from there. Any other name means what it
+means where the macro is written, in its file or in Vastra. So a macro
+changes a name, or gives the file one, when it is handed it.
+
+  (macro start [] `(let state 0))         ; refused: no other code can use it
+  (macro start [name] `(let ~name 0))     ; (start state)
+  (macro add-ten [x] `(do (let n 10) (+ n ~x)))
+  (add-ten n)                             ; this n isn't the macro's
+
 ## arity
 A function is called with as many arguments as it takes, a constructor
 with its fields, and a pattern names each field once. The operators

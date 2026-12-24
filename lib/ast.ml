@@ -129,7 +129,6 @@ and kind =
 (* A quasiquote template: code with holes filled when it is evaluated. *)
 and quasi =
   | Leaf of Reader.node
-  | Gensym of string (* x# : a fresh name per evaluation *)
   | Unquote of expr
   | Coll of coll * item list
 
@@ -228,7 +227,7 @@ let children e =
         | Unquote x -> [ x ]
         | Coll (_, items) ->
             List.concat_map (function Item q -> holes q | Splice x -> [ x ]) items
-        | Leaf _ | Gensym _ -> []
+        | Leaf _ -> []
       in
       holes q
 
@@ -449,7 +448,7 @@ let uses e =
           | Unquote e -> go' e
           | Coll (_, items) ->
               List.iter (function Item q -> quasi q | Splice e -> go' e) items
-          | Leaf _ | Gensym _ -> ()
+          | Leaf _ -> ()
         in
         quasi q
   in

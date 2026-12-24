@@ -5083,10 +5083,83 @@ person
 (my-and true false)
 (my-and)
 
-;;; file: macro-gensym
-(macro swap-pair [p] `(do (let pair# ~p) {:a (:b pair#) :b (:a pair#)}))
-(do (let pair# 1) (swap-pair {:a "x" :b "y"}))
-(swap-pair {:a 1 :b 2})
+;;; file: what-a-macro-defines-stays-in-it
+(macro swap-pair [p] `(do (let pair ~p) {:a (:b pair) :b (:a pair)}))
+(do (let pair {:a "x" :b "y"}) (swap-pair pair))
+(macro add-ten [x] `(do (let n 10) (+ n ~x)))
+(fn thirty [n] (add-ten (add-ten (+ n 1))))
+(thirty 9)
+(macro first-or [xs other] `(match (first ~xs) [(Some x) x] [None ~other]))
+(fn or-itself [x] (first-or [] x))
+(or-itself 7)
+(macro down [x]
+  `(do (fn go [k::Int]::Int (if (= k 0) k (go (- k 1))))
+       (go ~x)))
+(fn go [k] (down (+ k 1)))
+(go 3)
+(fn added [map] (for [x [1 2]] (+ x map)))
+(added 3)
+
+;;; file: a-macro-changes-and-gives-the-names-it-is-handed
+(macro bump [name] `(set! ~name (+ ~name 1)))
+(macro start [name] `(let ~name 0))
+(macro getter [name]
+  (let reads
+    (match (form/view name)
+      [(SymbolView n) (form/at (form/symbol (str "the-" n)) name)]
+      [_              name]))
+  `(fn ~reads [] ~name))
+(start size)
+(getter size)
+(the-size)
+(let calls 0)
+(on Click (bump calls))
+(bump calls)
+calls
+
+;;; file: a-macro's-other-names-are-its-file's
+(ns app (:require [shop :as s] [vastra.random :as shop]))
+(let rate 1000)
+(let calls 5)
+(fn price [x] "mine")
+(s/priced 20)
+(fn hit [n] (s/counted n))
+(hit 1)
+(s/counted (s/counted 1))
+[calls (s/times)]
+(s/worth (s/big 4))
+(s/twice-priced 3)
+;;;; file: shop.vas
+(ns shop)
+(let rate 20)
+(let calls 0)
+(enum Size Small (Big Int))
+(fn price [x] (* x rate))
+(fn times [] (set! calls calls) calls)
+(macro priced [x] `(price ~x))
+(macro twice-priced [x] `(+ (priced ~x) (priced ~x)))
+(macro counted [x] `(do (set! calls (+ calls 1)) (+ calls ~x)))
+(macro big [n] `(Big ~n))
+(macro worth [size] `(match ~size [(Big n) (* n rate)] [Small 0]))
+
+;;; repl: only-what-comes-through-~-is-yours-in-a-macro
+(macro hide [x] `(let secret ~x))
+(do (hide 1) secret)
+(hide 1)
+(macro shape [] `(enum Shape Dot))
+(shape)
+(macro found [] (let it (form/symbol "it")) `(let ~it 1))
+(do (found) it)
+(macro twice [x] `(do (let n# ~x) (+ n# n#)))
+
+;;; repl: a-name-that-does-not-exist-is-an-error-in-the-macro
+(let rate 20)
+(macro priced [x] `(* ~x rte))
+(macro twice [x] `(+ x x))
+(macro sum [& xs] (let parts (map (fn [x] `(rate-of ~x)) xs)) `(+ ~@parts))
+(enum Size Small (Big Int))
+(macro worth [size] `(match ~size [(Bg n) (* n rate)] [Small 0]))
+(fn times [x] `(* ~x rates))
 
 ;;; file: macro-rejects-input
 (macro only-symbols [x]
@@ -5113,7 +5186,7 @@ person
 (macro twice [x] (let n (form/at (gensym "n") x)) `(do (let ~n ~x) (+ ~n ~n)))
 (twice 21)
 (twice "a")
-(macro twice-at-the-use [x] `(do (let n# ~x) (+ n# n#)))
+(macro twice-at-the-use [x] `(do (let n ~x) (+ n n)))
 (twice-at-the-use "a")
 
 ;;; file: macro-is-not-a-value

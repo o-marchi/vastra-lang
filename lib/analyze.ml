@@ -271,9 +271,13 @@ let rec pattern (node : Reader.node) =
          {:name n | _}, and vectors like [a b]; a clause of a match may start with a \
          condition like (> v 3)"
 
+(* Whether [node] is [word], which a macro may have written. *)
+let is_word word (node : Reader.node) =
+  match node.form with Symbol s -> Reader.written s = word | _ -> false
+
 (* A with's clause for when every step has its value. *)
 let is_ok (clause : Reader.node) =
-  match clause.form with Vector ({ form = Symbol "Ok"; _ } :: _) -> true | _ -> false
+  match clause.form with Vector (p :: _) -> is_word "Ok" p | _ -> false
 
 (* A clause's name alone, which compares with what the name holds. *)
 let is_name (node : Reader.node) =
@@ -752,11 +756,11 @@ and with_ (node : Reader.node) rest =
   let error ((c : Reader.node), (p : Reader.node), lines) =
     let only = "only an Err stops the steps, so it is all that a clause takes" in
     match p.form with
-    | List ({ form = Symbol "Err"; _ } :: _) ->
+    | List (err :: _) when is_word "Err" err ->
         let taken = pattern p in
         new_names p taken;
         (taken, expression_body c.span "clause" (List.map fst (pattern_vars taken)) lines)
-    | List ({ form = Symbol "Ok"; _ } :: _) ->
+    | List (ok :: _) when is_word "Ok" ok ->
         let fix = Diagnostic.Edit (p.span, fun _ -> Some "Ok") in
         wrong ~fix p.span "the steps have named what each Ok holds"
     | Symbol n when not (is_upper n) ->
@@ -873,7 +877,7 @@ and later (node : Reader.node) rest =
 and branch_line (form : Reader.node) =
   let branch own (forms : Reader.node list) =
     match forms with
-    | [ { form = Symbol "unit"; _ } ] -> (Fun.id, [])
+    | [ unit ] when is_word "unit" unit -> (Fun.id, [])
     | [ { form = List ({ form = Symbol "do"; _ } :: (_ :: _ as forms)); _ } ] | forms ->
         scoped @@ fun () ->
         gives own;
@@ -1001,7 +1005,7 @@ and if_parts : 'a. span -> Reader.node list -> (Reader.node -> 'a) -> expr * 'a 
   (* No else is unit, which spans the whole if (Ast.no_else). *)
   | [ c; t ] ->
       let condition = analyze c in
-      (condition, branch t, branch { form = Symbol "unit"; span; origin = None })
+      (condition, branch t, branch (Reader.node (Symbol "unit") span))
   | _ ->
       fail_usage span "if expects a condition, a then branch and an else branch"
         "for example: (if condition then else)"
@@ -1161,7 +1165,12 @@ and quasi (n : Reader.node) =
   | List [ { form = Symbol "unquote-splicing"; _ }; _ ] ->
       fail ~why:"quasiquote" n.span "~@ is only allowed inside a list or a vector"
   | Symbol s when String.length s > 1 && String.ends_with ~suffix:"#" s ->
-      Gensym (String.sub s 0 (String.length s - 1))
+      let name = String.sub s 0 (String.length s - 1) in
+      Diagnostic.fail
+        (respelled n name
+           (syntax ~why:"macro-names" n.span
+              (Printf.sprintf "`%s` is written `%s`: the names in a ` are the macro's own"
+                 s name)))
   | List items -> Coll (CList, List.map item items)
   | Vector items -> Coll (CVector, List.map item items)
   | Map entries -> Coll (CMap, List.concat_map (fun (k, v) -> [ item k; item v ]) entries)

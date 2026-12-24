@@ -57,7 +57,11 @@ let too_deep span =
 
 (* A top-level task that failed: the same error from vastra run, the REPL's
    definitions and a built program. *)
-let fail d = raise (Error d)
+let fail d =
+  let notes = List.map Reader.written d.notes in
+  let marks = List.map (fun (span, text) -> (span, Reader.written text)) d.marks in
+  let message = Reader.written d.message and caption = Reader.written d.caption in
+  raise (Error { d with message; caption; notes; marks })
 
 let label = function
   | Read -> "read error"

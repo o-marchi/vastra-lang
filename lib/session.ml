@@ -52,7 +52,7 @@ type suspension = {
   old : Types.scheme;
 }
 
-type macro = { run : Value.t; params : int; rest : bool }
+type macro = { run : Value.t; params : int; rest : bool; module_ : string option }
 
 type state = {
   env : Infer.env;
@@ -70,6 +70,10 @@ type state = {
   handled : (string option * Ast.pattern) list;
       (* the patterns of the page's handlers, in order, and where they come from *)
   ahead : string list; (* the names the forms being run define further down *)
+  scopes : Infer.scope Env.t; (* what each module's code calls others *)
+  own : (string * string option) Env.t;
+      (* the names macros wrote in the form being analyzed: what each means where it
+         isn't one of the macro's own, and the module that says so *)
 }
 
 type t = {
@@ -133,7 +137,10 @@ type t = {
       (* for each name of a file's state, the keys to what its value may share, and why *)
 }
 
-let with_scope st scope = { st with env = { st.env with scope } }
+let with_scope st (scope : Infer.scope) =
+  let left = st.env.scope in
+  let scopes = Env.add (Option.value left.module_ ~default:"") left st.scopes in
+  { st with env = { st.env with scope }; scopes }
 
 let defined st q =
   List.mem q st.ahead || Env.mem q st.env.vars || Env.mem q st.macros
@@ -145,6 +152,7 @@ let defined st q =
    name being defined, which is the module's even before it exists. *)
 let resolve ?own st name =
   match String.index_opt name '/' with
+  | _ when Env.mem name st.own -> fst (Env.find name st.own)
   | _ when String.starts_with ~prefix:"^" name ->
       (* ^map is the core's par/map; a name with none stays, and Infer says so. *)
       let parallel = "par/" ^ String.sub name 1 (String.length name - 1) in
@@ -179,16 +187,22 @@ let use st (top : Ast.top) text = function
       | _ -> "by " ^ text)
 
 (* A name changes only in its own file, since what changes is found by
-   reading each file's own code. The prompt changes any name. *)
+   reading each file's own code, its macros' too. The prompt changes any name. *)
 let own_changes s st (top : Ast.top) =
   let rec go (e : Ast.expr) =
     (match (e.kind, s.file) with
     | Change { target = { kind = Var n; span; _ }; _ }, Some (file, _) -> (
-        match Option.bind (Env.find_opt n st.defs) (fun d -> d.at) with
-        | Some (owner, line) when owner <> file ->
+        let q = resolve st n in
+        let theirs =
+          match Env.find_opt n st.own with
+          | Some (_, Some m) -> String.starts_with ~prefix:(m ^ "/") q
+          | _ -> false
+        in
+        match Option.bind (Env.find_opt q st.defs) (fun d -> d.at) with
+        | Some (owner, line) when owner <> file && not theirs ->
             Diagnostic.fail
               (Diagnostic.make ~why:"set-names" Type span
-                 (Printf.sprintf "`%s` changes only in its own file" (short st n))
+                 (Printf.sprintf "`%s` changes only in its own file" (short st q))
               |> Diagnostic.note (Printf.sprintf "it is defined at %s:%d" owner line)
               |> Diagnostic.note "call one of that file's functions to change it")
         | _ -> ())
@@ -317,7 +331,6 @@ let copy_list s =
 let checked s st top text (span : Reader.span) =
   let line (file, source) = (file, Diagnostic.line source span.start) in
   let at = Option.map line s.file in
-  own_changes s st top;
   (Infer.definition :=
      fun f ->
        match Env.find_opt f st.defs with
@@ -627,7 +640,8 @@ let call_macro s (m : macro) name (items : Reader.node list) span =
   in
   let ev = { Eval.depth = 0; globals = s.globals } in
   (Value.apply := fun f args -> Eval.apply ev f args span);
-  Value.site := Some (name, span);
+  incr Value.gensyms;
+  Value.site := Some (name, span, { module_ = m.module_; use = !Value.gensyms });
   let result =
     Fun.protect
       ~finally:(fun () -> Value.site := None)
@@ -819,18 +833,134 @@ let gives s st name =
       here = None || (from <> None && from <> here)
   | _ -> false
 
+(* What [name] is in the code of [module_]. *)
+let meant st module_ name =
+  if module_ = st.env.scope.module_ then resolve st name
+  else
+    let scope = Env.find (Option.value module_ ~default:"") st.scopes in
+    resolve { st with env = { st.env with scope } } name
+
+(* What a top-level form gives the file: its name, and an enum's constructors. *)
+let given_names (node : Reader.node) =
+  let rec name (n : Reader.node) =
+    match n.form with
+    | List [ { form = Symbol "::"; _ }; n; _ ] | List (n :: _) -> name n
+    | Symbol _ -> Some n
+    | _ -> None
+  in
+  match node.form with
+  | List ({ form = Symbol "enum"; _ } :: names) -> List.filter_map name names
+  | List ({ form = Symbol ("let" | "fn" | "macro" | "type"); _ } :: n :: _) ->
+      Option.to_list (name n)
+  | _ -> []
+
+(* The names macros wrote in [node], each as only that use of the macro has it: a let or
+   a parameter gives such a name to the macro's code alone, and any other means what it
+   does where the macro is written. *)
+let own_names st (node : Reader.node) =
+  let given = given_names node and here = st.env.scope.module_ in
+  let owned (n : Reader.node) = n.mark <> None && n.form <> Symbol "_" in
+  let refused (n : Reader.node) =
+    let name = Reader.to_source n in
+    Diagnostic.fail
+      (Diagnostic.make ~why:"macro-names" Syntax node.span
+         (Printf.sprintf "`%s` is the macro's own name, which no other code can use" name)
+      |> Diagnostic.note
+           "a macro gives the file only a name it is handed, as in: (macro start [name] \
+            `(let ~name 0))")
+  in
+  Option.iter refused (List.find_opt owned given);
+  let own = ref Env.empty and marks = ref [] in
+  let as_own name q (mark : Reader.mark) =
+    if not (List.mem mark !marks) then marks := !marks @ [ mark ];
+    let n = 1 + Option.get (List.find_index (( = ) mark) !marks) in
+    let mine = Reader.own_name name n in
+    own := Env.add mine (q, mark.module_) !own;
+    mine
+  in
+  (* A dotted name's part before the dots is the name. *)
+  let rename ~typed (n : Reader.node) f =
+    match n.form with
+    | Symbol s -> (
+        match if typed then None else Analyze.dotted n.span s with
+        | Some (owner, path) ->
+            { n with form = Symbol (String.concat "." (f owner :: path)) }
+        | None -> { n with form = Symbol (f s) })
+    | _ -> n
+  in
+  let written ~typed (n : Reader.node) =
+    match n.mark with
+    | None -> n
+    | Some mark ->
+        rename ~typed n (fun name ->
+            let q = meant st mark.module_ name in
+            let is_global =
+              Analyze.is_upper name
+              || name.[0] = '^'
+              || (name <> "/" && String.contains name '/')
+            in
+            if List.mem name (Analyze.special_forms @ [ "_"; "&"; "|"; "::" ]) then name
+            else if if is_global then resolve st name = q else typed then name
+            else as_own name q mark)
+  in
+  let node = Expand.names ~here written node in
+  (* A local by the name of a global that a macro uses would hide it. *)
+  let used = Env.fold (fun _ (q, _) used -> q :: used) !own [] in
+  let handed ~typed (n : Reader.node) =
+    if typed || n.mark <> None || List.memq n given then n
+    else
+      rename ~typed n (fun name ->
+          if List.mem name used then
+            as_own name (resolve st name) { module_ = here; use = 0 }
+          else name)
+  in
+  let node = if used = [] then node else Expand.names ~here handed node in
+  ({ st with own = !own }, node)
+
+(* A name that a ` of a macro, or of a function for one, uses must be known here, so that
+   this is refused and not each use of it. *)
+let known_names st node =
+  let given, used, around = Expand.written ~is_upper:Analyze.is_upper node in
+  let given = List.map Reader.to_source (given_names node) @ given in
+  let known name =
+    List.mem name (Analyze.special_forms @ given) || defined st (resolve st name)
+  in
+  let check (n : Reader.node) =
+    let name = Reader.to_source n in
+    let name = Option.fold ~none:name ~some:fst (Analyze.dotted n.span name) in
+    if known name then ()
+    else if List.mem name around then
+      Diagnostic.fail
+        (Diagnostic.make ~why:"quasiquote" Name n.span
+           (Printf.sprintf "in a `, what the macro calls `%s` is `~%s`" name name)
+        |> Diagnostic.fix (Edit (n.span, Diagnostic.rename name ("~" ^ name))))
+    else if Analyze.is_upper name then Infer.unknown_constructor st.env name n.span
+    else Infer.unknown_name st.env name n.span given
+  in
+  match node.form with
+  | List ({ form = Symbol ("macro" | "fn"); _ } :: _) -> List.iter check used
+  | _ -> ()
+
 (* A top-level form, expanded, analyzed and with its names resolved. *)
 let analyze s st node =
-  let macro name =
-    let q = resolve st name in
+  let macro (head : Reader.node) =
+    let name = Reader.to_source head in
+    let q =
+      match head.mark with
+      | Some { module_; _ } -> meant st module_ name
+      | None -> resolve st name
+    in
     Option.map (fun m -> call_macro s m (short st q)) (Env.find_opt q st.macros)
   in
+  let st, node = own_names st (Expand.expand ~macro node) in
   (Analyze.is_macro := fun n -> Env.mem (resolve st n) st.macros);
   (Analyze.is_type := fun n -> Env.mem (resolve st n) st.env.types);
   (Analyze.is_value := fun n -> Env.mem (resolve st n) st.env.ctors);
   Analyze.is_given := gives s st;
-  Lift.top
-    (resolve_top st (Analyze.analyze_top ~trusted:s.trusted (Expand.expand ~macro node)))
+  let top = Analyze.analyze_top ~trusted:s.trusted node in
+  if not s.trusted then known_names st node;
+  own_changes s st top;
+  Lift.top (resolve_top st top)
 
 (* Where a user module's file is: a.b-c is a/b-c.vas, next to the program. *)
 let path s module_ =
@@ -1184,7 +1314,8 @@ and run_top s st text node top =
         Value.Closure
           { name = None; lambda; locals = []; globals = s.globals; source = !Eval.source }
       in
-      let m = { run; params = List.length params; rest = rest <> None } in
+      let module_ = st.env.scope.module_ in
+      let m = { run; params = List.length params; rest = rest <> None; module_ } in
       let st = { st with macros = Env.add name.name m st.macros } in
       ( remember s st name.name top text (Ast.references body) node.span,
         Declared ("macro " ^ short st name.name) )
@@ -1540,7 +1671,7 @@ and import s st (i : Ast.import) =
      loads the module when it starts. *)
   let value = Value.Unit in
   let span = i.import_at in
-  let ty = { Reader.form = Symbol "vastra.js/Value"; span; origin = None } in
+  let ty = Reader.node (Symbol "vastra.js/Value") span in
   let name = qualify st i.local in
   let st = { st with only = Env.add name [ "js" ] st.only } in
   set_value s st name (Infer.native_scheme st.env ty) value
@@ -2069,6 +2200,8 @@ let create ?(base_dir = ".") ?(trace = false) () =
       changers = Env.empty;
       handled = [];
       ahead = [];
+      scopes = Env.empty;
+      own = Env.empty;
     }
   in
   let s =

@@ -1267,7 +1267,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
               List.fold_left
                 (fun st -> function Item q -> template st q | Splice x -> hole st x)
                 st items
-          | Leaf _ | Gensym _ -> st
+          | Leaf _ -> st
         in
         (template st q, make ())
     | Task_of x ->

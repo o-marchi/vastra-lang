@@ -2483,16 +2483,15 @@ let runtime used =
     fun n -> List.exists (fun (_, words) -> List.mem n words) chunks )
 
 (* What the program reaches in vastra, by path: { on, html: { element: htmlElement } }.
-   A name set! changes is read through a getter; with --live, the prompt sets it
-   through a setter, also a name of another file the page requires. *)
+   A name set! changes is read through a getter, and set through a setter by another
+   file's use of a macro and, with --live, by the prompt. *)
 let rec object_ entries =
   let heads = List.sort_uniq compare (List.map (fun (path, _) -> List.hd path) entries) in
   let item k =
     match List.filter (fun (path, _) -> List.hd path = k) entries with
     | [ ([ _ ], js) ] when String.starts_with ~prefix:"get:" js ->
         let x = String.sub js 4 (String.length js - 4) in
-        let set = if !live_page then p ", set %s(v) { %s = v; }" k x else "" in
-        p "get %s() { return %s; }%s" k x set
+        p "get %s() { return %s; }, set %s(v) { %s = v; }" k x k x
     | [ ([ _ ], js) ] -> if js = k then k else p "%s: %s" k js
     | group -> p "%s: %s" k (object_ (List.filter_map (fun (path, js) -> match path with _ :: (_ :: _ as rest) -> Some (rest, js) | _ -> None) group))
   in
