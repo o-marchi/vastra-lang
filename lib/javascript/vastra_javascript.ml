@@ -2177,7 +2177,7 @@ let program ~show ?(typed = []) ?entry path source =
   let show_value = shown in
   (* The program waits at its top, or sends: its code is a task the runtime
      runs, so the file also loads as a plain script. Imports stay outside it. *)
-  let top_awaits = ref false and import_lines = ref [] in
+  let top_awaits = ref false and import_lines = ref [] and specs = ref [] in
   let constructors = ref [] in
   (* Each piece is printed once the copies of generic functions are known. *)
   let pieces = ref [] and made = Hashtbl.create 8 and again = ref Never in
@@ -2340,7 +2340,11 @@ let program ~show ?(typed = []) ?entry path source =
             in
             let m = if !compact then fresh () else named ^ "Module" in
             let from = js_string (!address spec) in
-            import_lines := p "import * as %s from %s;" m from :: !import_lines;
+            (* What is typed at a page's prompt runs inside a function. *)
+            if !again = Typed then line (p "const %s = yield import(%s);" m from)
+            else if !again <> Before then (
+              import_lines := p "import * as %s from %s;" m from :: !import_lines;
+              specs := ("import " ^ spec) :: !specs);
             line (declare "const" js (p "\"default\" in %s ? %s.default : %s" m m m))
           in
           List.iter (fun (i : Ast.import) -> Option.iter (import i) i.spec) imports
@@ -2464,6 +2468,7 @@ let program ~show ?(typed = []) ?entry path source =
   ( List.rev_map (fun (m, js, used, def) -> (m, js, used (), def)) !constructors,
     texts (fun m _ -> not m),
     String.concat "\n" (List.rev !import_lines @ [ code ]),
+    !specs,
     Hashtbl.fold (fun k () acc -> k :: acc) natives [],
     Hashtbl.fold (fun path js acc -> (path, js) :: acc) exports [],
     vastra, again_code, typed_code )
@@ -2539,7 +2544,7 @@ let assign root (path, js) =
    gives, the whole file, and for --live what a save sends, and what a page's
    prompt sends. *)
 let printed ~show ?typed ?entry path source =
-  let ctors, library, code, natives, exports, name, again, typed_code =
+  let ctors, library, code, imports, natives, exports, name, again, typed_code =
     program ~show ?typed ?entry path source
   in
   let rt, mentioned = runtime natives in
@@ -2583,7 +2588,7 @@ let printed ~show ?typed ?entry path source =
   in
   let all = String.concat "\n\n" (List.filter (( <> ) "") [ vastra; own ]) in
   (* What the vastra part gives: the names its pieces declare, and its paths
-     (.html.child), which a page keeps while it runs. *)
+     (.html.child), which a page keeps while it runs, as it does what it imports. *)
   let pieces =
     List.map (fun c -> (c, true)) rt
     @ List.map (fun c -> (c, false)) (ctors false @ library)
@@ -2592,16 +2597,18 @@ let printed ~show ?typed ?entry path source =
   let kept =
     List.sort_uniq compare
       (List.concat_map (fun (c, _) -> tops c) pieces
-      @ List.map (fun (path, _) -> path_name path) exports)
+      @ List.map (fun (path, _) -> path_name path) exports
+      @ imports)
   in
   (* What a page whose vastra part gives [known] lacks of it, as code that adds
-     it. None when a piece it lacks holds values, which the page must start
-     with. *)
+     it. None when it must start with what it lacks: a piece that holds values, or a
+     module. *)
   let extend known =
     let lacks names = List.exists (fun n -> not (List.mem n known)) names in
     let missing = List.filter (fun (c, _) -> lacks (tops c)) pieces in
     let paths = List.filter (fun (path, _) -> lacks [ path_name path ]) exports in
-    if List.exists (fun (c, runtime) -> runtime && keeps_state c) missing then None
+    let held (c, runtime) = runtime && keeps_state c in
+    if lacks imports || List.exists held missing then None
     else
       match List.map fst missing @ List.map (assign name) paths with
       | [] -> Some ""

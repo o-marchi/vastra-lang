@@ -825,6 +825,15 @@ await open("/fixtures/js/imports.html");
 check("its imports are found: a package in node_modules, and a module beside the page",
   await until(async () => (await text("#greeting")) === "hello, printed" && (await text("#area")) === "area 12"),
   true);
+ask("(ns imports (:require [vastra.js :as js]) (:import [manners \"manners/words\"]))");
+const politely = '@(js/method manners "politely" "well" "me")';
+check("the prompt imports one too", await heard('"well, me" : String',
+  ask(`(match ${politely} [(Ok s::String) s] [_ ""])`)), true);
+since = rewrite(path.join(site, "fixtures/js/imports.vas"),
+  "(:import ", '(:import [manners "manners/words"] ');
+check("a save that imports another loads the page again", await heard("imports.vas: " +
+  "started again, because it needs code the page started without", since), true);
+await heard("page connected", since);
 
 // A program written for both platforms: the page runs its own clauses, and the
 // module that runs only natively is checked, and is not in the page.

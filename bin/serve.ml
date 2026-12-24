@@ -148,7 +148,7 @@ let changes vas saved =
             | _ when s.expressions <> l.expressions ->
                 Error "a top-level expression changed"
             | Ok _, Ok (live : Vastra_javascript.live) ->
-                let why = "it needs a part of the runtime the page started without" in
+                let why = "it needs code the page started without" in
                 Option.to_result ~none:why (live.again l.kept s.fresh)
           in
           let name = inside p.base vas in
@@ -430,7 +430,7 @@ let printed_entry l p vas source arg ~peek =
       | Ok live -> (
           match live.typed l.kept ~kept:(not peek) with
           | None ->
-              Error "this needs a part of the runtime the page started without"
+              Error "this needs code the page started without"
           | Some code ->
               if Hashtbl.length l.printed > 64 then Hashtbl.reset l.printed;
               Hashtbl.replace l.printed key code;
