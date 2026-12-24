@@ -1,0 +1,10 @@
+;; What page.vas requires: it waits at its top, so the page's lines come after.
+
+(ns clock (:require [vastra.clock :as clock]))
+
+(enum Event Tick)
+(let ticks 0)
+@(clock/sleep 0.05)
+(set! ticks 10)
+(let first-tick (do @(clock/sleep 0.05) ticks))
+(on Tick (set! ticks (inc ticks)))

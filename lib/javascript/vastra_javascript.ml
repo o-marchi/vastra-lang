@@ -485,15 +485,39 @@ let program ~show ?(typed = []) ?entry path source =
   let entries = Rewrite.copies_in (List.rev (Option.value s.trace ~default:[])) in
   Rewrite.types := s.state.env.types;
   Compile.unique_vars entries;
+  let acts (top, _, _) =
+    match top with Def { value = e; _ } | Expr e -> Ast.acts e | _ -> false
+  in
+  (* Whether each form is of the program's own part, which runs from its first line to
+     its last: its file's are, what the prompt gave, also the definitions it checked
+     again for a name it gave a new type, and those of the files it requires once one
+     does something at its top. With --live, which gives the handlers of this part
+     again at each save, those of every file. *)
+  let ours =
+    let file = ref "" and started = ref !live_page in
+    let of_file (top, _, _) =
+      (match top with Ns { name; _ } -> file := name | _ -> ());
+      !file
+    in
+    let files = List.map of_file entries in
+    let forms = List.combine files entries in
+    let acting = List.filter (fun (_, form) -> acts form) forms in
+    let ours i (file, (_, _, shown)) =
+      if List.mem_assoc file acting then started := true;
+      let required = file <> "" && not (String.starts_with ~prefix:"vastra." file) in
+      shown || i >= before || (required && !started)
+    in
+    List.mapi ours forms
+  in
   (* With --live, each definition of the program's own is printed, for the
      prompt, and so is what it uses. *)
   let roots =
-    let own i (top, _, shown) =
+    let own ours (top, _, _) =
       match top with
-      | Def { name; _ } when !live_page && (shown || i >= before) -> [ name.name ]
+      | Def { name; _ } when !live_page && ours -> [ name.name ]
       | _ -> []
     in
-    List.concat (List.mapi own entries)
+    List.concat (List.map2 own ours entries)
   in
   let how = Compile.globals entries and needed = Compile.needed ~roots entries in
   let used n = Hashtbl.mem needed n in
@@ -542,17 +566,17 @@ let program ~show ?(typed = []) ?entry path source =
   (* The program's own names. Everything else is Vastra's, inside one object, vastra,
      so no name of the program's clashes with one of Vastra's. *)
   let own = Hashtbl.create 32 in
-  (* What the prompt gave is the program's own, also the definitions it checked
-     again for a name it gave a new type. *)
-  List.iteri
-    (fun i (top, _, shown) ->
-      let shown = shown || i >= before in
+  let owns n = Hashtbl.replace own n () in
+  List.iter2
+    (fun ours (top, _, _) ->
       match top with
-      | (Def { name; _ } | Native { name; _ }) when shown -> Hashtbl.replace own name.name ()
-      | Type { ctors; _ } when shown -> List.iter (fun (c : Ast.ctor) -> Hashtbl.replace own c.ctor_name ()) ctors
-      | Ns { name; imports; _ } when shown -> List.iter (fun (i : Ast.import) -> Hashtbl.replace own (name ^ "/" ^ i.local) ()) imports
+      | (Def { name; _ } | Native { name; _ }) when ours -> owns name.name
+      | Type { ctors; _ } when ours ->
+          List.iter (fun (c : Ast.ctor) -> owns c.ctor_name) ctors
+      | Ns { name; imports; _ } when ours ->
+          List.iter (fun (i : Ast.import) -> owns (name ^ "/" ^ i.local)) imports
       | _ -> ())
-    entries;
+    ours entries;
   (* What the files import: a module's name, or the platform's. *)
   let imported = Hashtbl.create 8 in
   List.iter
@@ -663,7 +687,7 @@ let program ~show ?(typed = []) ?entry path source =
       entries
   in
   (* The program's functions nothing calls any more are left out. *)
-  let entries =
+  let ours, entries =
     let bodies = Hashtbl.create 64 and live = Hashtbl.create 64 in
     List.iter
       (fun (top, _, _) ->
@@ -690,7 +714,8 @@ let program ~show ?(typed = []) ?entry path source =
       entries;
     let kept (top, _, _) = match top with Def { name = { name; _ }; _ } -> Hashtbl.mem live name || not (Hashtbl.mem bodies name) | _ -> true in
     (* --show shows every definition, used or not; --live keeps them for later. *)
-    if show || !live_page then entries else List.filter kept entries
+    if show || !live_page then (ours, entries)
+    else List.split (List.filter (fun (_, form) -> kept form) (List.combine ours entries))
   in
   (* A branch that lets a vector go gives it to the runtime's spares as it
      starts, for the next copy of its kind and length to be written into. *)
@@ -2191,10 +2216,9 @@ let program ~show ?(typed = []) ?entry path source =
   let made = Hashtbl.create 8 and again = ref Never in
   let line s = pieces := (!mine, !again, fun () -> s) :: !pieces in
   let at = ref 0 and typed_ctors = ref [] and copied = ref [] in
-  List.iter
-    (fun (top, outcome, shown) ->
-      (* What the program's file wrote, apart from what the library did. *)
-      mine := shown || !at >= before;
+  List.iter2
+    (fun ours (top, outcome, shown) ->
+      mine := ours;
       again :=
         (match top with
         | _ when !at >= now -> Typed
@@ -2302,7 +2326,7 @@ let program ~show ?(typed = []) ?entry path source =
             | _ -> show_value ~names:true ~quoted:true (type_of e) (fst (expr [] e))
           in
           line (p "console.log(%s + %s);" value (js_string (" : " ^ ty)))
-      | Expr e when shown -> (
+      | Expr e when shown || Ast.acts e -> (
           match e.kind with
           | Run task ->
               top_awaits := true;
@@ -2367,7 +2391,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Expr _ -> ()
       | _ when show && shown -> line (p "console.log(%s);" (js_string (Session.outcome_to_string outcome)))
       | _ -> ())
-    entries;
+    ours entries;
   (* Copies of generic functions, as their uses asked for them. *)
   while not (Queue.is_empty wanted) do
     let n, subst, js = Queue.pop wanted in

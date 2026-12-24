@@ -269,7 +269,7 @@ let needed ?(roots = []) entries =
   List.iter
     (fun (top, _, shown) ->
       match top with
-      | Expr e when shown -> List.iter visit (references e)
+      | Expr e when shown || Ast.acts e -> List.iter visit (references e)
       | On { handler = e; _ } -> List.iter visit (references e)
       | View { place; draw; _ } -> List.iter visit (references place @ references draw)
       (* A definition that runs a task or changes the state runs, even if nothing
@@ -5031,10 +5031,13 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         ("", String.concat "" (List.map made ctors) ^ say shown text)
     | Expr e ->
         let ty = match outcome with Session.Evaluated { ty; _ } -> ty | _ -> "" in
+        let acts = Ast.acts e in
         let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
-        if shown then (
-          incr waits;
-          ("", p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (want [] RValue e) ty))
+        if shown || runs then incr waits;
+        if shown then
+          ("", p "Rt.top ~runs:%b %s %S (fun () ->\n" runs (want [] RValue e) ty)
+        else if runs then ("", p "Rt.now %s (fun _ ->\n" (want [] RValue e))
+        else if acts then ("", p "ignore %s;\n" (want [] RValue e))
         else ("", "")
     (* Handlers and views go to the runtime as they come. *)
     | On { handler; window; _ } ->

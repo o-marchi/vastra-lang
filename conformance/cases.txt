@@ -7796,6 +7796,33 @@ top
 (let items ["loom"])
 (fn add [item] (set! items (conj items item)))
 
+; What a required file does at its top is done before the program's first line, in the
+; order written: each of its lines waits for the one before.
+;;; run: a-required-file-does-what-its-lines-say
+main.vas
+;;;; file: port.vas
+(ns port
+  (:require [vastra.clock :as clock] [vastra.console :as console]))
+(let tries 0)
+(let kept [80])
+(fn next [ports] (set! tries (inc tries)) (conj ports (+ 80 tries)))
+(set! kept (next kept))
+@(clock/sleep 0.01)
+@(console/print (str "waited with " kept))
+(let found (do @(clock/sleep 0.01) (Some (count kept))))
+(enum Question (Asked String))
+(on (Asked name) @(console/print (str name " found " found ", tried " tries)))
+;;;; file: counted.vas
+(let twice (* 2 port/tries))
+@(vastra.console/print (str "counted " twice))
+;;;; file: main.vas
+(ns main
+  (:require [port :as port] [counted :as counted] [vastra.console :as console]))
+@(console/print (str port/kept " " port/found))
+(let ports (port/next []))
+(send (port/Asked "Ana"))
+@(console/print (str ports " tried " port/tries ", counted " counted/twice))
+
 ;;; run: the-other-platforms-module-does-not-run
 app.vas
 ;;;; file: app.vas
@@ -7806,6 +7833,7 @@ app.vas
 (fn title [] document.title)
 @(console/print "the page starts")
 ;;;; file: in-javascript
+the page starts
 a page
 
 ;;; repl: a-prompt-runs-on-one-platform

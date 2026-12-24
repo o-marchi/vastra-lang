@@ -896,6 +896,22 @@ check("a save that imports another loads the page again", await heard("imports.v
   "started again, because it needs code the page started without", since), true);
 await heard("page connected", since);
 
+// A page that requires a file which waits at its top, and takes its messages.
+console.log("what a page's files do at their tops:");
+since = terminal.length;
+await open("/fixtures/started/index.html");
+await heard("page connected", since);
+const ticksAre = (shown) => until(async () => (await text(".ticks")) === shown);
+check("the page's lines come after those of the file it requires",
+  await ticksAre("10 then 10"), true);
+ask("(send clock/Tick)");
+check("whose handler runs", await ticksAre("10 then 11"), true);
+since = rewrite(path.join(site, "fixtures/started/page.vas"), '" then "', '", "');
+check("a save keeps the state",
+  await heard("page.vas: reloaded, state kept", since), true);
+ask("(send clock/Tick)");
+check("and the file's handler", await ticksAre("10, 12"), true);
+
 // A program written for both platforms: the page runs its own clauses, and the
 // module that runs only natively is checked, and is not in the page.
 console.log("vastra serve, a program for both platforms:");

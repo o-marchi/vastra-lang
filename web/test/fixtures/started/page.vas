@@ -1,0 +1,12 @@
+;; A page whose files do things at their tops, for the browser checks.
+
+(ns page
+  (:require [vastra.html :as html :refer [html]]
+            [clock]))
+
+(let state "loading")
+
+(view "#app"
+  (html [:main
+         [:p {:class "ticks"} (str clock/first-tick " then " clock/ticks)]
+         [:p {:class "state"} state]]))

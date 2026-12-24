@@ -1781,6 +1781,12 @@
     "stderr": "",
     "stdout": "network error: cannot reach http://localhost:1/a?tag=c%26c%2B%2B%20%C3%A9&page=2: the header x-key can't be sent\nnetwork error: cannot reach http://localhost:1/a?b=1&c=%2F: the header x-key can't be sent\nnetwork error: cannot reach http://localhost:1/a: a GET has no body\nnetwork error: cannot reach http://localhost:1/a: a HEAD has no body\n"
   },
+  "a-required-file-does-what-its-lines-say": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "waited with [80 81]\ncounted 2\n[80 81] (Some 2)\n[82] tried 2, counted 2\nAna found (Some 2), tried 2\n"
+  },
   "a-result-inside-a-type-says-its-error": {
     "exit": 1,
     "mode": "file",

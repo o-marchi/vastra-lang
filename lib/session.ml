@@ -1242,7 +1242,7 @@ let own_platform s st top =
 let rec run_analyzed s st text (node : Reader.node) (top : Ast.top) =
   let shown = (not s.trusted) && s.loading = [] in
   (match top with
-  | Expr _ when not (s.trusted || s.aside) ->
+  | Expr _ when shown && not s.aside ->
       s.expressions <- s.expressions @ [ (Option.map fst s.file, text) ]
   | _ -> ());
   let st', outcome = run_top s st text node top in
@@ -1869,6 +1869,9 @@ and load s st (r : Ast.require) =
   s.loading <- r.module_ :: s.loading;
   s.file <- Some (origin, source);
   s.source <- source;
+  (* A file may have no ns: its forms are those after this one. *)
+  let ns = Ast.Ns { name = r.module_; requires = []; targets = []; imports = [] } in
+  traced s (ns, Declared "", false);
   let st =
     try
       match Reader.read_all source with
