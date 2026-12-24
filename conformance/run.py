@@ -161,7 +161,7 @@ def report(name, mode, first, second, labels):
 
 # Behaviours that differ by design in compiled programs.
 INTERPRETER_ONLY = {
-    "deep-recursion-limit",  # compiled code has no depth counter: OCaml's stack is the limit
+    "deep-recursion-limit",  # a build shows the lines before the one that fails
     "quote-and-quasiquote",  # quasiquote evaluated at run time is not compiled yet
     "an-ocaml-value-of-another-type-is-refused",  # a build leaves that check to OCaml's compiler
 }
@@ -176,6 +176,7 @@ NOT_LIVE = {"polymorphic-identity"}
 # Programs whose modules run on some platforms only: built for JavaScript,
 # they give another answer. Pages check theirs (`dune build @browser`).
 NATIVE_ONLY = {
+    "a-function-calls-itself-half-a-million-deep",  # JavaScript's stack is smaller
     "native-modules-run-natively",  # built for JavaScript, the module is refused
     "javascript-is-imported-where-it-runs",
     "a-window-runs-frames-until-it-closes",
@@ -225,6 +226,9 @@ def main():
         for mode, name, source in cases:
             if command.startswith("compiled"):
                 want = {k: expected[name][k] for k in ("exit", "stdout", "stderr")}
+                # A program that is built and runs has no source to show.
+                want["stderr"] = re.sub(r"(\Aruntime error: .*?)\n --> .*?(?=\n  = )", r"\1",
+                                        want["stderr"], flags=re.S)
                 got = run_compiled(binaries[0], mode, name, source, workdir, js=command == "compiled-js")
                 in_javascript = os.path.join(workdir, name.replace("/", "_"), "in-javascript")
                 if command == "compiled-js" and os.path.exists(in_javascript):

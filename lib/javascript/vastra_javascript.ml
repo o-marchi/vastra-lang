@@ -2408,7 +2408,32 @@ let program ~show ?(typed = []) ?entry path source =
     else code
   in
   let file m a = m && a <> Typed && a <> Before in
-  let code = wraps (String.concat "\n" (texts file)) in
+  (* What each function and type of the program's names where calls nest, or data
+     does: not a function's last step, nor what it calls with an @. They may go too
+     deep where one comes back to itself. *)
+  let within = Hashtbl.create 64 in
+  let add (top, _, shown) =
+    match top with
+    | Def { name; value = { kind = Fn l; _ }; _ } when shown ->
+        let last = last_calls l.body in
+        let rec go (e : expr) =
+          match e.kind with
+          | Var x -> if List.memq e last then [] else [ x ]
+          | Task_of { kind = Call { args; _ }; _ } -> List.concat_map go args
+          | _ -> List.concat_map go (Ast.children e)
+        in
+        Hashtbl.replace within name.name (go l.body)
+    | Type { name; ctors; shape; _ } when shown ->
+        let fields = List.concat_map (fun (c : Ast.ctor) -> c.fields) ctors in
+        let written = Option.to_list shape @ fields in
+        Hashtbl.replace within name.name (List.concat_map Ast.type_names written)
+    | _ -> ()
+  in
+  List.iter add entries;
+  let back n _ found = found || comes_back within n in
+  let deep = !live_page || Hashtbl.fold back within false in
+  let first = if deep then p "%s();\n" (native "say-too-deep") else "" in
+  let code = first ^ wraps (String.concat "\n" (texts file)) in
   (* What a save sends a page printed with --live: its handlers and views given
      again, as are its functions and constructors, and the values in [fresh]. *)
   let anew = if !live_page then native "anew" else "" in

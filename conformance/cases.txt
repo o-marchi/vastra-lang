@@ -1145,6 +1145,24 @@ x "abc
   (+ 1 (forever n)))
 (forever 1)
 
+;;; run: a-function-calls-itself-half-a-million-deep
+sum.vas
+;;;; file: sum.vas
+(ns sum (:require [vastra.console :as console]))
+(fn sum [n] (if (= n 0) 0 (+ n (sum (dec n)))))
+@(console/print (str (sum 500000)))
+
+;;; run: a-task-that-nests-too-deep-stops-the-program
+forever.vas
+;;;; file: forever.vas
+(ns forever (:require [vastra.console :as console] [vastra.clock :as clock]))
+(fn sum [n] (if (= n 0) 0 (+ n (sum (dec n)))))
+@(console/print (str (sum 5000)))
+@(clock/sleep 0.01)
+(fn forever [n] (+ 1 (forever n)))
+@(console/print (str (forever 1)))
+@(console/print "never")
+
 ;;; run: functions-that-call-each-other-last-repeat-without-limit
 each-other.vas
 ;;;; file: each-other.vas

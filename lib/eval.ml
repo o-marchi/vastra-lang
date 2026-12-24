@@ -9,7 +9,7 @@ open Value
 
 (* [globals] are those of the closure running: a page can hold several sessions,
    and the browser calls back into any of them. *)
-type t = { mutable depth : int; max_depth : int; mutable globals : Value.t ref Env.t ref }
+type t = { mutable depth : int; mutable globals : Value.t ref Env.t ref }
 
 let internal span message = Diagnostic.fail (Diagnostic.bug span message)
 
@@ -161,15 +161,20 @@ let run_top run =
     stopped ());
   !outcome
 
+(* The limit keeps clear of the end of OCaml's own stack. Each collection of young
+   values reads all of the stack, so past [deep] they come less often: with OCaml's
+   usual room for young values, a function that never ends took minutes to stop. *)
+let deep = 100_000 and max_depth = 1_000_000
+
+let deeper depth span =
+  if depth = deep then Gc.set { (Gc.get ()) with minor_heap_size = 8_000_000 };
+  if depth >= max_depth then Diagnostic.fail (Diagnostic.too_deep span)
+
 (* A nested evaluation: counts towards the depth limit. Every call evaluates
    its function here, so a loop of tail calls also meets [stop]. *)
 let rec eval ev (e : Ast.expr) locals =
   if Atomic.get stop then stopped ();
-  if ev.depth >= ev.max_depth then
-    Diagnostic.fail
-      (Diagnostic.make ~why:"depth" Runtime e.span
-         (Printf.sprintf "evaluation is nested too deeply (limit: %d)" ev.max_depth)
-      |> Diagnostic.note "only calls in tail position can repeat without limit");
+  if ev.depth >= deep then deeper ev.depth e.span;
   ev.depth <- ev.depth + 1;
   (* No need to restore on errors: an evaluator is dropped after one. A tail
      call in [run] may move into another file's function, so its globals and

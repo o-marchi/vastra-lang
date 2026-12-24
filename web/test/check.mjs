@@ -488,6 +488,16 @@ check("a function typed again runs where the page waits for it", await until(asy
   await click("+");
   return (await text(".count")) === "100";
 }), true);
+ask("(fn deep [n] (+ 1 (deep (+ n 1))))");
+const tooDeep = "runtime error: evaluation is nested too deeply";
+check("calls nested too deep stop the submission",
+  await heard(tooDeep, ask("(deep 0)")), true);
+ask("(fn count-by [op::(Fn! Int Int Int)] (set! total (op (deep 0) 1)) @(save total))");
+await evaluate("console.error = (said) => (window.said = said)");
+check("and a handler, whose error the page tells", await until(async () => {
+  await click("+");
+  return String(await evaluate("window.said")).startsWith(tooDeep);
+}), true);
 await type("3");
 ask('(fn parse-step [text] (match (string/to-int (string/trim text)) [(Some n) (if (> n 2) (Err "Too big.") (Ok n))] [None (Err "The step must be a whole number.")]))');
 check("a redefinition reaches the running page",

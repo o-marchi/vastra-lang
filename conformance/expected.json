@@ -296,7 +296,7 @@
   "a-failed-submission-puts-back-a-map-written-in-place": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "runtime error: evaluation is nested too deeply (limit: 100000)\n --> repl:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
+    "stderr": "runtime error: evaluation is nested too deeply\n --> repl:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": "vastra> module app\nvastra> forever : (Fn a number)\nvastra> vastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> \n"
   },
   "a-failure-that-comes-first-wins-a-race": {
@@ -400,6 +400,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "scaled-at : (Fn [integer] Int integer integer)\nsoft : (Fn [integer] integer)\nhard : (Fn [integer] integer)\n2 : Int\n922337203685477580800 : Int\n"
+  },
+  "a-function-calls-itself-half-a-million-deep": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "125000250000\n"
   },
   "a-function-changing-a-name-is-not-generic-in-it": {
     "exit": 1,
@@ -1691,6 +1697,12 @@
     "stderr": "",
     "stdout": "made 0\nclicked\nclicked\n1 2 2\nadded\nadded\n2 12 22\neach\neach\neach\neach\n[23 25] [26 28]\n"
   },
+  "a-task-that-nests-too-deep-stops-the-program": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: evaluation is nested too deeply\n --> forever.vas:5:23\n  |\n5 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
+    "stdout": "12502500\n"
+  },
   "a-task-that-runs-again-finds-what-it-was-given": {
     "exit": 0,
     "mode": "run",
@@ -2096,7 +2108,7 @@
   "an-error-in-an-earlier-submission-points-there": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "runtime error: evaluation is nested too deeply (limit: 100000)\n --> repl:2:9\n  |\n2 |   (+ 1 (forever n)))\n  |         ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
+    "stderr": "runtime error: evaluation is nested too deeply\n --> repl:2:9\n  |\n2 |   (+ 1 (forever n)))\n  |         ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": "vastra>   ...> forever : (Fn a number)\nvastra> vastra> vastra> \n"
   },
   "an-exception-in-ocaml-stops-the-program": {
@@ -2546,7 +2558,7 @@
   "deep-recursion-limit": {
     "exit": 1,
     "mode": "file",
-    "stderr": "runtime error: evaluation is nested too deeply (limit: 100000)\n --> deep-recursion-limit.vas:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
+    "stderr": "runtime error: evaluation is nested too deeply\n --> deep-recursion-limit.vas:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": ""
   },
   "deeper-occurs": {

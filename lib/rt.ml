@@ -344,6 +344,5 @@ let main ?(exit = Stdlib.exit) body =
       prerr_endline (Diagnostic.render (Diagnostic.bug Diagnostic.nowhere m) "" "");
       exit 1
   | exception Stack_overflow ->
-      prerr_endline
-        "runtime error: evaluation is nested too deeply (native stack exhausted)";
+      prerr_endline (Diagnostic.render (Diagnostic.too_deep Diagnostic.nowhere) "" "");
       exit 1

@@ -1,7 +1,5 @@
 open Vastra
 
-let max_depth = 100_000
-
 let usage =
   "usage: vastra [FILE]                  run FILE, printing each result (no FILE: the REPL)\n\
   \       vastra run FILE ARGS          run FILE as a program: its tasks run, with ARGS\n\
@@ -55,7 +53,7 @@ let run path ~program (report : string -> Session.outcome list -> int) =
       prerr_endline (Printf.sprintf "cannot read %s: %s" path m);
       1
   | Ok source -> (
-      let session = Session.create ~max_depth ~base_dir:(Filename.dirname path) () in
+      let session = Session.create ~base_dir:(Filename.dirname path) () in
       session.run_tasks <- program;
       session.checks_first <- program;
       if not program then session.width <- Lazy.force width;
@@ -136,7 +134,7 @@ let () =
   @@ try
     match List.tl (Array.to_list Sys.argv) with
     | [] ->
-        let session = Session.create ~max_depth () in
+        let session = Session.create () in
         session.run_tasks <- true;
         Repl.run (Session.respond session)
     | [ ("--help" | "-h") ] ->

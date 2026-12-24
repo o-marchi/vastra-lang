@@ -51,6 +51,10 @@ let bug span message =
   make ~why:"bug" Runtime span ("internal error: " ^ message)
   |> note "this is a bug in Vastra, not in the program"
 
+let too_deep span =
+  make ~why:"depth" Runtime span "evaluation is nested too deeply"
+  |> note "only calls in tail position can repeat without limit"
+
 (* A top-level task that failed: the same error from vastra run, the REPL's
    definitions and a built program. *)
 let fail d = raise (Error d)

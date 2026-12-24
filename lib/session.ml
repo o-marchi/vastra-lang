@@ -76,7 +76,6 @@ type t = {
   mutable state : state;
   globals : Value.t ref Env.t ref; (* what running code sees *)
   mutable undo : (Value.t ref * Value.t) list; (* cells this submission replaced *)
-  max_depth : int;
   mutable trusted : bool; (* the prelude and the standard library may declare natives *)
   mutable run_tasks : bool; (* run top-level tasks (REPL, programs), or just show them *)
   base_dir : string; (* where user modules are found *)
@@ -425,7 +424,7 @@ let install s file =
     Value.views := List.filter (fun v -> not (replaced v)) !Value.views @ s.views)
 
 let evaluator s span =
-  let ev = { Eval.depth = 0; max_depth = s.max_depth; globals = s.globals } in
+  let ev = { Eval.depth = 0; globals = s.globals } in
   Eval.source := Some (Option.fold ~none:"repl" ~some:fst s.file, s.source);
   (Value.apply := fun f args -> Eval.apply ev f args span);
   (* While a top-level task waits, events reach the handlers so far. *)
@@ -631,7 +630,7 @@ let call_macro s (m : macro) name (items : Reader.node list) span =
     List.map form fixed
     @ if m.rest then [ Value.Vector (Array.of_list (List.map form extra)) ] else []
   in
-  let ev = { Eval.depth = 0; max_depth = s.max_depth; globals = s.globals } in
+  let ev = { Eval.depth = 0; globals = s.globals } in
   (Value.apply := fun f args -> Eval.apply ev f args span);
   Value.site := Some (name, span);
   let result =
@@ -1955,10 +1954,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?(aside = false) ?file s source
   let result =
     try attempt () with
     | Diagnostic.Error d -> Error (running_elsewhere s d)
-    | Stack_overflow ->
-        Error
-          (Diagnostic.make ~why:"depth" Runtime Diagnostic.nowhere
-             "evaluation is nested too deeply (native stack exhausted)")
+    | Stack_overflow -> Error (Diagnostic.too_deep Diagnostic.nowhere)
     | e -> Error (Diagnostic.bug Diagnostic.nowhere (Printexc.to_string e))
   in
   (* An atomic submission: a failed one puts back the cells it replaced, the
@@ -2006,7 +2002,7 @@ let check s source =
   s.changed <- changed;
   result
 
-let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
+let create ?(base_dir = ".") ?(trace = false) () =
   let empty =
     {
       env = Infer.empty_env;
@@ -2028,7 +2024,6 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       state = empty;
       globals = ref Env.empty;
       undo = [];
-      max_depth;
       trusted = true;
       run_tasks = false;
       base_dir;
