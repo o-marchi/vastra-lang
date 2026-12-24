@@ -588,9 +588,14 @@ let program ~show ?(typed = []) ?entry path source =
     | _ -> false
   in
   let rec writes e = writes_here e || List.exists writes (Ast.children e) in
-  (* That, or code that reads one. *)
+  (* That, or code that reads one, or a name that changes. *)
+  let changing = function
+    | Var n -> Hashtbl.find_opt how n = Some Compile.Cell
+    | _ -> false
+  in
   let rec touches (e : expr) =
     writes_here e
+    || changing e.kind
     || (match e.typed with Type t -> may_change t | _ -> false)
     || List.exists touches (Ast.children e)
   in

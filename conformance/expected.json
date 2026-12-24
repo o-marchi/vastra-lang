@@ -1175,6 +1175,12 @@
     "stderr": "",
     "stdout": "doubling : (Fn number number1 number)\ncarry : (Fn a number a)\n1180591620717411303424 : Int\n1180591620717411303424 : Int\n5 : Int\n"
   },
+  "a-parameter-stays-when-the-name-it-was-given-changes": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "score : Int\nwrite : (Fn! Int Int)\nboth : (Fn a a [a])\n[[1 5] [5 6]] : [[Int]]\nkeeper : (Fn number (Fn number))\nkept : (Fn! [Int])\n[6 7] : [Int]\nlocal : (Fn! [Int])\n[7 8] : [Int]\n"
+  },
   "a-parameter-written-fn!-takes-both-kinds": {
     "exit": 0,
     "mode": "file",

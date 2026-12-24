@@ -3704,6 +3704,22 @@ natives.vas
   (let after (set screen 0 9))
   {:peek (peek 0) :after after})
 
+;;; file: a-parameter-stays-when-the-name-it-was-given-changes
+(let score 1)
+(fn write [n] (set! score n) n)
+(fn both [a b] [a b])
+[(both score (write 5)) (both score (do (set! score 6) score))]
+(fn keeper [x] (fn [] (+ 0 x)))
+(fn kept []
+  (let before (keeper score))
+  (write 7)
+  [(before) score])
+(kept)
+(fn local []
+  (let pair (fn [a b] [a b]))
+  (pair score (write 8)))
+(local)
+
 ;;; file: a-call-copies-what-the-function-given-with-it-reads
 (fn spread [g n]
   (reduce (fn [g2 i] (set g2 :x i (inc (option/or (get g :x 0) 0)))) g (range 0 n)))

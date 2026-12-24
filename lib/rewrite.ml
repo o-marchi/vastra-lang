@@ -531,18 +531,22 @@ let changed entries =
 (* Those of the entries being printed. *)
 let changing = ref []
 
+let rec makes_fn (e : expr) =
+  (match e.kind with Fn _ -> true | _ -> false) || List.exists makes_fn (Ast.children e)
+
 (* The lets and body that call [l] with [args]: an argument that is not a name or a
-   literal, or is a name that [l] may change, is named first, in order; [env] gives
+   literal is named first, in order, and so is a name that may change before [l] reads
+   it: in another argument, in [l], or before a function it makes runs. [env] gives
    other names' replacements. *)
 let called ?(env = []) ty (l : lambda) args =
-  let acts = Ast.acts l.body in
+  let later = List.exists Ast.acts (l.body :: args) || makes_fn l.body in
+  let changes = function Var n -> later && List.mem n !changing | _ -> false in
   let env, bs =
     List.fold_left2
       (fun (env, bs) (b : binding) (a : expr) ->
         match a.kind with
         | (Var _ | Int _ | Hex _ | Float _ | Bool _ | Str _)
-          when not (acts && match a.kind with Var n -> List.mem n !changing | _ -> false)
-          ->
+          when not (changes a.kind) ->
             ((b.name, fun (_ : expr) -> { a with kind = a.kind }) :: env, bs)
         | _ ->
             let n = made_name b.name in
@@ -645,9 +649,6 @@ let rec local_calls f typed (l : lambda) scope (e : expr) =
       { e with kind = Match { scrutinee = go scope scrutinee; clauses } }
   | Par_let _ | Quasi _ | Task_of _ | Await _ | Run _ | Update _ | Change _ | Send _ -> e
   | _ -> map_children (go scope) e
-
-let rec makes_fn (e : expr) =
-  (match e.kind with Fn _ -> true | _ -> false) || List.exists makes_fn (Ast.children e)
 
 let rec calls_of f (e : expr) =
   (match e.kind with Call { func = { kind = Var g; _ }; _ } when g = f -> 1 | _ -> 0)
