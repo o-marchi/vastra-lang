@@ -1121,6 +1121,18 @@
     "stderr": "",
     "stdout": "{:p {:x 1}, :qs [{:x 5} {:x 1}]} : {:p {:x Int}, :qs [{:x Int}]}\n[{:x 5} {:x 1}] : [{:x Int}]\n[{:x 1} {:x 7}] : [{:x Int}]\n[{:cells [0 9], :n 0} {:cells [0 0], :n 0}] : [{:cells [Int], :n Int}]\n"
   },
+  "a-map-in-a-clause-tells-a-decoding-its-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module posts\ntext : String\nana : json/Json\npost-id : (Fn json/Json Int)\n[4 0] : [Int]\nauthor : (Fn json/Json String)\n[\"Ana\" \"expected an object, found null\"] : [String]\nfirst-id : (Fn json/Json (Option Int))\n[(Some 4) None None] : [(Option Int)]\nread : (Fn String String)\n[\"at the edge\" \"a point at 4\" \"line\" \"missing field \\\"x\\\"\"] : [String]\n"
+  },
+  "a-map-in-a-clause-without-its-types": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this has no type, so JSON can't be decoded to the map it is in\n --> a-map-in-a-clause-without-its-types.vas:2:56\n  |\n2 | (fn next-id [data] (match (json/decode data) [(Ok {:id id | _}) (+ id 1)] [_ 0]))\n  |                                                        ^^\n  = a name has one after it: {:id id::Int | _}\n",
+    "stdout": ""
+  },
   "a-map-inside-a-type-says-its-results-error": {
     "exit": 1,
     "mode": "file",
@@ -1432,6 +1444,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "type Circle\ntype Shape\nring : {:radius Float}\nround : Shape\narea : (Fn Shape Float)\n[12.0 0.0 3.0] : [Float]\nsaid : (Fn {:radius Float}|Shape String)\n[\"a circle\" \"a shape\" \"a shape\"] : [String]\ntype Value\nshown : (Fn Value String)\n[\"a\" \"2\" \"some 3\" \"none\"] : [String]\n[(String \"a\") (Int 2) (Option None)] : [Value]\n"
+  },
+  "a-number-in-a-clause-has-no-type": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this has no type, so JSON can't be decoded to the map it is in\n --> a-number-in-a-clause-has-no-type.vas:2:56\n  |\n2 | (fn fourth? [data] (match (json/decode data) [(Ok {:id 4 | _}) true] [_ false]))\n  |                                                        ^\n  = a name has one after it: {:id id::Int | _}\n",
+    "stdout": ""
   },
   "a-par-let-binding-writes-a-copy-of-a-vector-from-outside": {
     "exit": 0,
@@ -5566,6 +5584,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "width : Int\nheight : Int\nedge : (Fn {:sx number, :sy number | r} {:sx number, :sy number | s} number number number)\nplot : (Fn {:depth [Float], :color [a] | r} Int Float a {:depth [Float], :color [a] | r})\nrow : (Fn {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float | s}, :v1 {:iz Float, :sy Float | t}, :v2 {:iz Float, :sy Float | u}, :per Float, :color a | v} Int Int Float Float Float Float {:depth [Float], :color [a] | r})\nrows : (Fn {:depth [Float], :color [a] | r} {:v0 {:iz Float, :sy Float, :sx Float | s}, :v1 {:iz Float, :sy Float, :sx Float | t}, :v2 {:iz Float, :sy Float, :sx Float | u}, :per Float, :color a | v} Int Float Float Float {:depth [Float], :color [a] | r})\nfill : (Fn {:depth [Float], :color [a] | r} {:sx Float, :sy Float, :iz Float | s} {:sx Float, :sy Float, :iz Float | t} {:sx Float, :sy Float, :iz Float | u} a {:depth [Float], :color [a] | r})\nv : (Fn a b c {:sx a, :sy b, :iz c})\ndraw : (Fn [{:a {:sx Float, :sy Float, :iz Float | r}, :b {:sx Float, :sy Float, :iz Float | s}, :c {:sx Float, :sy Float, :iz Float | t}, :color number | u}] {:depth [Float], :color [number]})\n\"0100022220000000\\n0011122222000000\\n0011222222233000\\n0011222222331000\\n0012222223122000\\n0011111111222220\\n0001111122222222\\n0021112222222222\\n0001100000000000\\n0000000000000000\\n32739482\\n\" : String\n"
+  },
+  "two-maps-in-clauses-of-a-decoding": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: this clause can never match\n --> two-maps-in-clauses-of-a-decoding.vas:5:6\n  |\n5 |     [(Ok {:radius radius::Float | _}) radius]\n  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = the value matched is a (Result {:side Float} String)\n",
+    "stdout": ""
   },
   "two-question-marks-in-a-map-type": {
     "exit": 1,

@@ -6247,6 +6247,48 @@ fork
   [Ok (str known)]
   [(Err why) why])
 
+; The types written on a map's names in a clause tell json/decode what to give, as
+; the type of the whole would: a key the map doesn't name is left out.
+;;; file: a-map-in-a-clause-tells-a-decoding-its-type
+(ns posts (:require [vastra.json :as json]))
+(let text "{\"id\": 4, \"by\": {\"name\": \"Ana\", \"age\": 9}}")
+(let ana (result/or (json/parse text) json/JNull))
+(fn post-id [data] (match (json/decode data) [(Ok {:id id::Int | _}) id] [_ 0]))
+[(post-id ana) (post-id json/JNull)]
+(fn author [data]
+  (match (json/decode data)
+    [(Ok {:by {:name name::String | _} | _}) name]
+    [(Err why) why]))
+[(author ana) (author json/JNull)]
+(fn first-id [data]
+  (match (json/decode data) [(Ok [{:id id::Int | _} _]) (Some id)] [_ None]))
+[(first-id (json/JArray [ana ana])) (first-id (json/JArray [ana])) (first-id ana)]
+; One clause with every type is enough, and the others take the same map.
+(fn read [text]
+  (match (result/and-then (json/parse text) json/decode)
+    [(Ok {:kind "point" :x 0 | _}) "at the edge"]
+    [(Ok {:kind "point" :x x::Int | _}) (str "a point at " x)]
+    [(Ok {:kind kind | _}) kind]
+    [(Err why) why]))
+(map read ["{\"kind\": \"point\", \"x\": 0}" "{\"kind\": \"point\", \"x\": 4, \"y\": 2}"
+           "{\"kind\": \"line\", \"x\": 4}" "{\"kind\": \"line\"}"])
+
+;;; file: a-map-in-a-clause-without-its-types
+(ns posts (:require [vastra.json :as json]))
+(fn next-id [data] (match (json/decode data) [(Ok {:id id | _}) (+ id 1)] [_ 0]))
+
+;;; file: a-number-in-a-clause-has-no-type
+(ns posts (:require [vastra.json :as json]))
+(fn fourth? [data] (match (json/decode data) [(Ok {:id 4 | _}) true] [_ false]))
+
+;;; file: two-maps-in-clauses-of-a-decoding
+(ns shapes (:require [vastra.json :as json]))
+(fn size [data]
+  (match (json/decode data)
+    [(Ok {:side side::Float | _}) side]
+    [(Ok {:radius radius::Float | _}) radius]
+    [_ 0.0]))
+
 ;;; file: json-keeps-every-digit-of-a-whole-number
 (ns posts (:require [vastra.json :as json]))
 (type Post {:id Int :likes? Float})

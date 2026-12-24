@@ -2468,6 +2468,65 @@ let tentatively c f =
 (* Whether [a] and [b] can be one type, which they then are. *)
 let agree c a b = tentatively c (fun () -> unify c a b)
 
+(* A pattern that takes apart what a native gives tells it the type that its names have
+   written, as a type on the whole would: other keys are ignored. *)
+let told_by c subject patterns =
+  let waits (d, _, _) =
+    match resolve c d with
+    | Var v -> List.mem v (variables_in (deep c subject))
+    | _ -> false
+  in
+  let rec no_other_keys t =
+    match resolve c t with
+    | Con (_, ts) -> List.iter no_other_keys ts
+    | Record row ->
+        List.iter (fun (_, t) -> no_other_keys t) (map_fields c t);
+        Option.iter (fun v -> unify c (Var v) Row_empty) (row_tail c row)
+    | _ -> ()
+  in
+  let rec untyped (p : Ast.pattern) =
+    match p.pat with
+    | PCtor (_, ps) | PVector ps -> List.find_map untyped ps
+    | PMap { parts; _ } -> List.find_map (fun (_, p) -> untyped p) parts
+    | PInt _ -> Some p.pat_span
+    | PVar _ | PWild when not (known c (List.assq p c.matched)) -> Some p.pat_span
+    | _ -> None
+  in
+  let one open_ (p : Ast.pattern) =
+    let telling = c.telling in
+    match List.filter waits telling with
+    | [] -> open_
+    | waiting ->
+        let undo = checkpoint c in
+        let t = infer_pattern c (ref []) p in
+        c.telling <- [];
+        written_in c p;
+        c.telling <- telling;
+        let said (d, _, _) = match resolve c d with Var _ -> false | _ -> true in
+        let told = if agree c subject t then List.filter said waiting else [] in
+        List.iter (fun (d, _, _) -> no_other_keys d) told;
+        if List.for_all (fun (d, _, _) -> known c d) told then (
+          let tell (d, _, (e : Ast.expr)) =
+            let w = Reader.node (Symbol "_") p.pat_span in
+            e.typed <- Told_type (describe ~javascript:(from_javascript e) c w d)
+          in
+          List.iter tell told;
+          c.telling <- List.filter (fun native -> not (List.memq native told)) telling;
+          open_)
+        else
+          let missing = untyped p in
+          undo ();
+          if open_ = None then missing else open_
+  in
+  let missing span =
+    Diagnostic.fail
+      (Diagnostic.make ~why:"decoding" Type span
+         "this has no type, so JSON can't be decoded to the map it is in"
+      |> Diagnostic.note "a name has one after it: {:id id::Int | _}")
+  in
+  let open_ = List.fold_left one None patterns in
+  if List.exists waits c.telling then Option.iter missing open_
+
 (* The error of a Result that can have any of these types, in one order wherever they
    come from. *)
 let one_of_errors c types =
@@ -3489,6 +3548,7 @@ and infer_kind c expected (e : Ast.expr) =
           with_step c expected e scrutinee ok errors
       | _ ->
           let subject = infer c scrutinee in
+          if of_types then told_by c subject (List.map fst all);
           ask_errors c subject all;
           let clauses = each_clause c subject all in
           if of_types then by_types c expected e subject scrutinee clauses
