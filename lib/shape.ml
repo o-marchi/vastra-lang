@@ -11,6 +11,7 @@ type t =
   | Vector of t
   | Option of t (* null or a missing field *)
   | Record of (string * t) list (* these keys; the data's others are ignored *)
+  | Or of t * Types.default (* a key's, for null or a missing field *)
   | Words of (string * string) list (* each constructor, by its outside word *)
   | Named of t (* a named map that holds itself... *)
   | Again of int (* ...and where it does: how many others are between them *)

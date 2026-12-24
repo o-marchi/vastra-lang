@@ -17,7 +17,18 @@ type typedef = {
   shape : Types.t option;
   words : (string * string) list; (* each constructor's outside word *)
   holds_itself : bool; (* a named map that holds itself is kept as its name (D85) *)
+  defaults : (int * string * Types.default) list; (* of the [i]th map in it, a key's *)
+  marked : (string * Types.t list) list;
+      (* [shape], under "", and the fields of [ctors] that hold types with defaults,
+         marked *)
 }
+
+(* The defaults of the [i]th map in a type. *)
+let defaults i def =
+  List.filter_map (fun (j, k, v) -> if i = j then Some (k, v) else None) def.defaults
+
+let marked_shape def shape =
+  match List.assoc_opt "" def.marked with Some [ marked ] -> marked | _ -> shape
 
 (* The platforms code runs on, unless it says otherwise. *)
 let platforms = [ "native"; "js" ]
@@ -102,6 +113,8 @@ let primitive n =
     shape = None;
     words = [];
     holds_itself = false;
+    defaults = [];
+    marked = [];
   }
 
 let empty_env =
@@ -240,6 +253,9 @@ type checker = {
   (* Each local's type, and each pattern variable's. *)
   mutable bound : (Ast.binding * Types.t) list;
   mutable matched : (Ast.pattern * Types.t) list;
+  (* The written types with marks, and the functions and names whose types have them. *)
+  mutable written : (Reader.node * Types.t) list;
+  mutable marks : (Ast.expr * Types.t) list;
   (* The natives waiting to be told a written type, with what they give
      otherwise. *)
   mutable telling : (Types.t * Types.t * Ast.expr) list;
@@ -287,6 +303,8 @@ let checker ?(errors = Hashtbl.create 1) ?platform env =
     origin = None;
     bound = [];
     matched = [];
+    written = [];
+    marks = [];
     telling = [];
     fixed = Hashtbl.create 8;
     checking = Diagnostic.nowhere;
@@ -312,6 +330,7 @@ let level_of c v = fst (state c v)
 let rec resolve c = function
   | Var v as ty -> (
       match Dynarray.get c.table v with Link t -> resolve c t | Unbound _ -> ty)
+  | Con ("macro/Defaults", [ t; _ ]) -> resolve c t
   | ty -> ty
 
 (* An unknown left open shows as itself. [lazily]: so does one this check
@@ -366,7 +385,7 @@ let quantified c ty =
   ignore (see ty);
   List.rev !found
 
-let generalize c ty =
+let generalize ?marked c ty =
   let vars = quantified c ty in
   let gen t =
     let var = function
@@ -386,7 +405,8 @@ let generalize c ty =
            | None -> [])
          vars)
   in
-  { vars = Array.of_list (List.map constr vars); ty = gen ty; holds; told = None }
+  let marked = Option.map gen marked in
+  { vars = Array.of_list (List.map constr vars); ty = gen ty; holds; told = None; marked }
 
 (* Those a generic function is told, in the order of its scheme. *)
 let told_vars c ty = List.filter (fun v -> told (snd (state c v))) (quantified c ty)
@@ -454,9 +474,10 @@ let fresh_vars ?from c (s : scheme) =
 let instantiate c (s : scheme) = knowns c (substitute (fresh_vars c s) s.ty)
 
 (* The map that a named one that holds itself is. *)
-let shape c n args =
+let shape ?(marked = false) c n args =
   match Env.find_opt n c.env.types with
-  | Some { shape = Some t; holds_itself = true; _ } ->
+  | Some ({ shape = Some t; holds_itself = true; _ } as def) ->
+      let t = if marked then marked_shape def t else t in
       Some (substitute (Array.of_list args) (current c.env t))
   | _ -> None
 
@@ -720,7 +741,8 @@ and inside f = try f () with Unify (Key _ as e) -> raise (Unify (Inside e))
 and itself c n =
   match Env.find_opt n c.env.types with Some d -> d.holds_itself | None -> false
 
-and opened c n args = Option.value (shape c n args) ~default:(Con (n, args))
+and opened ?marked c n args =
+  Option.value (shape ?marked c n args) ~default:(Con (n, args))
 
 (* Two types that differ as wholes are named as written. *)
 and opening a b f = try f () with Unify (Mismatch _) -> raise (Unify (Mismatch (a, b)))
@@ -1657,6 +1679,13 @@ let reads c name span =
                    that change, and so do functions that change one or wait with @"
                   (shown c.env reader))))
 
+(* [t], the type of [e] as written, without its marks, which are kept for what [e] is
+   called with or changed to. *)
+let without_marks c e t =
+  let plain = unmarked t in
+  if plain <> t then c.marks <- (e, t) :: c.marks;
+  plain
+
 let lookup c (e : Ast.expr) name =
   let span = e.span in
   (* A generic name is told the number types it is used at; a function's own
@@ -1670,6 +1699,8 @@ let lookup c (e : Ast.expr) name =
       (fun (g, otherwise) ->
         c.telling <- (fresh.(g), knowns c (substitute fresh otherwise), e) :: c.telling)
       s.told;
+    let marks t = c.marks <- (e, knowns c (substitute fresh t)) :: c.marks in
+    Option.iter marks s.marked;
     knowns c (substitute fresh s.ty)
   in
   match List.assoc_opt name c.locals with
@@ -1768,15 +1799,22 @@ let with_locals c bindings f =
   c.locals <- saved;
   result
 
+let constructs c name = Env.find_opt name c.env.ctors
+
+let fields_of ~marked def ctor =
+  match List.assoc_opt ctor def.marked with
+  | Some fields when marked -> fields
+  | _ -> List.assoc ctor def.ctors
+
 (* A constructor's field types and result type, with fresh type parameters. *)
-let constructor c name span =
+let constructor ?(marked = false) c name span =
   match Env.find_opt name c.env.ctors with
   | None ->
       unknown c.env Name "constructor" name span (List.map fst (Env.bindings c.env.ctors))
   | Some ty ->
       let def = Env.find ty c.env.types in
       let params = Array.init def.params (fun _ -> fresh c) in
-      ( List.map (substitute params) (List.assoc name def.ctors),
+      ( List.map (substitute params) (fields_of ~marked def name),
         Con (ty, Array.to_list params) )
 
 let rec infer_pattern c binds (p : Ast.pattern) =
@@ -1836,14 +1874,67 @@ let rec replace_all old updated text =
   Option.fold (Diagnostic.replace_word old updated text) ~none:text
     ~some:(replace_all old updated)
 
+(* The value written as a key's type in a map, its default, and its type. *)
+let default env key (v : Reader.node) =
+  let fail message note =
+    Diagnostic.fail
+      (Diagnostic.make ~why:"defaults" Type v.span message |> Diagnostic.note note)
+  in
+  let simple () =
+    fail "a key's default is a simple value"
+      "text, a number, true or false, or a value of an enum that holds nothing"
+  in
+  match v.form with
+  | Str s -> Some (Text s, str)
+  | Int n | Hex n -> Some (Whole n, int)
+  | Float f -> Some (Decimal f, float)
+  | Bool b -> Some (Truth b, bool)
+  | Symbol k when Env.mem k env.ctors -> (
+      let type_ = Env.find k env.ctors in
+      let def = Env.find type_ env.types in
+      match List.assoc k def.ctors with
+      | [] when def.params = 0 -> Some (One k, Con (type_, []))
+      | [] ->
+          fail
+            (Printf.sprintf "%s doesn't say what :%s holds" (shown env k) key)
+            (Printf.sprintf ":%s? and a type are for a key that may be missing" key)
+      | _ -> simple ())
+  | List ({ form = Symbol k; _ } :: _) when Env.mem k env.ctors -> simple ()
+  | Vector [] ->
+      fail
+        (Printf.sprintf "[] doesn't say what :%s holds" key)
+        (Printf.sprintf
+           "write its type, as :%s [String], or :%s? [String] if it may be missing" key
+           key)
+  | _ -> None
+
+(* The defaults that [node], a type's map, gives its keys. *)
+let given_in env (node : Reader.node) =
+  let one ((k : Reader.node), v) =
+    match k.form with
+    | Keyword key when Analyze.optional_key key = None ->
+        Option.map (fun (value, _) -> (0, key, value)) (default env key v)
+    | _ -> None
+  in
+  match node.form with Map kvs -> List.filter_map one kvs | _ -> []
+
+(* The maps in the type being defined, [key]: how many so far, and the defaults in
+   them. *)
+type maps = {
+  key : string;
+  mutable count : int;
+  mutable given : (int * string * Types.default) list;
+}
+
 (* Type syntax: Int, [a], (Fn a b c), {:key T}. [var] resolves a lowercase name.
    Fn! acts. One [given] to another function may be of either kind, and what takes it
    acts when it does, sharing its variable, unless it runs it [later]; a plain Fn
-   given takes no action. [error] makes a Result's error, where it can be left out. *)
+   given takes no action. [error] makes a Result's error, where it can be left out.
+   [maps]: in a type, whose maps give keys a default. *)
 let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
-    ?error env var (node : Reader.node) =
+    ?error ?maps env var (node : Reader.node) =
   let parse_type ?(given = given) ?(taken = taken) =
-    parse_type ~given ~taken ~later ?error env var
+    parse_type ~given ~taken ~later ?error ?maps env var
   in
   let fail message =
     Diagnostic.fail (Diagnostic.make ~why:"written-types" Syntax node.span message)
@@ -1875,10 +1966,12 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
              (Printf.sprintf "`%s` expects %s, but was given %d" (shown env name)
                 (Diagnostic.plural def.params "type argument")
                 (List.length args)))
-    | Some { shape = Some t; holds_itself = false; _ } ->
+    | Some ({ shape = Some t; holds_itself = false; _ } as def) ->
         let args = Util.map_in_order (fun a -> parse_type a) args in
-        substitute (Array.of_list args) (current env t)
-    | Some _ -> Con (key, Util.map_in_order (fun a -> parse_type a) args)
+        substitute (Array.of_list args) (current env (marked_shape def t))
+    | Some def ->
+        let t = Con (key, Util.map_in_order (fun a -> parse_type a) args) in
+        if def.holds_itself && defaults 0 def <> [] then mark key 0 t else t
   in
   match node.form with
   | Vector [ a ] -> vector (parse_type a)
@@ -1918,15 +2011,36 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
   | List ({ form = Symbol name; _ } :: args) when Analyze.is_upper name -> named name args
   | Map entries ->
       let seen = Hashtbl.create 8 in
+      let i = Option.fold maps ~none:0 ~some:(fun m -> m.count) in
+      Option.iter (fun m -> m.count <- i + 1) maps;
       let field ((k : Reader.node), v) =
         match k.form with
         | Keyword key ->
+            let name = Option.value (Analyze.optional_key key) ~default:key in
             let key, ty =
-              match Analyze.optional_key key with
-              | Some name when name = "" || Analyze.optional_key name <> None ->
+              match (Analyze.optional_key key, default env name v, maps) with
+              | Some name, _, _ when name = "" || Analyze.optional_key name <> None ->
                   fail "an optional key needs a name followed by one ?"
-              | Some name -> (name, Con ("Option", [ parse_type v ]))
-              | None -> (key, parse_type v)
+              | Some name, Some _, _ ->
+                  Diagnostic.fail
+                    (Diagnostic.make ~why:"defaults" Type k.span
+                       (Printf.sprintf ":%s has a default, so it is never missing" name)
+                    |> Diagnostic.note "? is for a key that is an Option"
+                    |> Diagnostic.fix (Edit (k.span, fun _ -> Some (":" ^ name))))
+              | Some name, None, _ -> (name, Con ("Option", [ parse_type v ]))
+              | None, Some (value, ty), Some m ->
+                  m.given <- (i, key, value) :: m.given;
+                  (key, ty)
+              | None, Some _, None ->
+                  Diagnostic.fail
+                    (Diagnostic.make ~why:"defaults" Type v.span
+                       "a value is a key's default only in a type"
+                    |> Diagnostic.note
+                         (Printf.sprintf
+                            "name the map, as in (type Options {:%s %s}), and write the \
+                             name here"
+                            key (Reader.to_source v)))
+              | None, None, _ -> (key, parse_type v)
             in
             if Hashtbl.mem seen key then fail ("duplicate key :" ^ key);
             Hashtbl.add seen key ();
@@ -1940,11 +2054,14 @@ let rec parse_type ?(given = false) ?(taken = ref false) ?(later = false)
             (List.rev rest, var r span)
         | _ -> (entries, Row_empty)
       in
-      Record
-        (List.fold_right
-           (fun (k, t) rest -> Row_extend (k, t, rest))
-           (Util.map_in_order field entries)
-           tail)
+      let fields = Util.map_in_order field entries in
+      let map =
+        Record (List.fold_right (fun (k, t) rest -> Row_extend (k, t, rest)) fields tail)
+      in
+      let marked m =
+        if List.exists (fun (j, _, _) -> i = j) m.given then mark m.key i map else map
+      in
+      Option.fold maps ~none:map ~some:marked
   | _ -> fail "expected a type here"
 
 (* A written type: each _ in it is a type of its own, which inference finds,
@@ -2009,6 +2126,12 @@ let rec known c ty =
 let from_javascript (e : Ast.expr) =
   match e.kind with Var n -> String.starts_with ~prefix:"vastra.js/" n | _ -> false
 
+(* The defaults a map given for the type [t] is filled in with. *)
+let defaults_in c = function
+  | Con ("macro/Defaults", [ _; Con (key, [ Con (i, _) ]) ]) ->
+      defaults (int_of_string i) (Env.find key c.env.types)
+  | _ -> []
+
 (* The written type [ty] as decoding reads it: fully known, so that there
    is something to check the data against. [w]: the type as written. Data from
    [javascript] may hold its values as they are. *)
@@ -2028,12 +2151,12 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
   let rec go ty : Shape.t =
     match resolve c ty with
     | Con (k, args) as t when itself c k -> (
-        let t = zonk c t in
+        let t = zonk c (unmarked t) in
         match List.find_index (( = ) t) !around with
         | Some i -> Again i
         | None ->
             around := t :: !around;
-            let s = go (opened c k args) in
+            let s = go (opened ~marked:true c k args) in
             around := List.tl !around;
             Named s)
     | Con ("Int", []) -> Int
@@ -2042,7 +2165,7 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
     | Con ("Bool", []) -> Bool
     | Con (("Vector" | "Buffer"), [ a ]) -> Vector (go a)
     | Con ("Option", [ a ]) -> Option (go a)
-    | Record row -> Record (fields row)
+    | Record row -> Record (fields (defaults_in c ty) row)
     | t when t = json c -> Json
     | t when javascript && outside c t <> None -> Outside
     | Con (k, _) when Env.mem k c.env.types && (Env.find k c.env.types).ctors <> [] ->
@@ -2071,15 +2194,21 @@ let describe ?(javascript = false) c (w : Reader.node) ty : Shape.t =
       | [], Some w -> (ctor, w)
     in
     Words (Util.map_in_order word def.ctors)
-  and fields row =
+  and fields given row =
     match resolve c row with
     | Row_extend (k, t, rest) ->
         let t = go t in
-        (k, t) :: fields rest
+        let filled v = Shape.Or (t, v) in
+        (k, Option.fold (List.assoc_opt k given) ~none:t ~some:filled)
+        :: fields given rest
     | Row_empty -> []
     | _ -> unknown ()
   in
   go ty
+
+(* The type written on [b], if it has marks. *)
+let marks_on c (b : Ast.binding) =
+  Option.bind b.written (fun w -> List.assq_opt w c.written)
 
 (* A Fn! written on what a function is given, where only a Fn can go. *)
 let takes_no_action (w : Reader.node) =
@@ -2095,7 +2224,9 @@ let takes_no_action (w : Reader.node) =
 let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) ty span =
   Option.fold w ~none:ty ~some:(fun w ->
       let vars = Hashtbl.create 2 in
-      let t = written_type ?given ~vars c w in
+      let marked = written_type ?given ~vars c w in
+      let t = unmarked marked in
+      if t <> marked then c.written <- (w, marked) :: c.written;
       if outside c ty <> None && resolve c t <> resolve c ty then
         Diagnostic.fail
           (if outside c ty = Some "JSON" then
@@ -2120,6 +2251,20 @@ let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) 
       let so_far ((d, _, _) as native) = (native, deep c d) in
       let waiting = List.map so_far (List.filter may_fix c.telling) in
       unify_at c t ty span (site (name ^ Reader.to_source w));
+      (* What the type written says of the part of [ty] that a native gives. *)
+      let part d =
+        let its = resolve c d in
+        let rec find t ty =
+          let ty = resolve c ty in
+          if ty == its then Some t
+          else
+            match (resolve c t, ty) with
+            | Con (_, ts), Con (_, args) ->
+                List.find_map (fun (t, a) -> find t a) (List.combine ts args)
+            | _ -> None
+        in
+        Option.value (if t == marked then None else find marked ty) ~default:d
+      in
       Option.iter
         (fun either ->
           (* A function given to one whose type takes a Fn may say it takes both. *)
@@ -2129,7 +2274,7 @@ let written ?(site = fun w -> Written w) ?given c name (w : Reader.node option) 
       List.iter
         (fun (((d, otherwise, (e : Ast.expr)) as native), before) ->
           if known c d then (
-            e.typed <- Told_type (describe ~javascript:(from_javascript e) c w d);
+            e.typed <- Told_type (describe ~javascript:(from_javascript e) c w (part d));
             c.telling <- List.filter (( != ) native) c.telling)
           else
             (* Fixed only in part, as [{:name String | _}], or to any number:
@@ -2180,9 +2325,9 @@ let either a b = match a with Var _ -> a | _ -> b
 let option c t =
   match resolve c t with Con ("Option", [ a ]) -> Some a | _ -> None
 
-let rec map_fields c t =
+let rec map_fields ?marked c t =
   match resolve c t with
-  | Con (n, args) when itself c n -> map_fields c (opened c n args)
+  | Con (n, args) when itself c n -> map_fields ?marked c (opened ?marked c n args)
   | Record row ->
       let rec fields row =
         match resolve c row with
@@ -2382,15 +2527,30 @@ let rec wrap c ty =
       number k || List.exists plain asks
   | _ -> true
 
-let complete c span expected fields =
+(* A key's default, of type [ty], as if it were written in a map at [span]. *)
+let default_value c span ty = function
+  | Whole n ->
+      let e = Ast.fresh span (Ast.Int n) in
+      later c (fun () -> e.typed <- Literal (num c ty));
+      e
+  | Decimal f -> node c span (Ast.Float f) ty
+  | Text s -> node c span (Ast.Str s) ty
+  | Truth b -> node c span (Ast.Bool b) ty
+  | One k -> node c span (Ast.Var k) ty
+
+let complete c span ~given:defaults expected fields =
   let given (key, (value, ty)) =
     if Option.bind (List.assoc_opt key expected) (option c) <> None && wrap c ty
     then (key, some c value ty)
     else (key, (value, ty))
   in
   let missing (key, ty) =
-    if List.mem_assoc key fields || option c ty = None then None
-    else Some (key, (node c span (Var "None") ty, ty))
+    let ty = unmarked ty in
+    match List.assoc_opt key defaults with
+    | _ when List.mem_assoc key fields -> None
+    | Some v -> Some (key, (default_value c span ty v, ty))
+    | None when option c ty = None -> None
+    | None -> Some (key, (node c span (Var "None") ty, ty))
   in
   let fields = List.map given fields @ List.filter_map missing expected in
   let project f = List.map (fun (k, pair) -> (k, f pair)) fields in
@@ -2406,16 +2566,16 @@ let field_hint c (e : Ast.expr) t =
 let rec needs_fields c expected ty =
   match resolve c ty with
   | Record row when row_tail c row = None ->
-      let fields = map_fields c ty in
+      let fields = map_fields c ty and given = defaults_in c expected in
       let needs (key, t) =
         match List.assoc_opt key fields with
-        | None -> option c t <> None
+        | None -> option c t <> None || List.mem_assoc key given
         | Some actual ->
             let inner = option c t in
             (inner <> None && wrap c actual)
             || needs_fields c (Option.value inner ~default:t) actual
       in
-      List.exists needs (map_fields c expected)
+      List.exists needs (map_fields ~marked:true c expected)
   | _ -> false
 
 (* What matches ask of a value of type [ty], or of parts of it. *)
@@ -2955,6 +3115,19 @@ let rec infer ?expected c (e : Ast.expr) =
 and binding_value c (b : Ast.binding) value =
   infer ?expected:(Option.map (written_type c) b.written) c value
 
+(* The type of [value], [ty], with the marks of the type written on its name, or of
+   those written on its parameters. *)
+and with_marks c (b : Ast.binding) (value : Ast.expr) ty =
+  match (marks_on c b, value.kind, resolve c ty) with
+  | Some t, _, _ -> Some t
+  | None, Var _, _ -> List.assq_opt value c.marks
+  | None, Fn l, Fun (params, result, acts) ->
+      let mark p t = Option.value (marks_on c p) ~default:t in
+      let marked = List.map2 mark l.params params in
+      if List.for_all2 ( == ) marked params then None
+      else Some (Fun (marked, result, acts))
+  | _ -> None
+
 and infer_kind c expected (e : Ast.expr) =
   (* What an earlier check noted may have changed with a redefinition. *)
   e.typed <- Untyped;
@@ -2969,9 +3142,9 @@ and infer_kind c expected (e : Ast.expr) =
   | Str _ -> str
   (* What is imported may start with a capital, as URL does. *)
   | Var name when Analyze.is_upper name && not (Env.mem name c.env.vars) -> (
-      match constructor c name e.span with
+      match constructor ~marked:true c name e.span with
       | [], result -> result
-      | fields, result -> Fun (fields, result, fresh c))
+      | fields, result -> without_marks c e (Fun (fields, result, fresh c)))
   | Var name ->
       let t = either_kind c (lookup c e name) in
       if name = "vastra.window/open" then
@@ -3003,7 +3176,8 @@ and infer_kind c expected (e : Ast.expr) =
         | None -> expected
         | Some a -> ( match List.filter has a.takes with [ t ] -> Some t | _ -> None)
       in
-      let expected = Option.fold ~none:[] ~some:(map_fields c) expected in
+      let given = Option.fold ~none:[] ~some:(defaults_in c) expected in
+      let expected = Option.fold ~none:[] ~some:(map_fields ~marked:true c) expected in
       let field (key, v) =
         let expected =
           Option.map (field_hint c v) (List.assoc_opt key expected)
@@ -3012,7 +3186,7 @@ and infer_kind c expected (e : Ast.expr) =
       in
       let fields = Util.map_in_order field fields in
       let lacks = if asked = None then expected else [] in
-      let fields, ty = complete c e.span lacks fields in
+      let fields, ty = complete c e.span ~given lacks fields in
       e.kind <- Record fields;
       ty
   | Get { key; record } ->
@@ -3057,7 +3231,9 @@ and infer_kind c expected (e : Ast.expr) =
             (* Its type is written on it too, for the printers. *)
             value.typed <- Untyped;
             typed_as c value (set_at c value target path last ~adds:false)
-        | _ -> infer ~expected:old c value
+        | _ ->
+            let marked = List.assq_opt target c.marks in
+            infer ~expected:(Option.value marked ~default:old) c value
       in
       goes c old value ty value.span (Kept_type (shown c.env name, "set! and update!"));
       unit
@@ -3526,7 +3702,7 @@ and let_ c ?expected ?(quiet = c.quiet) ~how (e : Ast.expr) bindings body =
       (* What a native waits to be told is one type too. *)
       List.iter (fun (d, _, _) -> ignore (occurs c (-1) c.level d)) c.telling;
       c.bound <- (b, ty) :: c.bound;
-      let scheme = generalize c ty in
+      let scheme = generalize ?marked:(with_marks c b value ty) c ty in
       c.made <- (scheme, made) :: c.made;
       c.locals <- (b.name, scheme) :: c.locals)
     bindings;
@@ -3593,7 +3769,7 @@ and changed c (line : Ast.expr) (b : Ast.binding) (value : Ast.expr) =
     match value.kind with
     | Set { target; path; value = last } ->
         typed_as c value (set_at c value target path last ~adds:false)
-    | _ -> infer ~expected:old.ty c value
+    | _ -> infer ~expected:(Option.value old.marked ~default:old.ty) c value
   in
   let kept = instantiate c old in
   goes c kept value ty value.span (Kept_type (name, "set! and update!"));
@@ -3720,7 +3896,11 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
   c.acts <- fresh c;
   c.calls <- [];
   c.quiet <- None;
-  let schemes = List.map (fun (n, t) -> (n, mono t)) params in
+  let schemes =
+    List.map2
+      (fun (p : Ast.binding) (n, t) -> (n, mono ?marked:(marks_on c p) t))
+      l.params params
+  in
   (match origin with
   (* A function @ makes runs when the task does, as part of the one written. *)
   | Some "@" -> ()
@@ -3770,7 +3950,16 @@ and infer_fn ?expected ?origin c (l : Ast.lambda) =
 and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
   let func_ty = infer c func in
   let name = match func.kind with Var n -> Some n | _ -> None in
-  let hint = if name = Some "Some" then Option.bind expected (option c) else None in
+  (* What its arguments are for: what the type expected of a constructor holds, or its
+     parameters' types, as they are written where [func] says them. *)
+  let wanted =
+    match (Option.map (resolve c) expected, List.assq_opt func c.marks) with
+    | Some (Con (t, args)), _ when Option.bind name (constructs c) = Some t ->
+        let fields = fields_of ~marked:true (Env.find t c.env.types) (Option.get name) in
+        List.map (substitute (Array.of_list args)) fields
+    | _, Some (Fun (params, _, _)) -> params
+    | _ -> ( match resolve c func_ty with Fun (params, _, _) -> params | _ -> [])
+  in
   (* What @ makes gives the task its function is written to, whose errors may be
      more than this one has. *)
   let rec without_error t =
@@ -3782,14 +3971,29 @@ and infer_call c expected (e : Ast.expr) (func : Ast.expr) args =
   in
   (match (func.origin, expected, resolve c func_ty) with
   | Some "@", Some t, Fun (_, ret, _) -> (
-      try unify c ret (without_error t) with Unify _ -> ())
+      try unify c ret (unmarked (without_error t)) with Unify _ -> ())
   | _ -> ());
-  let ret = call_type c func func_ty name args e.span hint in
+  let args = with_last c e func wanted args in
+  let ret = call_type c func func_ty name args e.span ~wanted in
   (match resolve c func_ty with
   | Fun (_, _, action) ->
       c.calls <- { made = e; action; quiet = c.quiet; line = None } :: c.calls
   | _ -> ());
   ret
+
+(* [args], with a last map left out that may be: one whose keys can all be missing. *)
+and with_last c (e : Ast.expr) func wanted args =
+  let can_be_left_out last =
+    let given = defaults_in c last and keys = map_fields ~marked:true c last in
+    let optional (k, t) = option c t <> None || List.mem_assoc k given in
+    keys <> [] && List.for_all optional keys
+  in
+  match List.drop (List.length args) wanted with
+  | [ last ] when can_be_left_out last ->
+      let args = args @ [ Ast.fresh e.span (Ast.Record []) ] in
+      e.kind <- Call { func; args };
+      args
+  | _ -> args
 
 (* What a dot reaches into is JavaScript's. *)
 and reached c func (owner : Ast.expr) path ty =
@@ -3809,7 +4013,7 @@ and reached c func (owner : Ast.expr) path ty =
           Diagnostic.note
             "it goes after a js/Value, as a name in :import or what a call gives" d)
 
-and call_type c (func : Ast.expr) func_ty name args span hint =
+and call_type c (func : Ast.expr) func_ty name args span ~wanted =
   let origin = func.origin in
   let check params type_of =
     if List.length params <> List.length args then
@@ -3841,7 +4045,7 @@ and call_type c (func : Ast.expr) func_ty name args span hint =
               infer_fn
                 ~expected:(types, result, Returned { index; func = name; origin })
                 ?origin:arg.origin c l
-          | _ -> infer ~expected:(Option.value hint ~default:param) c arg);
+          | _ -> infer ~expected:(List.nth wanted index) c arg);
       ret
   (* A type a word constrains is not a function. *)
   | Var v when snd (state c v) = None -> (
@@ -3921,7 +4125,8 @@ let native_scheme ?later env (node : Reader.node) =
   in
   let a = Array.make (List.length !vars) None in
   List.iter (fun (_, (g, k)) -> a.(g) <- k) !vars;
-  { vars = a; ty; holds = []; told }
+  let marked = if unmarked ty = ty then None else Some ty in
+  { vars = a; ty = unmarked ty; holds = []; told; marked }
 
 type definition = Ast.binding * Ast.binding list * Ast.ctor list * Reader.node option
 
@@ -3997,7 +4202,11 @@ let new_types env (group : (string * definition) list) =
     List.fold_left
       (fun types (key, (_, params, _, shape)) ->
         let stub =
-          { (primitive (List.length params)) with holds_itself = shape <> None }
+          {
+            (primitive (List.length params)) with
+            holds_itself = shape <> None;
+            defaults = Option.fold shape ~none:[] ~some:(given_in env);
+          }
         in
         Env.add key stub types)
       env.types group
@@ -4018,7 +4227,9 @@ let new_types env (group : (string * definition) list) =
                     (if shape = None then "enum" else "type")
                     (shown env name.name) v))
     in
-    let parsed =
+    let maps = { key; count = 0; given = [] } in
+    let parse = parse_type ~given:true ~maps env' var in
+    let fields =
       Util.map_in_order
         (fun (c : Ast.ctor) ->
           if Env.mem c.ctor_name env.ctors then
@@ -4038,10 +4249,14 @@ let new_types env (group : (string * definition) list) =
               if t <> key && not (List.exists (is t) c.fields) then
                 taken c.ctor_span called "a type")
             (List.find_opt (fun t -> Env.mem t env'.types) types);
-          (c.ctor_name, Util.map_in_order (parse_type ~given:true env' var) c.fields))
+          (c.ctor_name, Util.map_in_order parse c.fields))
         ctors
     in
-    let shape = Option.map (parse_type ~given:true env' var) shape in
+    let shape = Option.map parse shape in
+    let all = List.map (fun t -> ("", [ t ])) (Option.to_list shape) @ fields in
+    let marked = List.filter (fun (_, ts) -> List.map unmarked ts <> ts) all in
+    let parsed = List.map (fun (k, ts) -> (k, List.map unmarked ts)) fields in
+    let shape = Option.map unmarked shape in
     let rec names = function
       | Con (n, args) -> List.mem n keys || List.exists names args
       | Fun (ps, r, _) -> List.exists names (r :: ps)
@@ -4076,6 +4291,8 @@ let new_types env (group : (string * definition) list) =
           | None ->
               parsed <> [] && List.for_all (fun (_, fs) -> List.for_all equatable fs) parsed);
         holds_itself = Option.fold shape ~none:false ~some:names;
+        defaults = maps.given;
+        marked;
       }
     in
     {
@@ -4420,7 +4637,10 @@ let check ~general ~use ~disputed c (top : Ast.top) =
   let env = { env with unknowns = c.unknowns; messages = c.messages; waiting } in
   List.iter (fun check -> check env) (List.rev c.last);
   let env = { env with undecided = c.undecided @ env.undecided } in
-  match (top, generalize c (zonk ~lazily:true c ty)) with
+  let marked =
+    match top with Def { name; value; _ } -> with_marks c name value ty | _ -> None
+  in
+  match (top, generalize ?marked c (zonk ~lazily:true c ty)) with
   (* One cell holds values of one type, like ML's ref. *)
   | Def { name; _ }, scheme when changing && Array.length scheme.vars > 0 ->
       Diagnostic.fail

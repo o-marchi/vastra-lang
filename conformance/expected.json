@@ -257,6 +257,24 @@
     "stderr": "type error: this clause can never match\n --> a-decimal-number-matched-twice.vas:1:44\n  |\n1 | (fn tag [price] (match price [0.0 \"free\"] [-0.0 \"less\"] [_ \"other\"]))\n  |                                            ^^^^\n  = the clauses before it already match every value it would\n",
     "stdout": ""
   },
+  "a-default-follows-its-type": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: redefining `Options` breaks `go`\n  | (type Options {:times Int})\n  |       ^^^^^^^\n  = in `go`: `times` expects 1 argument, but was given 0\n  = redefine `go` in the same submission to change both\n",
+    "stdout": "vastra> type Options\nvastra> times : (Fn {:times Int} Int)\nvastra> go : (Fn Int)\nvastra> 1 : Int\nvastra> type Options\nvastra> 5 : Int\nvastra> 5 : Int\nvastra> vastra> 5 : Int\nvastra> vastra> \n"
+  },
+  "a-default-is-a-simple-value": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: [] doesn't say what :tags holds\n  | (type Item {:tags []})\n  |                   ^^\n  = write its type, as :tags [String], or :tags? [String] if it may be missing\ntype error: [] doesn't say what :tags holds\n  | (type Item {:tags? []})\n  |                    ^^\n  = write its type, as :tags [String], or :tags? [String] if it may be missing\ntype error: :country has a default, so it is never missing\n  | (type Item {:country? \"Brazil\"})\n  |             ^^^^^^^^^\n  = ? is for a key that is an Option\n  try: (type Item {:country \"Brazil\"})\ntype error: a key's default is a simple value\n  | (type Item {:at (Some 3)})\n  |                 ^^^^^^^^\n  = text, a number, true or false, or a value of an enum that holds nothing\ntype error: None doesn't say what :at holds\n  | (type Item {:at None})\n  |                 ^^^^\n  = :at? and a type are for a key that may be missing\nsyntax error: expected a type here\n  | (type Item {:at (+ 1 2)})\n  |                 ^^^^^^^\ntype error: a value is a key's default only in a type\n  | (fn country [item::{:country \"Brazil\"}] (:country item))\n  |                              ^^^^^^^^\n  = name the map, as in (type Options {:country \"Brazil\"}), and write the name here\ntype error: a value is a key's default only in a type\n  | (let item::[{:n 3}] [])\n  |                 ^\n  = name the map, as in (type Options {:n 3}), and write the name here\ntype error: :at has a default, so it is never missing\n  | (enum Mark (Pin {:at? 3}))\n  |                  ^^^^\n  = ? is for a key that is an Option\n  try: (enum Mark (Pin {:at 3}))\n",
+    "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
+  },
+  "a-default-is-filled-in-only-where-its-type-is-written": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: missing key :name\n  | (let eva::Person {:country \"Chile\"})\n  |                  ^^^^^^^^^^^^^^^^^^\n  = as written: `eva::Person`\n  = expected: {:name String, :country String}\n  = found:    {:country String}\ntype error: at :country: expected String, found number\n  | (let eva::Person {:name \"Eva\" :country 55})\n  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^\n  = as written: `eva::Person`\ntype error: `country` reads :country, and this map has no :country\n  | (country {:name \"Eva\"})\n  |          ^^^^^^^^^^^^^\n  = in argument 1 of `country`\n  = expected: {:country _ ...}\n  = found:    {:name String}\ntype error: `about` expects 2 arguments, but was given 1\n  | (about 1)\n  | ^^^^^^^^^\ntype error: `map` reads :country, and this map has no :country\n  | (map #(about 1 %) [{:name \"Eva\"}])\n  |                   ^^^^^^^^^^^^^^^\n  = in argument 2 of `map`\n  = expected: [{:name String, :country String}]\n  = found:    [{:name String}]\ntype error: unexpected key :country\n  | (twice about)\n  |        ^^^^^\n  = in argument 1 of `twice`\n  = expected: (Fn number {:name String} _)\n  = found:    (Fn number {:name String, :country String} String)\ntype error: missing key :country\n  | ((:about kept) 1 {:name \"Eva\"})\n  |                  ^^^^^^^^^^^^^\n  = in argument 2\n  = expected: {:name String, :country String}\n  = found:    {:name String}\n",
+    "stdout": "vastra> type Person\nvastra> vastra> vastra> country : (Fn {:country a | r} a)\nvastra> vastra> about : (Fn a {:name String, :country String} String)\nvastra> vastra> vastra> twice : (Fn (Fn! number {:name String} a) a)\nvastra> vastra> kept : {:about (Fn a {:name String, :country String} String)}\nvastra> vastra> vastra> \n"
+  },
   "a-definition-that-changes-the-state-runs-though-nothing-uses-its-name": {
     "exit": 0,
     "mode": "file",
@@ -682,6 +700,12 @@
     "mode": "file",
     "stderr": "",
     "stdout": "twice : (Fn number number)\nbase : [Int]\npair : (Fn Int Bool {:p [Int], :q [Int], :r [Int]})\npairs : (Fn Int Bool Int)\n450003 : Int\n242112 : Int\n450003 : Int\n418815 : Int\n"
+  },
+  "a-last-map-that-may-be-left-out": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Options\ngreet : (Fn a {:greeting String, :times Int, :end (Option String)} String)\n\"Hello Ana.1\" : String\n\"Hello Ana.1\" : String\n\"Oi Ana!1\" : String\nhello : (Fn a {:greeting String, :times Int, :end (Option String)} String)\n\"Hello Ana.1\" : String\nwave : (Fn a String)\n\"Hello Bo.1\" : String\nplain : (Fn {:end (Option String) | r} String)\n\".\" : String\n"
   },
   "a-let-at-the-top-of-a-file-takes-no-clause": {
     "exit": 1,
@@ -1817,11 +1841,23 @@
     "stderr": "type error: redefining `Shape` breaks `area`\n  | (enum Shape (Circle Float) (Square Float) (Triangle Float))\n  |       ^^^^^\n  = in `area`: this match does not handle every case\n  = redefine `area` in the same submission to change both\ntype error: the type `Shape` is already defined\n  | (enum Shape (Circle Float)) (enum Shape (Circle Float) (Square Float))\n  |                                   ^^^^^\n  = a type has one definition in a file, or in one submission at the prompt\n",
     "stdout": "vastra> type Shape\nvastra> area : (Fn Shape Float)\nvastra> label : (Fn Shape String)\nvastra> vastra> type Shape\narea : (Fn Shape Float)\nvastra> 1.0 : Float\nvastra> \"angled\" : String\nvastra> type Shape\nvastra> vastra> vastra> \n"
   },
+  "a-type-with-defaults-in-a-type": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Place\ntype (Box a)\ntype Node\ntype Mark\nplace : {:at {:y Int, :x Int}, :city String}\n{:at {:y 5, :x 0}, :city \"Rio\"} : {:at {:y Int, :x Int}, :city String}\nbox : {:value {:at {:x Int, :y Int}, :city String}, :size Int}\n{:value {:at {:x 0, :y 1}, :city \"Rio\"}, :size 3} : {:value {:at {:x Int, :y Int}, :city String}, :size Int}\ntree : Node\n{:label \"a\", :children [{:label \"b\", :color \"blue\", :children []}], :color \"red\"} : Node\ncolors : (Fn Node String)\n\"red[\\\"red[]\\\"]\" : String\n[Plain (Pin {:at {:x 2, :y 1}, :city \"Rio\"}) (Tag {:text \"t\", :big false})] : [Mark]\n"
+  },
   "a-types-plain-function-takes-no-action": {
     "exit": 1,
     "mode": "file",
     "stderr": "type error: this changes `n`, and `Step` takes a function that changes nothing\n --> a-types-plain-function-takes-no-action.vas:4:7\n  |\n4 | (Step (fn [x] (set! n x) x))\n  |       ^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
+  },
+  "a-value-in-a-type-is-the-keys-default": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "type Mood\ntype Person\neva : {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)}\n{:name \"Eva\", :country \"Brazil\", :age 30, :height 1.7, :fan true, :mood Calm, :nick None} : {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)}\ncountry : (Fn {:country a | r} a)\n\"Brazil\" : String\nabout : (Fn {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)} String)\n\"Ana BrazilLoud\" : String\n[\"Eva BrazilCalm\" \"Eva ChileCalm\"] : [String]\nraw : {:name String, :age Int}\n\"Bo BrazilCalm\" : String\n{:name \"Bo\", :age 3} : {:name String, :age Int}\nmake : (Fn {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)})\n{:name \"Lia\", :country \"Brazil\", :age 30, :height 1.7, :fan true, :mood Calm, :nick None} : {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)}\nfound : (Result [{:name String, :height Float, :country String, :age Int, :fan Bool, :mood Mood, :nick (Option String)}] String)\n(Ok [{:name \"Cy\", :height 2.0, :country \"Brazil\", :age 30, :fan true, :mood Calm, :nick None}]) : (Result [{:name String, :height Float, :country String, :age Int, :fan Bool, :mood Mood, :nick (Option String)}] String)\nunit : Unit\n{:name \"Eve\", :country \"Brazil\", :age 30, :height 1.7, :fan true, :mood Calm, :nick None} : {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)}\nrenamed : (Fn {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)} {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)})\n{:name \"Zoe\", :country \"Brazil\", :age 30, :height 1.7, :fan true, :mood Calm, :nick None} : {:name String, :country String, :age Int, :height Float, :fan Bool, :mood Mood, :nick (Option String)}\n"
   },
   "a-value-inside-many-others-prints": {
     "exit": 0,
@@ -2614,6 +2650,18 @@
     "mode": "file",
     "stderr": "type error: this would need a type that contains itself\n --> deeper-occurs.vas:1:12\n  |\n1 | (fn [f] (f (fn [y] (f y))))\n  |            ^^^^^^^^^^^^^^\n  = in argument 1 of `f`\n",
     "stdout": ""
+  },
+  "defaults-fill-what-json-lacks": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module people\ntype Mood\ntype Person\ntype Node\npeople : (Fn String String)\n\"[{:name \\\"Ana\\\", :country \\\"Brazil\\\", :age 30, :height 1.7, :fan true, :mood Calm} {:name \\\"Bo\\\", :country \\\"Brazil\\\", :age 30, :height 1.7, :fan true, :mood Loud}]\" : String\n\"in [0].country: expected a string, found a number\" : String\n\"in [0]: missing field \\\"name\\\"\" : String\nnode : (Fn String String)\n\"{:label \\\"a\\\", :color \\\"red\\\", :children [{:label \\\"b\\\", :color \\\"blue\\\", :children []} {:label \\\"c\\\", :color \\\"red\\\", :children []}]}\" : String\n"
+  },
+  "defaults-from-another-file": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "module app\n\"AnaCalm\" : String\nbo : {:name String, :mood m/Mood}\n{:name \"Bo\", :mood m/Calm} : {:name String, :mood m/Mood}\ntype Color\ntype Own\nown : (Fn {:mood m/Mood, :color Color} {:mood m/Mood, :color Color})\n{:mood m/Loud, :color Red} : {:mood m/Mood, :color Color}\n"
   },
   "definition-uses-previous-value": {
     "exit": 0,

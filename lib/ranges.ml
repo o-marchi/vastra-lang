@@ -296,7 +296,7 @@ let analyse ?(assumed = Hashtbl.create 64) ?(keys = Hashtbl.create 1)
   let rec told (s : Shape.t) =
     match s with
     | Record fs -> List.iter (fun (k, t) -> Hashtbl.replace outside k (); told t) fs
-    | Vector t | Option t | Named t -> told t
+    | Vector t | Option t | Or (t, _) | Named t -> told t
     | _ -> ()
   in
   let rec decoded (e : expr) =

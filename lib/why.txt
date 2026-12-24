@@ -538,6 +538,23 @@ compiler supplies Some around a plain age and None for an omitted age.
   (greet {:nmae "Bo"})              ; refused: no :name
   (greet {:name "Bo" :pet "cat"})   ; fine: :pet passes through
 
+## defaults
+A value where a key's type would be is what the key holds when it is left out, or
+null in JSON, and the key's type is the value's. It is filled in where the type is
+written, on a name or a parameter: a function handed to another asks for every key.
+It is a simple value, always the same: text, a number, true or false, or a value of
+an enum that holds nothing. A last argument whose keys all have a default or a ? may
+be left out.
+
+  (type Options {:greeting "Hello" :times 1})
+  (fn greet [name options::Options] (str (:greeting options) " " name))
+  (greet "Ana")                     ; "Hello Ana"
+  (greet "Ana" {:greeting "Oi"})    ; "Oi Ana"
+  (type Item {:tags []})            ; refused: a vector of what?
+  (type Item {:tags [String]})
+  (type Item {:country? "Brazil"})  ; refused: with a default it is never missing
+  (type Item {:country "Brazil"})
+
 ## paths
 get, set and update take a path: in a map, a key written as a keyword; in a
 vector, an Int. A change along a path keeps the type of what it changes, and

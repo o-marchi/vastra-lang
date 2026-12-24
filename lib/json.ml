@@ -214,6 +214,13 @@ let by_key entries =
   in
   Array.map pair entries
 
+let of_default = function
+  | Types.Whole n -> Int n
+  | Decimal f -> Float f
+  | Text s -> Str s
+  | Truth b -> Bool b
+  | One k -> Ctor (k, [])
+
 (* [j], a Json value, as a value of the written type [shape], or why it
    isn't one, saying where: in [1].gender: expected a string, found a number. *)
 let decode (shape : Shape.t) j =
@@ -258,6 +265,8 @@ let decode (shape : Shape.t) j =
         Int (Z.of_float f)
     | Option _, Ctor ("vastra.json/JNull", []) -> Ctor ("None", [])
     | Option s, _ -> Ctor ("Some", [ go named path s j ])
+    | Or (_, default), Ctor ("vastra.json/JNull", []) -> of_default default
+    | Or (s, _), _ -> go named path s j
     | Vector s, Ctor ("vastra.json/JArray", [ Vector items ]) ->
         Vector (Array.mapi (fun i x -> inside (Printf.sprintf "[%d]" i) s x) items)
     | Record keys, Ctor ("vastra.json/JObject", [ Vector entries ]) ->
@@ -267,6 +276,7 @@ let decode (shape : Shape.t) j =
           match (Array.fold_left (last k) None given, s) with
           | Some x, _ -> (k, inside ("." ^ k) s x)
           | None, Shape.Option _ -> (k, Ctor ("None", []))
+          | None, Or (_, default) -> (k, of_default default)
           | None, _ -> fail (Printf.sprintf "missing field \"%s\"" k)
         in
         Record (Array.of_list (Util.map_in_order field keys))

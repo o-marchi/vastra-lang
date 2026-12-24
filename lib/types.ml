@@ -36,15 +36,16 @@ and t =
 (* vars.(i) is the constraint of [Gen i]. [holds]: the literals a number
    variable [Gen i] must hold, as (i, (lowest, highest)). [told]: the variable
    a native is told by the type written on a let, and what it is when none
-   is. *)
+   is. [marked]: [ty] as written, with the marks of the types that have defaults. *)
 type scheme = {
   vars : constr option array;
   ty : t;
   holds : (int * (Z.t * Z.t)) list;
   told : (int * t) option;
+  marked : t option;
 }
 
-let mono ty = { vars = [||]; ty; holds = []; told = None }
+let mono ?marked ty = { vars = [||]; ty; holds = []; told = None; marked }
 let con name = Con (name, [])
 let int = con "Int"
 let float = con "Float"
@@ -77,6 +78,27 @@ let rec map_type ?(con = fun n ts -> Con (n, ts)) f t =
       let fld = map_type f fld in
       Row_extend (k, fld, map_type f rest)
   | ty -> f ty
+
+(* A key's default in a type: what it holds where it is left out. *)
+type default =
+  | Whole of Z.t
+  | Decimal of float
+  | Text of string
+  | Truth of bool
+  | One of string (* an enum's value *)
+
+(* [t], a map as written by the name of a type that gives some of its keys a default:
+   the [i]th map of the type [key]. The mark says how to fill in a map given there, and
+   comes off before [t] meets another type: only where the type is written does a
+   default fill in. *)
+let mark key i t = Con ("macro/Defaults", [ t; Con (key, [ con (string_of_int i) ]) ])
+
+let unmarked =
+  let con n = function
+    | [ t; _ ] when n = "macro/Defaults" -> t
+    | ts -> Con (n, ts)
+  in
+  map_type ~con Fun.id
 
 let constraints =
   [

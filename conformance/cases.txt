@@ -6003,6 +6003,135 @@ model
 (set! ada {:name "Bo"})
 
 ;; ---------------------------------------------------------------------------
+;; A value in a type is the key's default, filled in where the type is written.
+;; ---------------------------------------------------------------------------
+
+;;; file: a-value-in-a-type-is-the-keys-default
+(enum Mood Calm Loud)
+(type Person {:name String :country "Brazil" :age 30 :height 1.7 :fan true :mood Calm
+              :nick? String})
+(let eva::Person {:name "Eva"})
+eva
+(fn country [person] (:country person))
+(country eva)
+(fn about [person::Person] (str (:name person) " " (:country person) (:mood person)))
+(about {:name "Ana" :mood Loud})
+(map about [eva (set eva :country "Chile")])
+(let raw {:name "Bo" :age 3})
+(about raw)
+raw
+(fn make []::Person {:name "Lia"})
+(make)
+(let found::(Result [Person] String) (Ok [{:name "Cy" :height 2.0}]))
+found
+(set! eva {:name "Eve"})
+eva
+(fn renamed [person::Person] (set! person {:name "Zoe"}) person)
+(renamed eva)
+
+;;; file: a-type-with-defaults-in-a-type
+(type Place {:city "Rio" :at {:x 0 :y 1}})
+(type (Box a) {:value a :size 3})
+(type Node {:label String :color "red" :children [Node]})
+(enum Mark Plain (Pin Place) (Tag {:text String :big false}))
+(let place::Place {:at {:y 5}})
+place
+(let box::(Box Place) {:value {:at {}}})
+box
+(let tree::Node {:label "a" :children [{:label "b" :color "blue" :children []}]})
+tree
+(fn colors [node::Node] (str (:color node) (map colors (:children node))))
+(colors {:label "a" :children [{:label "b" :children []}]})
+[Plain (Pin {:at {:x 2}}) (Tag {:text "t"})]
+
+;;; file: a-last-map-that-may-be-left-out
+(type Options {:greeting "Hello" :times 1 :end? String})
+(fn greet [name options::Options]
+  (str (:greeting options) " " name (option/or (:end options) ".") (:times options)))
+(greet "Ana")
+(greet "Ana" {})
+(greet "Ana" {:greeting "Oi" :end "!"})
+(let hello greet)
+(hello "Ana")
+(fn wave [name] (greet name))
+(wave "Bo")
+(fn plain [options] (option/or (:end options) "."))
+(plain)
+
+;;; file: defaults-fill-what-json-lacks
+(ns people (:require [vastra.json :as json]))
+(enum Mood Calm "calm" Loud "loud")
+(type Person {:name String :country "Brazil" :age 30 :height 1.7 :fan true :mood Calm})
+(type Node {:label String :color "red" :children [Node]})
+(fn people [text]
+  (with [data             (json/parse text)
+         people::[Person] (json/decode data)]
+    [Ok        (str people)]
+    [(Err why) why]))
+(people "[{\"name\": \"Ana\"}, {\"name\": \"Bo\", \"country\": null, \"mood\": \"loud\"}]")
+(people "[{\"name\": \"Ana\", \"country\": 55}]")
+(people "[{\"country\": \"Chile\"}]")
+(fn node [text]
+  (match (json/parse text)
+    [(Ok data) (match (json/decode data)
+                 [(Ok read::Node) (str read)]
+                 [(Err why)       why])]
+    [(Err why) why]))
+(node "{\"label\": \"a\", \"children\": [{\"label\": \"b\", \"color\": \"blue\", \"children\": []}, {\"label\": \"c\", \"children\": []}]}")
+
+;;; file: defaults-from-another-file
+(ns app (:require [moods :as m :refer [Person]]))
+(m/about {:name "Ana"})
+(let bo::Person {:name "Bo"})
+bo
+(type Own {:mood m/Loud :color Red})
+(enum Color Red Blue)
+(fn own [own::Own] own)
+(own)
+
+;;;; file: moods.vas
+(ns moods)
+(enum Mood Calm Loud)
+(type Person {:name String :mood Calm})
+(fn about [person::Person] (str (:name person) (:mood person)))
+
+;;; repl: a-default-follows-its-type
+(type Options {:times 1})
+(fn times [options::Options] (:times options))
+(fn go [] (times))
+(go)
+(type Options {:times 5})
+(go)
+(times)
+(type Options {:times Int})
+(go)
+
+;;; repl: a-default-is-filled-in-only-where-its-type-is-written
+(type Person {:name String :country "Brazil"})
+(let eva::Person {:country "Chile"})
+(let eva::Person {:name "Eva" :country 55})
+(fn country [person] (:country person))
+(country {:name "Eva"})
+(fn about [n person::Person] (str n (:country person)))
+(about 1)
+(map #(about 1 %) [{:name "Eva"}])
+(fn twice [f] (f 1 {:name "Eva"}))
+(twice about)
+(let kept {:about about})
+((:about kept) 1 {:name "Eva"})
+
+;;; repl: a-default-is-a-simple-value
+(type Item {:tags []})
+(type Item {:tags? []})
+(type Item {:country? "Brazil"})
+(type Item {:at (Some 3)})
+(type Item {:at None})
+(type Item {:at (+ 1 2)})
+(fn country [item::{:country "Brazil"}] (:country item))
+(let item::[{:n 3}] [])
+(enum Mark (Pin {:at? 3}))
+
+;; ---------------------------------------------------------------------------
 ;; Tasks, programs and decoders
 ;; ---------------------------------------------------------------------------
 

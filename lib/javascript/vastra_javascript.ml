@@ -1182,6 +1182,16 @@ let program ~show ?(typed = []) ?entry path source =
     | Bool -> "\"Bool\""
     | Vector s -> p "{ vector: %s }" (shape_js s)
     | Option s -> p "{ option: %s }" (shape_js s)
+    | Or (s, default) ->
+        let value =
+          match default with
+          | Whole n -> whole n
+          | Decimal f -> js_float f
+          | Text s -> js_string s
+          | Truth b -> string_of_bool b
+          | One k -> ctor_js k
+        in
+        p "{ or: %s, else: %s }" (shape_js s) value
     | Record keys -> p "{ record: [%s] }" (String.concat ", " (List.map (fun (k, s) -> p "[%s, %s]" (js_string k) (shape_js s)) keys))
     | Words words ->
         List.iter (fun (c, _) -> Hashtbl.replace in_shapes c ()) words;
