@@ -113,6 +113,12 @@
     "stderr": "type error: expected Int, found Float\n --> a-changing-number-is-an-int.vas:2:9\n  |\n2 | (set! n 1.5)\n  |         ^^^\n  = `n` keeps its type: set! and update! cannot change it\n  = an Int and a Float don't mix: convert with to-float\n",
     "stdout": ""
   },
+  "a-checked-program-runs-in-order": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "main 6\nthen 7\nlast\n7\n"
+  },
   "a-clamped-int-is-small-wherever-it-came-from": {
     "exit": 0,
     "mode": "file",
@@ -879,6 +885,24 @@
     "exit": 1,
     "mode": "file",
     "stderr": "name error: `js/callback` is only in JavaScript, and this line runs natively too\n --> a-macro-of-one-platform-is-used-where-it-runs.vas:2:13\n  |\n2 | (let double (js/callback (fn [n] (* n 2)) [n::Int] [(Err _) 0]))\n  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = put it in a platform's :js clause, or say (:target :js) in the ns\n",
+    "stdout": ""
+  },
+  "a-macro-reads-a-name-that-changes": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "name error: `size` is known only when the program runs\n --> main.vas:4:27\n  |\n4 | (macro shown [] (form/int size))\n  |                           ^^^^\n  = the macro `shown` runs before, while the program is checked\n",
+    "stdout": ""
+  },
+  "a-macro-reads-a-value-of-its-file": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "10\n"
+  },
+  "a-macro-reads-what-a-task-gives": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "name error: `size` is known only when the program runs\n --> main.vas:4:28\n  |\n4 | (macro shown [] (form/int (doubled)))\n  |                            ^^^^^^^\n  = the macro `shown` runs before, while the program is checked\n",
     "stdout": ""
   },
   "a-macro-runs-on-no-platform": {
@@ -1672,6 +1696,18 @@
     "mode": "repl",
     "stderr": "type error: the type `Shape` changes only in its file\n  | (kinds Shape Circle Square Triangle)\n  |        ^^^^^\n  = it is defined at shapes.vas:3\n",
     "stdout": "vastra> macro kinds\nvastra> type Mood\nvastra> mood : Mood\nvastra> type Mood\nvastra> mood : Mood\nvastra> Sleepy : Mood\nvastra> module app\nvastra> module shapes\nvastra> vastra> type Shape\nvastra> \n"
+  },
+  "a-type-error-stops-a-program-before-its-tasks": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "type error: `+` takes a number, and this is a String\n --> main.vas:4:22\n  |\n4 | @(console/print (+ 1 \"a\"))\n  |                    - ^^^ a String\n  |                    a number\n  = in argument 2 of `+`\n",
+    "stdout": ""
+  },
+  "a-type-error-stops-a-program-before-the-files-it-requires": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "type error: `first/twice` takes a number, and this is a String\n --> main.vas:3:30\n  |\n3 | @(console/print (first/twice \"a\"))\n  |                              ^^^\n  = in argument 1 of `first/twice`\n",
+    "stdout": ""
   },
   "a-type-holds-an-action": {
     "exit": 0,

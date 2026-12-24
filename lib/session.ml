@@ -85,6 +85,9 @@ type t = {
       (* when set: every top-level form, its outcome, and whether the program shows
          it (not the prelude's or a required module's), newest first; for Compile *)
   mutable check_only : bool; (* check, but do not evaluate values or expressions *)
+  mutable checks_first : bool; (* evaluate them once all of the program is checked *)
+  mutable waiting : (string * (unit -> unit)) list;
+      (* what those would evaluate, newest first, by the name each defines *)
   mutable definitions_only : bool; (* check top-level expressions, do not run them *)
   mutable elsewhere : bool;
       (* with check_only: the program runs elsewhere, a page that runs it printed,
@@ -887,6 +890,49 @@ let traced s entry =
 (* Whether code is only checked: all of it, or the other platform's. *)
 let only_checked s = s.check_only || s.aside
 
+(* Evaluates a line with [f], now or once all of the program is checked. *)
+let evaluate s ?(name = "") f =
+  let file = s.file and source = s.source in
+  let there () =
+    let was_file = s.file and was_source = s.source in
+    s.file <- file;
+    s.source <- source;
+    Fun.protect f ~finally:(fun () ->
+        s.file <- was_file;
+        s.source <- was_source)
+  in
+  if not s.aside then
+    if s.check_only || s.checks_first then s.waiting <- (name, there) :: s.waiting
+    else f ()
+
+(* A macro runs while the program is checked, so what it reads is evaluated by then,
+   unless only running the program gives it. *)
+let evaluate_for s st (name : Ast.binding) body =
+  let seen = Hashtbl.create 16 in
+  let unknown read n =
+    let span = Option.value (use_of read body) ~default:name.name_span in
+    Diagnostic.fail
+      (Diagnostic.make ~why:"quasiquote" Name span
+         (Printf.sprintf "`%s` is known only when the program runs" (short st n))
+      |> Diagnostic.note
+           (Printf.sprintf "the macro `%s` runs before, while the program is checked"
+              (short st name.name)))
+  in
+  let rec go read n =
+    if not (Hashtbl.mem seen n) then (
+      Hashtbl.add seen n ();
+      match (Env.find_opt n st.defs, List.assoc_opt n s.waiting) with
+      | Some { top = Def { value = { kind = Run _; _ }; _ }; _ }, Some _ ->
+          unknown read n
+      | _, Some _ when Env.mem n st.env.changing -> unknown read n
+      | Some { deps; _ }, waits ->
+          List.iter (go read) deps;
+          s.waiting <- List.remove_assoc n s.waiting;
+          Option.iter (fun f -> f ()) waits
+      | None, _ -> ())
+  in
+  if s.waiting <> [] then List.iter (fun n -> go n n) (Ast.references body)
+
 (* The platforms the module in [source] runs on. *)
 let runs_on source =
   match Reader.read_all source with
@@ -1058,7 +1104,7 @@ and run_top s st text node top =
       in
       let after = if changed || native then new_version st name.name else st in
       let fn = match value.kind with Fn _ -> true | _ -> false in
-      let skip = (not fn) && only_checked s in
+      let skip = (not fn) && (only_checked s || s.checks_first) in
       (* Saving a file restarts the lines that changed, and the values computed
          from one that restarts, through the functions they call too. A value
          on a line that didn't keeps what it holds, what set! gave included;
@@ -1119,6 +1165,11 @@ and run_top s st text node top =
         remember s (set_value s after name.name scheme v) name.name source text deps
           node.span
       in
+      (if skip then
+         let cell = Env.find (key st name.name) st.values in
+         evaluate s ~name:name.name (fun () ->
+             let value = running st after value in
+             cell := Eval.eval_def (evaluator s node.span) name.name value));
       if changed then s.changed <- s.changed @ [ short st name.name ];
       let st = if changed then suspend st name.name node.span else st in
       ( st,
@@ -1130,6 +1181,7 @@ and run_top s st text node top =
   | Macro { name; params; rest; body; _ } ->
       once s st name;
       Infer.check_macro st.env params rest body;
+      evaluate_for s st name body;
       let all = params @ Option.to_list rest in
       let bound = List.map (fun (b : Ast.binding) -> b.name) all in
       let body = Ast.rename (key st) ~bound body in
@@ -1161,26 +1213,32 @@ and run_top s st text node top =
         (match scheme.ty with
         | Fun ([ Con (e, []) ], _, _) -> e = Infer.type_key st.env "vastra.window/Event"
         | _ -> false);
-      if not (only_checked s) then (
-        let handler = Ast.rename (key st) o.handler in
-        let handle = Eval.eval (evaluator s node.span) handler [] in
-        let from = Option.map fst s.file in
-        s.handlers <- s.handlers @ [ { Value.from; window = s.window; handle } ]);
+      let window = s.window in
+      evaluate s (fun () ->
+          let handler = Ast.rename (key st) o.handler in
+          let handle = Eval.eval (evaluator s node.span) handler [] in
+          let from = Option.map fst s.file in
+          s.handlers <- s.handlers @ [ { Value.from; window; handle } ]);
       if not s.window then s.ons <- s.ons @ [ (o.handler, node.span) ];
       (st, Declared ("on " ^ o.shown))
   | View v ->
       let _, st = checked s st top text node.span in
-      if not (only_checked s) then (
-        let eval e = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
-        let place = eval v.place and draw = eval v.draw in
-        s.views <- s.views @ [ { Value.at = Option.map fst s.file; place; draw } ]);
+      evaluate s (fun () ->
+          let eval e = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
+          let place = eval v.place and draw = eval v.draw in
+          s.views <- s.views @ [ { Value.at = Option.map fst s.file; place; draw } ]);
       (st, Declared ("view " ^ v.shown))
   (* `vastra FILE` runs no tasks: the one an @ would run is shown. *)
   | Expr { kind = Run task; _ } when not s.run_tasks -> run_top s st text node (Expr task)
-  | Expr e when only_checked s || s.definitions_only ->
+  | Expr e when only_checked s || s.checks_first || s.definitions_only ->
       let scheme, st = checked s st top text node.span in
-      let runs = match e.kind with Run _ -> true | _ -> false in
+      let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
       dropped s st scheme node.span ~runs;
+      if not s.definitions_only then
+        evaluate s (fun () ->
+            match Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] with
+            | Task run when runs -> ignore (Eval.run_top run)
+            | _ -> ());
       if runs || Ast.acts e then s.acts <- true;
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
@@ -1875,6 +1933,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?(aside = false) ?file s source
   s.fresh <- fresh;
   s.notes <- [];
   s.results <- [];
+  s.waiting <- [];
   let saved = ref [] in
   let attempt () =
     match Reader.read_all source with
@@ -1890,6 +1949,7 @@ let rec eval_source ?(keep = true) ?(fresh = []) ?(aside = false) ?file s source
         let st = restore s st in
         let st = Option.fold ~none:st ~some:(forget s st) file in
         s.state <- one_match s st file;
+        if s.checks_first then List.iter (fun (_, f) -> f ()) (List.rev s.waiting);
         Ok outcomes
   in
   let result =
@@ -1975,6 +2035,8 @@ let create ?(max_depth = 250) ?(base_dir = ".") ?(trace = false) () =
       platform = "native";
       trace = None;
       check_only = false;
+      checks_first = false;
+      waiting = [];
       definitions_only = false;
       elsewhere = false;
       acts = false;

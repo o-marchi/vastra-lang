@@ -266,7 +266,8 @@ A macro builds code as data: ` quotes a form, ~ puts a value into it, and
 ~@ splices a vector of forms into a list or a vector. ~ and ~@ belong
 inside a `, and a macro returns a Form, or a (Result Form String) to refuse
 its input. A macro runs while code is read, before the program does, so it
-can't run tasks or change the file's names.
+can't run tasks or change the file's names, nor read a name whose value comes
+from a task or changes.
 
   (macro twice [x] (+ ~x ~x))       ; refused: ~ outside a `
   (macro twice [x] `(+ ~x ~x))

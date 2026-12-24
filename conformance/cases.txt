@@ -6358,6 +6358,69 @@ from-task
 (fn label [] (str "count: " @(task/succeed 2)))
 @(label)
 
+;;; run: a-type-error-stops-a-program-before-its-tasks
+main.vas
+;;;; file: main.vas
+;; All of a program is checked before any of it runs.
+(ns main (:require [vastra.console :as console]))
+@(console/print "start")
+@(console/print (+ 1 "a"))
+
+;;; run: a-type-error-stops-a-program-before-the-files-it-requires
+main.vas
+;;;; file: main.vas
+;; And so is each file it requires.
+(ns main (:require [first :as first] [vastra.console :as console]))
+@(console/print (first/twice "a"))
+;;;; file: first.vas
+(ns first (:require [vastra.console :as console]))
+@(console/print "first")
+(fn twice [n] (* 2 n))
+
+;;; run: a-checked-program-runs-in-order
+main.vas
+;;;; file: main.vas
+(ns main (:require [first :as first] [vastra.console :as console]))
+(let sum (reduce + 0 first/numbers))
+@(console/print (str "main " sum))
+(set! sum (inc sum))
+@(console/print (str "then " sum))
+(let told @(task/map (console/print "last") (fn [_] sum)))
+@(console/print (str told))
+;;;; file: first.vas
+(ns first)
+(let numbers (map inc [0 1 2]))
+
+;;; run: a-macro-reads-a-value-of-its-file
+main.vas
+;;;; file: main.vas
+;; A macro runs while the program is checked, so what it reads is evaluated then.
+(ns main (:require [vastra.console :as console]))
+(let first-size 2)
+(let sizes [first-size 3])
+(fn doubled [] (map #(* 2 %) sizes))
+(macro total [] `(+ ~@(map form/int (doubled))))
+(macro shown [] `(str (total)))
+@(console/print (shown))
+
+;;; run: a-macro-reads-what-a-task-gives
+main.vas
+;;;; file: main.vas
+(ns main (:require [vastra.console :as console]))
+(let size @(task/succeed 2))
+(fn doubled [] (* 2 size))
+(macro shown [] (form/int (doubled)))
+@(console/print (str (shown)))
+
+;;; run: a-macro-reads-a-name-that-changes
+main.vas
+;;;; file: main.vas
+(ns main (:require [vastra.console :as console]))
+(let size 1)
+(set! size 2)
+(macro shown [] (form/int size))
+@(console/print (str (shown)))
+
 ;;; run: await-runs-in-order-and-only-the-chosen-branch
 order.vas
 ;;;; file: order.vas

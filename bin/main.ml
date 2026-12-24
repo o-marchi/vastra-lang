@@ -57,6 +57,7 @@ let run path ~program (report : string -> Session.outcome list -> int) =
   | Ok source -> (
       let session = Session.create ~max_depth ~base_dir:(Filename.dirname path) () in
       session.run_tasks <- program;
+      session.checks_first <- program;
       if not program then session.width <- Lazy.force width;
       match Session.eval_source ~file:path session source with
       | Ok outcomes -> report source outcomes
