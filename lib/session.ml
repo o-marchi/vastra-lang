@@ -1435,9 +1435,8 @@ and run_top s st text node top =
       dropped s st scheme node.span ~runs;
       if not s.definitions_only then
         evaluate s (fun () ->
-            match Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] with
-            | Task run when runs -> ignore (Eval.run_top run)
-            | _ -> ());
+            let ev = evaluator s node.span and e = Ast.rename (key st) e in
+            if runs then ignore (Eval.run_line ev e []) else ignore (Eval.eval ev e []));
       if runs || Ast.acts e then s.acts <- true;
       if s.elsewhere && (not s.definitions_only) && s.loading = [] then
         s.results <- s.results @ [ (Value.Unit, scheme) ];
@@ -1451,23 +1450,13 @@ and run_top s st text node top =
       let scheme, st = checked s st top text node.span in
       let e, runs = match e.kind with Run task -> (task, true) | _ -> (e, false) in
       dropped s st scheme node.span ~runs;
-      let v = Eval.eval (evaluator s node.span) (Ast.rename (key st) e) [] in
-      (* What the prompt gives back is kept as a copy: it may be the file's state,
-         which changes in place. *)
-      match Value.copied_all v with
-      | Task run when runs -> (
-          match Eval.run_top run with
-          | Some v ->
-              let v = Value.copied_all v in
-              if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
-              ( st,
-                Evaluated
-                  {
-                    value = Value.to_string ~name:(short st) ?width:s.width v;
-                    ty = show st ?width:s.width ~col:2 scheme;
-                  } )
-          | None -> (st, Declared "task started"))
-      | v ->
+      let ev = evaluator s node.span and e = Ast.rename (key st) e in
+      match if runs then Eval.run_line ev e [] else Some (Eval.eval ev e []) with
+      | None -> (st, Declared "task started")
+      | Some v ->
+          (* What the prompt gives back is kept as a copy: it may be the file's state,
+             which changes in place. *)
+          let v = Value.copied_all v in
           if s.loading = [] then s.results <- s.results @ [ (v, scheme) ];
           ( st,
             Evaluated

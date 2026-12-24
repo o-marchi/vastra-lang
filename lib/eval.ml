@@ -148,11 +148,44 @@ let stopped () =
 (* Set by the session: what to do before a top-level task waits. *)
 let waiting = ref ignore
 
+(* The top-level line that runs a task: the running its task has, and which of
+   its own @s was reached, in its source. *)
+type line = {
+  running : Value.running;
+  own : Ast.expr list;
+  mutable at : Reader.span;
+  its : (string * string) option;
+}
+
+let line = ref None
+
+let rec own_awaits (e : Ast.expr) =
+  match e.kind with
+  | Task_of _ -> [ e ]
+  | Fn _ when e.origin <> Some "@" -> []
+  | _ -> List.concat_map own_awaits (Ast.children e)
+
+(* [d] at [span] of the running code, with the call of the top-level line that reached
+   it. What `later` or a handler runs has none. *)
+let reached (d : Diagnostic.t) span =
+  let d = { d with span } in
+  match !line with
+  | Some { running; at; its = Some (file, text) as its; _ } when !Value.current == running
+    ->
+      if !source = its then
+        if at.start <= span.start && span.stop <= at.stop then d
+        else Diagnostic.mark at "reached from here" d
+      else if file = "repl" then d (* the line just typed *)
+      else
+        let line = Diagnostic.line text at.start in
+        Diagnostic.note (Printf.sprintf "reached from line %d of %s" line file) d
+  | _ -> d
+
 (* Runs a top-level task. Natively the timers run until it ends, so the
    next line waits for it; a page can't wait here, and gives None for a task
    that ends later. Ctrl+C stops it. *)
-let run_top run =
-  let r = Value.running () and outcome = ref None in
+let run_top r run =
+  let outcome = ref None in
   Value.within r (fun () -> run (fun o -> outcome := Some o));
   if !outcome = None && Clock.pending () then (
     !waiting ();
@@ -250,20 +283,17 @@ and run ev (e : Ast.expr) locals =
   | Await _ -> internal e.span "@ that Lift did not pull out"
   | Copy _ -> internal e.span "a copy written in for a printer"
   | Task_of x -> (
+      Option.iter (fun l -> if List.memq e l.own then l.at <- e.span) !line;
       match !(x.copies) with
       | Some copies when List.mem Ast.Once copies -> Builtins.at_once (here x)
       | _ -> here x)
   | Run x -> (
-      match here x with
-      | Task run -> (
-          match run_top run with
-          | Some v -> v
-          | None ->
-              Diagnostic.fail
-                (Diagnostic.make Runtime e.span
-                   "a definition whose task finishes later (in a page) is not supported \
-                    yet"))
-      | _ -> internal e.span "running a definition's value that is not a task")
+      match run_line ev x locals with
+      | Some v -> v
+      | None ->
+          Diagnostic.fail
+            (Diagnostic.make Runtime e.span
+               "a definition whose task finishes later (in a page) is not supported yet"))
   (* The interpreter runs a par/let's bindings one at a time. *)
   | Let { bindings = [ (b, ({ kind = Fn lambda; _ } as fn)) ]; body; how = Recursive } ->
       ignore (given ev fn []);
@@ -360,12 +390,32 @@ and apply ev f args span =
   match f with
   | Global (cell, types) -> apply ev (at !cell types) args span
   | Closure c -> eval_from ev c.globals c.source c.lambda.body (scope f c args)
+  (* The error of a task that stops the program says where: here. *)
+  | Builtin { builtin_name = "result/or-stop"; run } -> (
+      match (args, run args) with
+      | Ctor ("Err", _) :: _, Task stop ->
+          let here = !source in
+          Task
+            (fun k ->
+              try stop k
+              with Diagnostic.Error d ->
+                source := here;
+                raise (Diagnostic.Error (reached d span)))
+      | _, task -> task)
   | Builtin b -> ( try b.run args with Internal m -> internal span m)
   | Keyword k -> (
       match args with
       | [ r ] -> field span k r
       | _ -> internal span "a keyword applied to more than one value")
   | _ -> internal span "calling a value that is not a function"
+
+(* The value that the task of the top-level line [e] gives. *)
+and run_line ev (e : Ast.expr) locals =
+  let running = Value.running () in
+  line := Some { running; own = own_awaits e; at = e.span; its = !source };
+  match eval ev e locals with
+  | Task run -> run_top running run
+  | _ -> internal e.span "running what is not a task"
 
 (* The value of code from elsewhere, with its globals and its source. *)
 and eval_from ev globals from body locals =

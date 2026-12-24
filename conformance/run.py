@@ -227,8 +227,9 @@ def main():
             if command.startswith("compiled"):
                 want = {k: expected[name][k] for k in ("exit", "stdout", "stderr")}
                 # A program that is built and runs has no source to show.
-                want["stderr"] = re.sub(r"(\Aruntime error: .*?)\n --> .*?(?=\n  = )", r"\1",
-                                        want["stderr"], flags=re.S)
+                want["stderr"] = re.sub(
+                    r"(\Aruntime error: .*?)\n *--> .*?(?=\n  = (?!reached)|\n\Z)", r"\1",
+                    want["stderr"], flags=re.S)
                 got = run_compiled(binaries[0], mode, name, source, workdir, js=command == "compiled-js")
                 in_javascript = os.path.join(workdir, name.replace("/", "_"), "in-javascript")
                 if command == "compiled-js" and os.path.exists(in_javascript):

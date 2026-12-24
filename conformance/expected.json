@@ -341,6 +341,30 @@
     "stderr": "runtime error: evaluation is nested too deeply\n --> repl:1:23\n  |\n1 | (fn forever [n] (+ 1 (forever n)))\n  |                       ^^^^^^^\n  = only calls in tail position can repeat without limit\n",
     "stdout": "vastra> module app\nvastra> forever : (Fn a number)\nvastra> vastra> {:cells [0 0], :steps 0} : {:cells [Int], :steps Int}\nvastra> \n"
   },
+  "a-failure-in-another-file-names-the-line-that-reached-it": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: it is needed\n --> need.vas:3:3\n  |\n3 |   (result/or-stop (option/to-result option \"it is needed\") (fn [why] why)))\n  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = reached from line 3 of notes.vas\n",
+    "stdout": ""
+  },
+  "a-failure-names-its-call-and-the-line-that-reached-it": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: file not found\n --> notes.vas:3:14\n  |\n3 |   (let text @(result/or-stop @(file/read-text path) file/describe-error))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n...\n7 |                      @(load \"missing.txt\")))\n  |                      --------------------- reached from here\n",
+    "stdout": "start\n"
+  },
+  "a-failure-names-where-the-function-stops": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "runtime error: it is needed\n --> repl:2:9\n  |\n2 |   (+ 1 @(result/or-stop (option/to-result option \"it is needed\") (fn [why] why))))\n  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": "vastra>   ...> need : (Fn (Option number) (Task number))\nvastra> vastra> vastra> \n"
+  },
+  "a-failure-of-what-later-runs-names-only-its-call": {
+    "exit": 1,
+    "mode": "run",
+    "stderr": "runtime error: too late\n --> notes.vas:2:14\n  |\n2 | (fn stop [] @(result/or-stop (Err \"too late\") (fn [why] why)))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-failure-that-comes-first-wins-a-race": {
     "exit": 0,
     "mode": "run",
@@ -3392,7 +3416,7 @@
   "json-decode-told-through-or-stop": {
     "exit": 1,
     "mode": "run",
-    "stderr": "runtime error: settings: expected an object, found null\n",
+    "stderr": "runtime error: settings: expected an object, found null\n --> settings.vas:6:24\n  |\n6 | (let broken::Settings @(result/or-stop (json/decode json/JNull) (fn [why] (str \"settings: \" why))))\n  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": "loud at 7\n"
   },
   "json-decodes-only-to-a-type-fully-known": {
@@ -4454,13 +4478,13 @@
   "or-stop-at-the-prompt-ends-the-submission": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "runtime error: no config\n",
+    "stderr": "runtime error: no config\n  | @(result/or-stop (Err \"no config\") (fn [why] why))\n  |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": "vastra> vastra> 3 : Int\nvastra> vastra> \n"
   },
   "or-stop-gives-the-value-or-stops-the-program": {
     "exit": 1,
     "mode": "run",
-    "stderr": "runtime error: usage: copy FROM TO\n",
+    "stderr": "runtime error: usage: copy FROM TO\n --> copy.vas:5:14\n  |\n5 | (let second @(result/or-stop (option/to-result (get args 1) \"usage: copy FROM TO\") (fn [why] why)))\n  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": "first: notes.txt\n"
   },
   "outside-words-are-unique": {

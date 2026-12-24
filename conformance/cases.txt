@@ -8050,6 +8050,42 @@ copy.vas notes.txt
 (let second @(result/or-stop (option/to-result (get args 1) "usage: copy FROM TO") (fn [why] why)))
 @(console/print "never printed")
 
+;;; run: a-failure-names-its-call-and-the-line-that-reached-it
+notes.vas
+;;;; file: notes.vas
+(ns notes (:require [vastra.console :as console] [vastra.file :as file]))
+(fn load [path]
+  (let text @(result/or-stop @(file/read-text path) file/describe-error))
+  (string/trim text))
+@(console/print "start")
+@(console/print (str @(task/succeed 1)
+                     @(load "missing.txt")))
+
+;;; run: a-failure-in-another-file-names-the-line-that-reached-it
+notes.vas
+;;;; file: need.vas
+(ns need)
+(fn need [option]
+  (result/or-stop (option/to-result option "it is needed") (fn [why] why)))
+;;;; file: notes.vas
+(ns notes (:require [vastra.console :as console] [need :as need]))
+(let first (get ["a"] 1))
+(let name @(need/need first))
+@(console/print name)
+
+;;; run: a-failure-of-what-later-runs-names-only-its-call
+notes.vas
+;;;; file: notes.vas
+(ns notes (:require [vastra.clock :as clock]))
+(fn stop [] @(result/or-stop (Err "too late") (fn [why] why)))
+@(later (clock/sleep 0.01) [_ @(stop)])
+@(clock/sleep 0.5)
+
+;;; repl: a-failure-names-where-the-function-stops
+(fn need [option]
+  (+ 1 @(result/or-stop (option/to-result option "it is needed") (fn [why] why))))
+@(need (get [1] 3))
+
 ;;; repl: or-stop-at-the-prompt-ends-the-submission
 @(result/or-stop (Err "no config") (fn [why] why))
 (+ 1 2)
