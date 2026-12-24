@@ -29,6 +29,12 @@
     "stderr": "type error: `screen` is a buffer, and (set screen i 1) would copy it, as a function that can be called again holds it\n --> a-buffer-a-function-made-inside-writes-is-refused.vas:2:20\n  |\n2 |   (let put (fn [i] (set screen i 1)))\n  |                    ^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "a-buffer-before-an-at-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `screen` is a buffer, and (plot screen @(next)) would copy it, as the file's `screen` holds it\n --> a-buffer-before-an-at-is-refused.vas:5:27\n  |\n5 | (fn frame [] (set! screen (plot screen @(next))))\n  |                           ^^^^^^^^^^^^^^^^^^^^^\n  = `screen` is read before the wait, as it comes before the @: name what the @ gives on a line before\n",
+    "stdout": ""
+  },
   "a-buffer-given-to-a-call-that-changes-the-state-beside-it": {
     "exit": 0,
     "mode": "file",
@@ -58,6 +64,12 @@
     "mode": "run",
     "stderr": "type error: `screen` is a buffer, and (frame screen 8) would copy it, as a task that can run again holds it\n --> buffer.vas:6:10\n  |\n6 |   (let t (frame screen 8))\n  |          ^^^^^^^^^^^^^^^^\n",
     "stdout": ""
+  },
+  "a-buffer-is-read-after-an-at-on-a-line-before": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[7 0 0 0]\n"
   },
   "a-buffer-kept-over-a-wait-is-refused": {
     "exit": 1,
@@ -2008,6 +2020,12 @@
     "mode": "file",
     "stderr": "type error: this changes `n`, and `Step` takes a function that changes nothing\n --> a-types-plain-function-takes-no-action.vas:4:7\n  |\n4 | (Step (fn [x] (set! n x) x))\n  |       ^^^^^^^^^^^^^^^^^^^^^\n",
     "stdout": ""
+  },
+  "a-value-before-an-at-is-read-first-whatever-changes-it-later": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "",
+    "stdout": "vastra> total : Int\nvastra> shown : (Fn (Task a) (Task String))\nvastra> more : (Fn (Task Int))\nvastra> \"1 11 11\" : String\nvastra> vastra> \n"
   },
   "a-value-in-a-type-is-the-keys-default": {
     "exit": 0,
@@ -5830,6 +5848,12 @@
     "mode": "run",
     "stderr": "",
     "stdout": "[1 2 3]\n"
+  },
+  "what-is-before-an-at-is-read-before-its-wait": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "1 11 11\n111 121 221\nAna renamed Bo\n{:name \"Bo\", :tags [\"Bo\"]} renamed {:name \"Cy\", :tags [\"Cy\"]}\n{:first 221, :then 231, :last {:in [231 241 241]}}\n241 251 251\n[252 253] 261 [262 263]\n{:name \"Cy renamed\", :tags [\"Di\"]}\n542\n1094\n"
   },
   "whether-filter-keeps-nothing-asks-each-element-in-turn": {
     "exit": 0,

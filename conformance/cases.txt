@@ -4386,6 +4386,66 @@ race.vas
 (let w [0 0])
 @(console/print (str @(f w) " " w))
 
+;;; run: what-is-before-an-at-is-read-before-its-wait
+order.vas
+;;;; file: order.vas
+; A line runs from left to right: what comes before an @ keeps what it was then.
+(ns order (:require [vastra.console :as console]))
+(let total 1)
+(let person {:name "Ana" :tags ["x"]})
+(fn more [] (set! total (+ total 10)) @(task/succeed total))
+(fn bump [] (set! total (+ total 100)) total)
+(fn rename [name]
+  (set! person :name name)
+  (set! person :tags 0 name)
+  @(task/succeed "renamed"))
+@(console/print (str total " " @(more) " " total))
+@(console/print (str (bump) " " @(more) " " (bump)))
+@(console/print (str (:name person) " " @(rename "Bo") " " (:name person)))
+(fn shown [before what after] (str before " " what " " after))
+@(console/print (shown person @(rename "Cy") person))
+(fn nested []
+  {:first total :then @(more) :last {:in [total @(more) total]}})
+@(console/print (str @(nested)))
+; A branch that waits holds back what comes after it only.
+(fn branch [n] (str total " " (if (> n 0) @(more) 0) " " total))
+@(console/print @(branch 1))
+; A function given to another reads when it is called.
+@(console/print (str (map #(+ % total) [1 2]) " " @(more) " " (map #(+ % total) [1 2])))
+; What a set! or an update! changes is a place: it isn't read before the wait.
+(set! person :name (str (:name person) " " @(rename "Di")))
+@(console/print (str person))
+(update! total (do (let n @(more)) #(+ % n)))
+@(console/print (str total))
+(set! total (+ total @(more)))
+@(console/print (str total))
+
+;;; repl: a-value-before-an-at-is-read-first-whatever-changes-it-later
+(let total 1)
+(fn shown [task] (str total " " @task " " total))
+(fn more [] (set! total (+ total 10)) @(task/succeed total))
+@(shown (more))
+
+;;; file: a-buffer-before-an-at-is-refused
+(ns frames (:require [vastra.clock :as clock]))
+(let screen (buffer (repeat 4 0)))
+(fn next [] @(clock/sleep 0.01) 7)
+(fn plot [screen::(Buffer Int) n] (set screen 0 n))
+(fn frame [] (set! screen (plot screen @(next))))
+
+;;; run: a-buffer-is-read-after-an-at-on-a-line-before
+frames.vas
+;;;; file: frames.vas
+(ns frames (:require [vastra.clock :as clock] [vastra.console :as console]))
+(let screen (buffer (repeat 4 0)))
+(fn next [] @(clock/sleep 0.01) 7)
+(fn plot [screen::(Buffer Int) n] (set screen 0 n))
+(fn frame []
+  (let n @(next))
+  (set! screen (plot screen n)))
+@(frame)
+@(console/print (str screen))
+
 ;;; run: a-name-keeps-its-value-while-a-wait-changes-the-state
 across.vas
 ;;;; file: across.vas

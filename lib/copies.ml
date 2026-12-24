@@ -412,6 +412,8 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
   (* The copies of buffers, each an error, and the buffer calls, whose own copy
      is the one asked for. *)
   let refused = Hashtbl.create 4 and asked = Hashtbl.create 4 in
+  (* What a line reads before an @ that comes after it, each with that @. *)
+  let early = ref [] in
   (* The vectors a branch would let go, with the writes that ask, and those
      writes something read after, or that a working out didn't let ask. *)
   let probed = ref [] and spoilt = Hashtbl.create 4 in
@@ -1158,6 +1160,17 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         let ends = branches go clauses in
         (List.fold_left either Ids.empty (List.map fst ends), union (List.map snd ends))
     | Call _ when delayed e <> None -> walk ~tail scope st (Option.get (delayed e))
+    | Call _ when held e <> None ->
+        let x, name, body = Option.get (held e) in
+        let rec wait (e : expr) =
+          match (held e, e.kind) with
+          | Some (_, _, rest), _ -> wait rest
+          | None, Call { args = task :: _; _ } -> task.span
+          | _ -> e.span
+        in
+        early := (x.span, wait body) :: !early;
+        walk ~tail scope st
+          { e with kind = Let { bindings = [ (name, x) ]; body; how = Names } }
     (* The code after an @ runs once in each run of the task. *)
     | Call
         {
@@ -1629,7 +1642,14 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         Printf.sprintf "%s copies %s: %s" (short (text at)) (render (root, steps)) why;
     }
   in
-  let refused = Hashtbl.fold (fun (at, _, _, _) why l -> (at, why) :: l) refused [] in
+  let refusal ((at : Reader.span), _, _, _) why l =
+    let with_it ((read : Reader.span), wait) =
+      wait = at || (at.start <= read.start && read.stop <= at.stop)
+    in
+    let first = List.find_opt with_it !early in
+    (at, why, Option.map (fun (read, _) -> short (text read)) first) :: l
+  in
+  let refused = Hashtbl.fold refusal refused [] in
   ( List.map say (List.filter outermost rows),
     worked,
     List.sort_uniq compare !shares,

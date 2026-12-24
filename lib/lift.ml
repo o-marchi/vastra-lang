@@ -2,7 +2,9 @@
    evaluation order, into a chain of tasks, up to its boundary: a function's
    body, a branch of an if or a match clause, or else the top-level form.
    (:count @model) becomes
-   (task/and-then <the task for model> (fn [@1] (task/succeed (:count @1)))). *)
+   (task/and-then <the task for model> (fn [@1] (task/succeed (:count @1)))).
+   What is written before an @ and could differ after its wait is worked out before
+   it, as (task/succeed total) in the chain. *)
 
 open Ast
 
@@ -35,6 +37,70 @@ let delayed (task : expr) =
   let body = Fn { params = [ name_at "@" task.span ]; gives = None; body = task } in
   call task "task/and-then" [ succeed (var task "unit"); at task body ]
 
+(* What the file knows of the names in the form being lifted: whether one's value may
+   change, for a function of the library, which arguments it may call, and whether one
+   is a constructor. *)
+type known = {
+  changes : string -> bool;
+  calls : string -> bool list option;
+  makes : string -> bool;
+}
+
+let known =
+  ref { changes = Fun.const false; calls = Fun.const None; makes = Fun.const false }
+
+(* Where the name that a set! or an update! changes is written: it is a place, not read
+   before what it is given. *)
+let place = ref Diagnostic.nowhere
+
+(* Whether [e] gives the same after a wait as before it, and does nothing. *)
+let rec steady (e : expr) =
+  match e.kind with
+  | Var n -> e.span = !place || not (!known.changes n)
+  | Fn _ -> true
+  | Call { func = { kind = Var f; _ }; args } -> (
+      match !known.calls f with
+      | Some calls when List.compare_lengths calls args = 0 ->
+          List.for_all2 (fun c -> if c then steady_call else steady) calls args
+      | _ -> false)
+  | Call _ | Send _ | Change _ -> false
+  | _ -> List.for_all steady (children e)
+
+(* Whether each call of the function [e] does. *)
+and steady_call (e : expr) =
+  match e.kind with
+  | Var f -> Option.is_some (!known.calls f)
+  | Fn l -> steady l.body
+  | Keyword _ -> true
+  | _ -> false
+
+(* [e], worked out before what waits after it. A map or a vector written there keeps
+   its place, where its type may be told: each of its parts is. *)
+let rec before (e : expr) =
+  let parts es rebuild =
+    let results = List.map before es in
+    (List.concat_map fst results, { e with kind = rebuild (List.map snd results) })
+  in
+  match e.kind with
+  | _ when steady e -> ([], e)
+  | Vector items -> parts items (fun items -> Vector items)
+  | Record fields ->
+      let keys, values = List.split fields in
+      parts values (fun values -> Record (List.combine keys values))
+  | Call { func = { kind = Var c; _ } as func; args } when !known.makes c ->
+      parts args (fun args -> Call { func; args })
+  | _ ->
+      let name = fresh () in
+      ([ (name, succeed e) ], var e name)
+
+(* The tasks and the values of parts worked out from left to right. *)
+let in_order results =
+  let part (binds, e) (rest, es) =
+    let held, e = if rest = [] then ([], e) else before e in
+    (binds @ held @ rest, e :: es)
+  in
+  List.fold_right part results ([], [])
+
 (* [e] with its awaits replaced by names, and the tasks giving those names, in
    the order they run. *)
 let rec anf (e : expr) =
@@ -58,21 +124,19 @@ let rec anf (e : expr) =
       let binds, record = anf g.record in
       (binds, rebuild (Get { g with record }))
   | Read { target; path } ->
-      let b1, target = anf target in
-      let b2, path = steps path in
-      (b1 @ b2, rebuild (Read { target; path }))
+      let binds, target, path, _ = along target path [] in
+      (binds, rebuild (Read { target; path }))
   | Set { target; path; value } ->
-      let b1, target = anf target in
-      let b2, path = steps path in
-      let b3, value = anf value in
-      (b1 @ b2 @ b3, rebuild (Set { target; path; value }))
+      let binds, target, path, last = along target path [ value ] in
+      (binds, rebuild (Set { target; path; value = List.hd last }))
   | Update { target; path; func } ->
-      let b1, target = anf target in
-      let b2, path = steps path in
-      let b3, func = anf func in
-      (b1 @ b2 @ b3, rebuild (Update { target; path; func }))
+      let binds, target, path, last = along target path [ func ] in
+      (binds, rebuild (Update { target; path; func = List.hd last }))
   | Change { target; value } ->
+      let outer = !place in
+      place := target.span;
       let binds, value = anf value in
+      place := outer;
       (binds, rebuild (Change { target; value }))
   | Send x ->
       let binds, x = anf x in
@@ -119,21 +183,19 @@ let rec anf (e : expr) =
       let body, task = lifted body in
       awaited e [] task (Par_let { bindings; body })
 
-and each es =
-  let results = Util.map_in_order anf es in
-  (List.concat_map fst results, List.map snd results)
+and each es = in_order (Util.map_in_order anf es)
 
-and steps path =
-  let results =
-    Util.map_in_order
-      (function
-        | At x ->
-            let binds, x = anf x in
-            (binds, At x)
-        | key -> ([], key))
-      path
+(* The value a path starts from, the path and what comes after it. *)
+and along target path last =
+  let at = List.filter_map (function At x -> Some x | Key _ -> None) path in
+  let binds, parts = each ((target :: at) @ last) in
+  let step parts step =
+    match (step, parts) with
+    | At _, x :: parts -> (parts, At x)
+    | step, parts -> (parts, step)
   in
-  (List.concat_map fst results, List.map snd results)
+  let last, path = List.fold_left_map step (List.tl parts) path in
+  (binds, List.hd parts, path, last)
 
 (* [e] as it runs: unchanged if it awaits nothing, else a task giving its value. *)
 and lifted e =
@@ -185,7 +247,9 @@ let rec first_await (e : expr) =
   | Fn _ -> None
   | _ -> List.find_map first_await (children e)
 
-let top : top -> top = function
+let top it (top : top) =
+  known := it;
+  match top with
   | Def d -> (
       match lifted d.value with
       | value, false -> Def { d with value }

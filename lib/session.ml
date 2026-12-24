@@ -271,7 +271,16 @@ let rec note_copies ?from s st (top : Ast.top) =
       Copies.top ~global ~state ~keys ~key:(key st) ~line ~text top
     in
     (match refused with
-    | (at, why) :: _ -> Diagnostic.fail (Diagnostic.make ~why:"buffers" Type at why)
+    | (at, why, first) :: _ ->
+        let before x =
+          Printf.sprintf
+            "`%s` is read before the wait, as it comes before the @: name what the @ \
+             gives on a line before"
+            x
+        in
+        Diagnostic.make ~why:"buffers" Type at why
+        |> Option.fold first ~none:Fun.id ~some:(fun x -> Diagnostic.note (before x))
+        |> Diagnostic.fail
     | [] -> ());
     let changed = ref false in
     Option.iter
@@ -1015,6 +1024,34 @@ let known_names st node =
   | List ({ form = Symbol ("macro" | "fn"); _ } :: _) -> List.iter check used
   | _ -> ()
 
+(* What Lift asks of the names in [top]. A value the program defines may change, if only
+   by a line typed at the prompt later. *)
+let known st top =
+  let used = refers top in
+  let user n = match Env.find_opt n st.defs with Some d -> d.user | None -> false in
+  let type_ n =
+    if List.mem n used then
+      Option.map (fun (t : Types.scheme) -> t.ty) (Env.find_opt n st.env.vars)
+    else None
+  in
+  let changes n =
+    Env.mem n st.env.changing
+    ||
+    match type_ n with
+    | Some (Fun _) -> false
+    | Some _ -> user n
+    | None -> List.mem n st.ahead
+  in
+  let calls n =
+    match type_ n with
+    | Some (Fun (params, _, acts)) when acts <> Types.acts ->
+        let may = function Types.Fun (_, _, a) -> a <> Types.plain | _ -> false in
+        let which = List.map may params in
+        if acts = Types.plain || List.mem true which then Some which else None
+    | _ -> None
+  in
+  { Lift.changes; calls; makes = (fun n -> Env.mem n st.env.ctors) }
+
 (* A top-level form, expanded, analyzed and with its names resolved. *)
 let analyze s st node =
   let macro (head : Reader.node) =
@@ -1034,7 +1071,8 @@ let analyze s st node =
   let top = Analyze.analyze_top ~trusted:s.trusted node in
   if not s.trusted then known_names st node;
   own_changes s st top;
-  Lift.top (resolve_top st top)
+  let top = resolve_top st top in
+  Lift.top (known st top) top
 
 (* Where a user module's file is: a.b-c is a/b-c.vas, next to the program. *)
 let path s module_ =

@@ -2108,6 +2108,7 @@ let program ~show ?(typed = []) ?entry path source =
         let made = run env x in
         p "yield %s(%s)" (native "at-once") (String.sub made 6 (String.length made - 6))
     | Task_of x -> run env x
+    | Call { func = { kind = Var "task/succeed"; _ }; args = [ v ] } -> fst (expr env v)
     | Call { func = { kind = Var ("vastra.console/print" as n); _ } as f; args } -> fst (native_call env n f args)
     | Call { func = { kind = Var n; _ } as f; args } when gives_task n && not (List.mem_assoc n env) ->
         "yield " ^ fst (native_call env n f args)

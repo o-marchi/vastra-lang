@@ -282,14 +282,22 @@ let rec names p =
   | PMap { parts; _ } -> List.concat_map (fun (_, p) -> names p) parts
   | _ -> []
 
-(* The body of a function that waits, which Lift keeps for when its task runs. *)
-let delayed e =
+(* What a line works out before an @ that comes after it, the name Lift gives it, and
+   the rest of the line. *)
+let held e =
   match e.kind with
   | Call { func = { kind = Var "task/and-then"; _ }; args = [ made; { kind = Fn l; _ } ] }
     when made.origin = Some "@" -> (
-      match made.kind with
-      | Call { func = { kind = Var "task/succeed"; _ }; _ } -> Some l.body
+      match (made.kind, l.params) with
+      | Call { func = { kind = Var "task/succeed"; _ }; args = [ x ] }, [ name ] ->
+          Some (x, name, l.body)
       | _ -> None)
+  | _ -> None
+
+(* The body of a function that waits, which Lift keeps for when its task runs. *)
+let delayed e =
+  match held e with
+  | Some ({ kind = Var "unit"; _ }, _, body) -> Some body
   | _ -> None
 
 (* Whether the task [e] gives copies what it was given when it can run again. *)
