@@ -32,12 +32,13 @@ for (const file of fs.readdirSync(site, { recursive: true })) fs.chmodSync(path.
 const outside = `${site}.txt`;
 fs.writeFileSync(outside, "not served");
 
-const port = await new Promise((resolve) => {
+const freePort = () => new Promise((resolve) => {
   const probe = net.createServer().listen(0, "127.0.0.1", () => {
     const { port } = probe.address();
     probe.close(() => resolve(port));
   });
 });
+const port = await freePort();
 const serve = spawn(vastra, ["serve", "--port", String(port), site]);
 process.on("exit", () => serve.kill());
 let terminal = "";
@@ -1011,6 +1012,32 @@ ask("(set! total 10)");
 check("a page that goes away hands the REPL to the one in front before",
   await until(async () => (await count(sessionId)) === "10"), true);
 await send("Target.closeTarget", { targetId: second });
+
+// Ctrl+C is a key of a terminal: python's pty is one, which asks how large its
+// window is.
+console.log("vastra serve, stopping what the page runs:");
+const itsPort = await freePort();
+const inTerminal = spawn("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])",
+  vastra, "serve", "--port", String(itsPort), site],
+  { env: { ...process.env, TERM: "xterm", XDG_STATE_HOME: profile } });
+let screen = "";
+inTerminal.stdout.on("data", (d) => {
+  screen += d;
+  for (const _ of String(d).matchAll(/\x1b\[6n/g)) inTerminal.stdin.write("\x1b[24;80R");
+});
+const drawn = (line) => until(async () => screen.includes(line));
+await drawn("Serving");
+const its = `http://127.0.0.1:${itsPort}/`;
+await page("Page.navigate", { url: its + "fixtures/stopwatch/index.html" });
+await drawn("page connected");
+inTerminal.stdin.write("@(clock/sleep 60)\r");
+await drawn("evaluating");
+inTerminal.stdin.write("\x03");
+check("Ctrl+C ends the wait for it",
+  await drawn("stopped waiting for the page, which goes on evaluating"), true);
+inTerminal.stdin.write('(str "the " "next")\r');
+check("and the page runs what comes next", await drawn('"the next"'), true);
+inTerminal.kill();
 
 ws.close();
 // Chrome's helper processes outlive the main one: end the whole group.

@@ -189,12 +189,7 @@ let rec work () =
           | _ | (exception Unix.Unix_error (EINTR, _, _)) -> ())));
   work ()
 
-(* The submission running: its number, when it started, and when Ctrl+C asked
-   it to stop. *)
-type busy = { id : int; started : float; mutable stopping : float option }
-
-let busy = ref None
-let submissions = ref 0
+let busy = ref None (* when the submission running started *)
 let checking = ref false (* a check has been asked for *)
 (* Watched expressions, each with its last answer and whether that changed it. *)
 type watched = {
@@ -460,7 +455,8 @@ let draw () =
     | Some _ when waits_for_page () ->
         let faint = Look.fg (Theme.faint ()) in
         [ Area.indent @ Look.text faint "⋯ held until a page connects"; [] ]
-    | Some b when now -. b.started > 0.15 -> [ Waiting.row ~elapsed:(now -. b.started); [] ]
+    | Some started when now -. started > 0.15 ->
+        [ Waiting.row ~elapsed:(now -. started); [] ]
     | _ when !exploring -> Explore.rows ~width:!Screen.width ~height:!Screen.height
     | _ -> []
   in
@@ -643,12 +639,12 @@ let watch respond expr =
             refresh_watch respond;
             say ("watching " ^ expr))
 
-(* The answer to submission [id], unless Ctrl+C stopped waiting for it. *)
-let finish respond id source parts =
+(* The answer to the submission running. *)
+let finish respond source parts =
   match !busy with
-  | Some b when b.id = id ->
+  | Some started ->
       busy := None;
-      let elapsed = Unix.gettimeofday () -. b.started in
+      let elapsed = Unix.gettimeofday () -. started in
       unfold := None;
       failed := problem_of parts <> None;
       retry := if Atomic.exchange again false then Some source else None;
@@ -760,15 +756,13 @@ let submit respond =
       true
   | _ ->
       print_echo ();
-      incr submissions;
-      let id = !submissions in
-      busy := Some { id; started = Unix.gettimeofday (); stopping = None };
+      busy := Some (Unix.gettimeofday ());
       (* What it shows is laid out for the window. *)
       let width = string_of_int (!Screen.width - Area.edge) in
       let respond request arg = respond (request ^ " " ^ width) arg in
       later
         (fun () -> Option.value (handle respond source) ~default:[])
-        (fun parts -> finish respond id source parts);
+        (fun parts -> finish respond source parts);
       true
 
 let accept respond m ~enter =
@@ -793,7 +787,6 @@ let on_text respond key =
       true
   | Ctrl 'c' when !busy <> None ->
       Atomic.set Eval.stop true;
-      Option.iter (fun b -> b.stopping <- Some (Unix.gettimeofday ())) !busy;
       true
   | Term.Enter when String.trim input.text = "" && !retry <> None ->
       Input.set input (Option.get !retry);
@@ -941,12 +934,6 @@ let interactive ~about respond =
               checking := false;
               checked := (text, parts)))
         else checked := (text, []);
-      (* A page cannot be stopped from here: after Ctrl+C, stop waiting for it. *)
-      (match !busy with
-      | Some { stopping = Some t; _ } when now -. t > 0.5 ->
-          busy := None;
-          Screen.print [ cross () @ Look.text (ink ()) "stopped waiting for the page, which goes on evaluating"; [] ]
-      | _ -> ());
       (* A page's names change without submissions. *)
       if !watching <> [] && !busy = None && now -. !watched_at > 1. then (
         watched_at := now;

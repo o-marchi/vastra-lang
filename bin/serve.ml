@@ -396,7 +396,7 @@ let live me (module Page : H.SERVER_SENT_GENERATOR) (start, open_) =
 (* Waits for [page]'s answer to request [id]. A page that closes before
    answering (its bye, or a failed ping) ends the wait at once. What it ran is
    not known, so an evaluation is run again only if you say so, in a tab still
-   open. *)
+   open. A page can't be stopped from here, so Ctrl+C ends the wait alone. *)
 let rec waited request (id, page) tries =
   let closed () =
     let left = Mutex.protect lock (fun () -> !pages <> []) in
@@ -411,6 +411,8 @@ let rec waited request (id, page) tries =
   with
   | Some answer, _ -> Session.decode answer
   | None, false -> closed ()
+  | None, true when Atomic.get Eval.stop ->
+      [ Session.refused "stopped waiting for the page, which goes on evaluating" ]
   | None, true when tries = 0 -> [ Session.refused "the page did not answer" ]
   | None, true ->
       Thread.delay 0.01;
@@ -487,7 +489,9 @@ let typed_answer page vas request arg =
       Mutex.protect lock (fun () ->
           Dynarray.add_last messages (Some page, Printf.sprintf "run\n%d\n%s" id code));
       let outcome = function Session.Outcome _ -> true | _ -> false in
-      let given, others = List.partition outcome (waited request (id, page) 1000) in
+      (* An evaluation may wait for as long as its task takes. *)
+      let tries = if peek then 1000 else -1 in
+      let given, others = List.partition outcome (waited request (id, page) tries) in
       if List.exists problem others then (
         (* What failed in the page is kept nowhere, as a failed submission isn't. *)
         Mutex.protect checking (fun () ->
