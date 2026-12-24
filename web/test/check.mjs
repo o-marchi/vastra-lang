@@ -483,6 +483,11 @@ since = terminal.length;
 fs.appendFileSync(counterVas, "\n; saved again\n");
 check("saving counter.vas keeps the state", await heard("counter.vas: reloaded, state kept", since), true);
 check("the page still shows 102", await text(".count"), "102");
+ask("(fn count-by [op::(Fn! Int Int Int)] (set! total (op 99 1)) @(save total))");
+check("a function typed again runs where the page waits for it", await until(async () => {
+  await click("+");
+  return (await text(".count")) === "100";
+}), true);
 await type("3");
 ask('(fn parse-step [text] (match (string/to-int (string/trim text)) [(Some n) (if (> n 2) (Err "Too big.") (Ok n))] [None (Err "The step must be a whole number.")]))');
 check("a redefinition reaches the running page",
@@ -497,9 +502,9 @@ check("a view at the prompt replaces the one of its place",
   await until(async () => (await text("h1")) === "replaced"), true);
 fs.appendFileSync(counterVas, "\n; and again\n");
 check("saving the file brings its own back", await until(async () => (await text("h1")) === "Live counter"), true);
-check("with the state", await state(), ["102", "3"]);
+check("with the state", await state(), ["100", "3"]);
 check("and its own definitions", await text(".error"), null);
-check("the REPL goes on with the new code", await heard('"total 102" : String',
+check("the REPL goes on with the new code", await heard('"total 100" : String',
   ask('(let shown (str "total " total))\nshown')), true);
 
 // A type a macro writes changes when its file is saved.
