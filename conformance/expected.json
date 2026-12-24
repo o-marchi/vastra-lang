@@ -2813,6 +2813,12 @@
     "stderr": "",
     "stdout": "steps : Int\nrest-of : (Fn! Int Int)\nwalk : (Fn! Int Int)\n3 : Int\n3 : Int\n"
   },
+  "functions-that-call-each-other-last-repeat-without-limit": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "true\npong [2 3 4]\n[\"ping [1]\" \"pong [2]\"]\n"
+  },
   "generic-functions-in-builds": {
     "exit": 0,
     "mode": "file",

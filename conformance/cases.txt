@@ -1145,6 +1145,30 @@ x "abc
   (+ 1 (forever n)))
 (forever 1)
 
+;;; run: functions-that-call-each-other-last-repeat-without-limit
+each-other.vas
+;;;; file: each-other.vas
+(ns each-other (:require [vastra.console :as console]))
+(fn even [n] (if (= n 0) true (odd (- n 1))))
+(fn odd [n] (if (= n 0) false (even (- n 1))))
+@(console/print (str (even 100000)))
+(fn ping [n xs]
+  (if (= n 0)
+    (str "ping " xs)
+    (do
+      (let ys (map inc xs))
+      (pong (- n 1) ys))))
+(fn pong [n xs]
+  (if (= n 0)
+    (str "pong " xs)
+    (do
+      (let ys (map dec xs))
+      (if (> (count ys) 3) (shorter n ys) (ping (- n 1) ys)))))
+(fn shorter [n xs] (if (= n 0) "shorter" (ping (- n 1) (take 3 xs))))
+@(console/print (ping 100001 [1 2 3 4]))
+(fn start [n] (ping n [1]))
+@(console/print (str (map start [100000 100001])))
+
 ;;; file: deep-but-allowed-recursion
 (fn count-down [n] (if (= n 0) 0 (count-down (- n 1))))
 (count-down 10000)

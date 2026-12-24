@@ -223,6 +223,16 @@ let rec last_calls (e : expr) =
   | Match { clauses; _ } -> List.concat_map (fun (_, b) -> last_calls b) clauses
   | _ -> []
 
+(* Whether what [uses] gives for [n], or for those, and so on, comes back to [n]. *)
+let comes_back uses n =
+  let seen = Hashtbl.create 8 in
+  let rec from x =
+    List.exists
+      (fun y -> y = n || ((not (Hashtbl.mem seen y)) && (Hashtbl.add seen y (); from y)))
+      (Option.value (Hashtbl.find_opt uses x) ~default:[])
+  in
+  from n
+
 (* Lets moved out of expressions to where statements go, so they print as
    statements: what a value names goes before it, and a branching value that
    then holds statements is named itself. A let never moves past code that
@@ -717,8 +727,8 @@ let program ~show ?(typed = []) ?entry path source =
      function's last one. So a function whose last step calls a function not
      known by name hands that call back (runtime.js's next), and whoever uses
      the result settles it. These are the program's functions that may hand
-     one back, the library's included: those, and those ending with a call to
-     one of them. *)
+     one back, the library's included: those, those that call each other last,
+     and those ending with a call to one of them. *)
   let bouncy = Hashtbl.create 16 in
   let functions =
     List.filter_map
@@ -728,6 +738,17 @@ let program ~show ?(typed = []) ?entry path source =
         | _ -> None)
       entries
   in
+  let ends = Hashtbl.create 64 in
+  let last_named (f : expr) = match f.kind with Var x -> Some x | _ -> None in
+  List.iter
+    (fun (n, _, (l : lambda)) ->
+      (* A function's call to itself is a loop, but for one filled in later. *)
+      let others = List.filter (fun x -> x <> n || cell n) in
+      Hashtbl.replace ends n (others (List.filter_map last_named (last_calls l.body))))
+    functions;
+  List.iter
+    (fun (n, _, _) -> if comes_back ends n then Hashtbl.replace bouncy n ())
+    functions;
   let rec settle_bouncy () =
     let hands_back (n, globals, (l : lambda)) =
       List.exists
@@ -1429,7 +1450,11 @@ let program ~show ?(typed = []) ?entry path source =
         let task = paren ternary (expr !inner { e with kind = Call { c with args } }) in
         let list l = String.concat ", " (List.rev l) in
         (p "((%s) => %s)(%s)" (list !names) task (list !values), call)
-    | Call { func = { kind = Var n; _ } as f; args = xs } when not (List.mem_assoc n env) -> (
+    (* A chain of functions that call each other last always comes back to one
+       filled in later, so handing back only the calls to those keeps the stack
+       flat. *)
+    | Call { func = { kind = Var n; _ } as f; args = xs }
+      when not (List.mem_assoc n env || (tail && cell n && Hashtbl.mem bouncy n)) -> (
         let task = gives_task n in
         let settled (x : expr) = { x with kind = Call { func = { x with kind = Var "#settled" }; args = [ x ] } } in
         (* A function written in Vastra settles what it calls itself; a native doesn't. *)
