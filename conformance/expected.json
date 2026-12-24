@@ -1622,7 +1622,7 @@
   "a-race-takes-two-or-more-tasks": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `task/race` takes two or more arguments, but was given 1\n --> a-race-takes-two-or-more-tasks.vas:1:1\n  |\n1 | (task/race (task/succeed 1))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
+    "stderr": "syntax error: `task/race` takes two or more arguments, but was given 1\n --> a-race-takes-two-or-more-tasks.vas:1:1\n  |\n1 | (task/race (task/succeed 1))\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = for example: (task/race a b)\n",
     "stdout": ""
   },
   "a-read-fixes-a-names-type": {
@@ -2162,7 +2162,7 @@
   "a-with-is-steps-and-clauses": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: a step of with is a name, which gets what is in the Ok\n  | (with [(Ok a) (Ok 1) (Ok b::Int) (Ok a)] (let c 1) (+ a b c) [(Err _) 0])\n  |        ^^^^^^\n  try: (with [a (Ok 1) b::Int (Ok a)] [Ok (let c 1) (+ a b c)] [(Err _) 0])\nsyntax error: what follows the steps of a with is its clauses\n  | (with [a (Ok 1)] a [(Err _) 0])\n  |                  ^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: a step of with is a name, which gets what is in the Ok\n  | (with [(Ok a) (Ok 1)] [Ok a] [(Err _) 0])\n  |        ^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: an Option doesn't stop a with: only an Err does\n  | (with [(Some a) (first [1]) (Ok b) (Ok 1)] (+ a b) [_ 0])\n  |        ^^^^^^^^\n  = give the None a reason, for a clause as [(Err _) ...]: a (option/to-result (first [1]) \"why\")\nsyntax error: a step of with is a name and a value\n  | (with [[a b] (Ok [1 2])] [Ok (+ a b)] [(Err _) 0])\n  |        ^^^^^\n  = name the value here, and take it apart in a clause, with match\nsyntax error: a step of with is a name and a value\n  | (with [a (Ok 1) b] [Ok a] [(Err _) 0])\n  |                 ^\n  = for example: [text @(file/read-text path)]\nsyntax error: with takes its steps in brackets, then its clauses\n  | (with [a (Ok 1)])\n  | ^^^^^^^^^^^^^^^^^\n  = for example: (with [text @(file/read-text path)] [Ok text] [(Err _) \"\"])\nsyntax error: with takes its steps in brackets, then its clauses\n  | (with [] [Ok 1])\n  | ^^^^^^^^^^^^^^^^\n  = for example: (with [text @(file/read-text path)] [Ok text] [(Err _) \"\"])\nsyntax error: this with has no [Ok ...] clause\n  | (with [a (Ok 1)] [(Err _) 0])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it says what the with gives when every step has its value\nsyntax error: a with has one [Ok ...] clause\n  | (with [a (Ok 1)] [Ok a] [Ok 2] [(Err _) 0])\n  |                         ^^^^^^\nsyntax error: the steps have named what each Ok holds\n  | (with [a (Ok 1)] [(Ok a) a] [(Err _) 0])\n  |                   ^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: only an Err stops the steps, so it is all that a clause takes\n  | (with [a (Ok 1)] [Ok a] [_ 0])\n  |                          ^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: only an Err stops the steps, so it is all that a clause takes\n  | (with [a (Ok 1)] [Ok a] [None 0])\n  |                          ^^^^\nsyntax error: a clause of with goes in brackets: [pattern line ...]\n  | (with [a (Ok 1)] [Ok a] (Err _) 0)\n  |                         ^^^^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nname error: unknown name `a`\n  | (with [a (Ok 1)] [Ok a] [(Err why) (+ why a)])\n  |                                           ^\ntype error: `Ok` has 1 field, but the pattern gives 0\n  | (match (Ok 1) [Ok 1] [(Err _) 0])\n  |                ^^\n",
+    "stderr": "syntax error: a step of with is a name, which gets what is in the Ok\n  | (with [(Ok a) (Ok 1) (Ok b::Int) (Ok a)] (let c 1) (+ a b c) [(Err _) 0])\n  |        ^^^^^^\n  try: (with [a (Ok 1) b::Int (Ok a)] [Ok (let c 1) (+ a b c)] [(Err _) 0])\nsyntax error: what follows the steps of a with is its clauses\n  | (with [a (Ok 1)] a [(Err _) 0])\n  |                  ^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: a step of with is a name, which gets what is in the Ok\n  | (with [(Ok a) (Ok 1)] [Ok a] [(Err _) 0])\n  |        ^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: an Option doesn't stop a with: only an Err does\n  | (with [(Some a) (first [1]) (Ok b) (Ok 1)] (+ a b) [_ 0])\n  |        ^^^^^^^^\n  = give the None a reason, for a clause as [(Err _) ...]: a (option/to-result (first [1]) \"why\")\nsyntax error: a step of with is a name and a value\n  | (with [[a b] (Ok [1 2])] [Ok (+ a b)] [(Err _) 0])\n  |        ^^^^^\n  = name the value here, and take it apart in a clause, with match\nsyntax error: a step of with is a name and a value\n  | (with [a (Ok 1) b] [Ok a] [(Err _) 0])\n  |                 ^\n  = for example: [text @(file/read-text path)]\nsyntax error: with takes its steps in brackets, then its clauses\n  | (with [a (Ok 1)])\n  | ^^^^^^^^^^^^^^^^^\n  = for example: (with [text @(file/read-text path)] [Ok text] [(Err _) \"\"])\nsyntax error: with takes its steps in brackets, then its clauses\n  | (with [] [Ok 1])\n  | ^^^^^^^^^^^^^^^^\n  = for example: (with [text @(file/read-text path)] [Ok text] [(Err _) \"\"])\nsyntax error: this with has no [Ok ...] clause\n  | (with [a (Ok 1)] [(Err _) 0])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = it says what the with gives when every step has its value\nsyntax error: a with has one [Ok ...] clause\n  | (with [a (Ok 1)] [Ok a] [Ok 2] [(Err _) 0])\n  |                         ^^^^^^\nsyntax error: the steps have named what each Ok holds\n  | (with [a (Ok 1)] [(Ok a) a] [(Err _) 0])\n  |                   ^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: only an Err stops the steps, so it is all that a clause takes\n  | (with [a (Ok 1)] [Ok a] [_ 0])\n  |                          ^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nsyntax error: only an Err stops the steps, so it is all that a clause takes\n  | (with [a (Ok 1)] [Ok a] [None 0])\n  |                          ^^^^\n  = for example: [(Err why) (str \"failed: \" why)]\nsyntax error: a clause of with goes in brackets: [pattern line ...]\n  | (with [a (Ok 1)] [Ok a] (Err _) 0)\n  |                         ^^^^^^^^^\n  try: (with [a (Ok 1)] [Ok a] [(Err _) 0])\nname error: unknown name `a`\n  | (with [a (Ok 1)] [Ok a] [(Err why) (+ why a)])\n  |                                           ^\ntype error: `Ok` has 1 field, but the pattern gives 0\n  | (match (Ok 1) [Ok 1] [(Err _) 0])\n  |                ^^\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "a-with-that-cannot-fail-checks-its-clauses": {
@@ -2234,7 +2234,7 @@
   "an-arrow-in-a-type-is-refused": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: a function's type is written with Fn\n  | (let f::(-> Int Int) inc)\n  |          ^^\n  = -> passes a value along, and is no part of a type\n  try: (let f::(Fn Int Int) inc)\nsyntax error: a function's type is written with Fn!\n  | (type Button {:label String :press (->! Int Unit)})\n  |                                     ^^^\n  = -> passes a value along, and is no part of a type\n  try: (type Button {:label String :press (Fn! Int Unit)})\nsyntax error: a function's type is written with Fn\n  | (let f::(->? (->? Int Int) Int Int) (fn [g x] (g x)))\n  |          ^^^\n  = -> passes a value along, and is no part of a type\n  try: (let f::(Fn (Fn! Int Int) Int Int) (fn [g x] (g x)))\nsyntax error: a function's type is written with Fn\n  | (fn double [x::Int]::(-> Int Int) (fn [y] (* x y)))\n  |                       ^^\n  = -> passes a value along, and is no part of a type\n  try: (fn double [x::Int]::(Fn Int Int) (fn [y] (* x y)))\nsyntax error: a function's type is written with Fn\n  | (ocaml cube-root (-> Float Float) \"Float.cbrt\")\n  |                   ^^\n  = -> passes a value along, and is no part of a type\n  try: (ocaml cube-root (Fn Float Float) \"Float.cbrt\")\nsyntax error: a function's type says what it takes and then what it gives, as (Fn Int Int)\n  | (let f::Fn inc)\n  |         ^^\nsyntax error: a function's type says what it takes and then what it gives, as (Fn Int Int)\n  | (let f::(Fn) inc)\n  |         ^^^^\nsyntax error: `Fn` is how a function's type is written\n  | (type Fn {:x Int})\n  |       ^^\nsyntax error: `Fn` is how a function's type is written\n  | (enum Kind Fn Variable)\n  |            ^^\n",
+    "stderr": "syntax error: a function's type is written with Fn\n  | (let f::(-> Int Int) inc)\n  |          ^^\n  = -> passes a value along, and is no part of a type\n  try: (let f::(Fn Int Int) inc)\nsyntax error: a function's type is written with Fn!\n  | (type Button {:label String :press (->! Int Unit)})\n  |                                     ^^^\n  = -> passes a value along, and is no part of a type\n  try: (type Button {:label String :press (Fn! Int Unit)})\nsyntax error: a function's type is written with Fn\n  | (let f::(->? (->? Int Int) Int Int) (fn [g x] (g x)))\n  |          ^^^\n  = -> passes a value along, and is no part of a type\n  try: (let f::(Fn (Fn! Int Int) Int Int) (fn [g x] (g x)))\nsyntax error: a function's type is written with Fn\n  | (fn double [x::Int]::(-> Int Int) (fn [y] (* x y)))\n  |                       ^^\n  = -> passes a value along, and is no part of a type\n  try: (fn double [x::Int]::(Fn Int Int) (fn [y] (* x y)))\nsyntax error: a function's type is written with Fn\n  | (ocaml cube-root (-> Float Float) \"Float.cbrt\")\n  |                   ^^\n  = -> passes a value along, and is no part of a type\n  try: (ocaml cube-root (Fn Float Float) \"Float.cbrt\")\nsyntax error: a function's type says what it takes and then what it gives, as (Fn Int Int)\n  | (let f::Fn inc)\n  |         ^^\nsyntax error: a function's type says what it takes and then what it gives, as (Fn Int Int)\n  | (let f::(Fn) inc)\n  |         ^^^^\nsyntax error: `Fn` is how a function's type is written\n  | (type Fn {:x Int})\n  |       ^^\n  = for example: (fn twice [f::(Fn Int Int) x] (f (f x)))\nsyntax error: `Fn` is how a function's type is written\n  | (enum Kind Fn Variable)\n  |            ^^\n  = for example: (fn twice [f::(Fn Int Int) x] (f (f x)))\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "an-at-line-runs-the-task-and-goes-on": {
@@ -2378,7 +2378,7 @@
   "and-or-need-two": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: `and` expects 2 forms or more, but was given 1\n  | (and true)\n  | ^^^^^^^^^^\ntype error: `or` takes Bools, and this is a number\n  | (or false false 1)\n  |                 ^\n",
+    "stderr": "syntax error: `and` expects 2 forms or more, but was given 1\n  | (and true)\n  | ^^^^^^^^^^\n  = it is written (and a b more ...)\ntype error: `or` takes Bools, and this is a number\n  | (or false false 1)\n  |                 ^\n",
     "stdout": "vastra> vastra> vastra> vastra> \n"
   },
   "and-or-take-more": {
@@ -2414,7 +2414,7 @@
   "arity-of-builtin": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `+` takes two or more arguments, but was given 1\n --> arity-of-builtin.vas:1:1\n  |\n1 | (+ 1)\n  | ^^^^^\n",
+    "stderr": "syntax error: `+` takes two or more arguments, but was given 1\n --> arity-of-builtin.vas:1:1\n  |\n1 | (+ 1)\n  | ^^^^^\n  = for example: (+ a b)\n",
     "stdout": ""
   },
   "arity-of-lambda": {
@@ -2672,7 +2672,7 @@
   "cond-errors": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: this cond gives a String, and has no last [_ ...]\n  | (cond [(< 1 2) \"yes\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = write that clause: only a cond that just acts goes without it\nsyntax error: `_` can only be the last test of a cond\n  | (cond [_ 1] [(< 1 2) 2])\n  |        ^\n  = for example: (cond [(< n 0) \"below\"] [_ \"not below\"])\nsyntax error: a clause of cond needs a test and its lines: [test line ...]\n  | (cond [(< 1 2) 1] [(> 1 2)])\n  |                   ^^^^^^^^^\nsyntax error: a clause of cond goes in brackets: [test line ...]\n  | (cond (< 1 2) 1 _ 2)\n  |       ^^^^^^^^^\n  try: (cond [(< 1 2) 1] [_ 2])\nsyntax error: a cond ends with [_ ...], not [:else ...]\n  | (cond [(< 1 2) 1] [:else 2])\n  |                    ^^^^^\n  = `_` takes what no test before it took, as in a match\n  try: (cond [(< 1 2) 1] [_ 2])\ntype error: a cond's test is a Bool, and this is a number\n  | (cond [1 2] [_ 3])\n  |        ^\ntype error: this result is a String, and the one before a number\n  | (cond [(< 1 2) 1] [_ \"one\"])\n  |                      ^^^^^\nsyntax error: `cond` is a special form and cannot be used as a value\n  | cond\n  | ^^^^\n",
+    "stderr": "type error: this cond gives a String, and has no last [_ ...]\n  | (cond [(< 1 2) \"yes\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = write that clause: only a cond that just acts goes without it\nsyntax error: `_` can only be the last test of a cond\n  | (cond [_ 1] [(< 1 2) 2])\n  |        ^\n  = for example: (cond [(< n 0) \"below\"] [_ \"not below\"])\nsyntax error: a clause of cond needs a test and its lines: [test line ...]\n  | (cond [(< 1 2) 1] [(> 1 2)])\n  |                   ^^^^^^^^^\nsyntax error: a clause of cond goes in brackets: [test line ...]\n  | (cond (< 1 2) 1 _ 2)\n  |       ^^^^^^^^^\n  try: (cond [(< 1 2) 1] [_ 2])\nsyntax error: a cond ends with [_ ...], not [:else ...]\n  | (cond [(< 1 2) 1] [:else 2])\n  |                    ^^^^^\n  = `_` takes what no test before it took, as in a match\n  try: (cond [(< 1 2) 1] [_ 2])\ntype error: a cond's test is a Bool, and this is a number\n  | (cond [1 2] [_ 3])\n  |        ^\ntype error: this result is a String, and the one before a number\n  | (cond [(< 1 2) 1] [_ \"one\"])\n  |                      ^^^^^\nsyntax error: `cond` is a special form and cannot be used as a value\n  | cond\n  | ^^^^\n  = call it directly, as in (cond ...)\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "cond-gives-the-first-that-holds": {
@@ -2792,7 +2792,7 @@
   "empty-list": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: an empty list () cannot be evaluated\n --> empty-list.vas:1:1\n  |\n1 | ()\n  | ^^\n",
+    "stderr": "syntax error: an empty list () cannot be evaluated\n --> empty-list.vas:1:1\n  |\n1 | ()\n  | ^^\n  = for example: (f) calls f with nothing, and [] is an empty vector\n",
     "stdout": ""
   },
   "enum-lists-new-values-only": {
@@ -2924,7 +2924,7 @@
   "fn-named-no-body": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: fn needs a body\n --> fn-named-no-body.vas:1:1\n  |\n1 | (fn f [x])\n  | ^^^^^^^^^^\n",
+    "stderr": "syntax error: fn needs a body\n --> fn-named-no-body.vas:1:1\n  |\n1 | (fn f [x])\n  | ^^^^^^^^^^\n  = for example: (fn add [a b] (+ a b))\n",
     "stdout": ""
   },
   "fn-named-no-params": {
@@ -2936,7 +2936,7 @@
   "fn-param-not-symbol": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: expected a name (a symbol) here\n --> fn-param-not-symbol.vas:1:6\n  |\n1 | (fn [1] 1)\n  |      ^\n",
+    "stderr": "syntax error: expected a name (a symbol) here\n --> fn-param-not-symbol.vas:1:6\n  |\n1 | (fn [1] 1)\n  |      ^\n  = for example: (let total 3), or (fn add [a b] (+ a b))\n",
     "stdout": ""
   },
   "fn-params-not-vector": {
@@ -2948,7 +2948,7 @@
   "fn-without-body": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: fn needs a body\n --> fn-without-body.vas:1:1\n  |\n1 | (fn [x])\n  | ^^^^^^^^\n",
+    "stderr": "syntax error: fn needs a body\n --> fn-without-body.vas:1:1\n  |\n1 | (fn [x])\n  | ^^^^^^^^\n  = for example: (fn add [a b] (+ a b))\n",
     "stdout": ""
   },
   "fn-without-params": {
@@ -3038,7 +3038,7 @@
   "get-is-not-a-value": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `get` is a special form and cannot be used as a value\n --> get-is-not-a-value.vas:1:6\n  |\n1 | (map get [[1]])\n  |      ^^^\n",
+    "stderr": "syntax error: `get` is a special form and cannot be used as a value\n --> get-is-not-a-value.vas:1:6\n  |\n1 | (map get [[1]])\n  |      ^^^\n  = call it directly, as in (get ...)\n",
     "stdout": ""
   },
   "get-map-key-not-a-keyword": {
@@ -3524,7 +3524,7 @@
   "local-name-with-slash": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `a/b` cannot be used as a local name: local names cannot contain /\n --> local-name-with-slash.vas:1:10\n  |\n1 | (do (let a/b 1) a/b)\n  |          ^^^\n",
+    "stderr": "syntax error: `a/b` cannot be used as a local name: local names cannot contain /\n --> local-name-with-slash.vas:1:10\n  |\n1 | (do (let a/b 1) a/b)\n  |          ^^^\n  try: (do (let b 1) a/b)\n",
     "stdout": ""
   },
   "macro-as-value": {
@@ -3590,7 +3590,7 @@
   "macro-wrong-arity": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `unless` expects 3 forms, but was given 2\n --> macro-wrong-arity.vas:2:1\n  |\n2 | (unless true 1)\n  | ^^^^^^^^^^^^^^^\n",
+    "stderr": "syntax error: `unless` expects 3 forms, but was given 2\n --> macro-wrong-arity.vas:2:1\n  |\n2 | (unless true 1)\n  | ^^^^^^^^^^^^^^^\n  = it is written (unless condition then else)\n",
     "stdout": ""
   },
   "map-and-reduce-given-a-function-written-in-place-are-loops": {
@@ -4322,7 +4322,7 @@
   "operators-need-their-arguments": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: `+` takes two or more arguments, but was given 1\n  | (+ 1)\n  | ^^^^^\nsyntax error: `*` takes two or more arguments, but was given 0\n  | (*)\n  | ^^^\nsyntax error: `-` takes one or more arguments, but was given 0\n  | (-)\n  | ^^^\nsyntax error: `min` takes two or more arguments, but was given 1\n  | (min 1)\n  | ^^^^^^^\ntype error: expected number, found String\n  | (+ 1 2 3 \"a\")\n  |          ^^^\n  = in this use of `+`\ntype error: expected number, found String\n  | (- \"a\")\n  |    ^^^\n  = in this use of `-`\ntype error: expected Float, found Int\n  | (+ 1.5 2 (count [1]))\n  |          ^^^^^^^^^^^\n  = in this use of `+`\n  = a Float and an Int don't mix: convert with to-float\ntype error: 300 doesn't fit in a U8\n  | (+ (to-u8 1) 2 300)\n  |                ^^^\n  = in this use of `+`\n  = a U8 holds 0 to 255\n",
+    "stderr": "syntax error: `+` takes two or more arguments, but was given 1\n  | (+ 1)\n  | ^^^^^\n  = for example: (+ a b)\nsyntax error: `*` takes two or more arguments, but was given 0\n  | (*)\n  | ^^^\n  = for example: (* a b)\nsyntax error: `-` takes one or more arguments, but was given 0\n  | (-)\n  | ^^^\n  = for example: (- x), or (- a b)\nsyntax error: `min` takes two or more arguments, but was given 1\n  | (min 1)\n  | ^^^^^^^\n  = for example: (min a b)\ntype error: expected number, found String\n  | (+ 1 2 3 \"a\")\n  |          ^^^\n  = in this use of `+`\ntype error: expected number, found String\n  | (- \"a\")\n  |    ^^^\n  = in this use of `-`\ntype error: expected Float, found Int\n  | (+ 1.5 2 (count [1]))\n  |          ^^^^^^^^^^^\n  = in this use of `+`\n  = a Float and an Int don't mix: convert with to-float\ntype error: 300 doesn't fit in a U8\n  | (+ (to-u8 1) 2 300)\n  |                ^^^\n  = in this use of `+`\n  = a U8 holds 0 to 255\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "operators-take-more-arguments": {
@@ -4604,7 +4604,7 @@
   "range-takes-one-or-two-arguments": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: `range` takes one or two arguments, but was given 0\n  | (range)\n  | ^^^^^^^\nsyntax error: `range` takes one or two arguments, but was given 3\n  | (range 1 2 3)\n  | ^^^^^^^^^^^^^\ntype error: expected Int, found String\n  | (range \"a\")\n  |        ^^^\n  = in this use of `range`\ntype error: `map` calls this with 1 argument, and it takes 2\n  | (map range [1 2])\n  |      ^^^^^\n  = in argument 1 of `map`\n",
+    "stderr": "syntax error: `range` takes one or two arguments, but was given 0\n  | (range)\n  | ^^^^^^^\n  = for example: (range 5), or (range 2 5)\nsyntax error: `range` takes one or two arguments, but was given 3\n  | (range 1 2 3)\n  | ^^^^^^^^^^^^^\n  = for example: (range 5), or (range 2 5)\ntype error: expected Int, found String\n  | (range \"a\")\n  |        ^^^\n  = in this use of `range`\ntype error: `map` calls this with 1 argument, and it takes 2\n  | (map range [1 2])\n  |      ^^^^^\n  = in argument 1 of `map`\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> range : (Fn number number)\nvastra> 10 : Int\nvastra> vastra> \n"
   },
   "read-a-number-has-no-exponent": {
@@ -4628,7 +4628,7 @@
   "read-empty-keyword": {
     "exit": 1,
     "mode": "file",
-    "stderr": "read error: a `:` must be followed by a name\n --> read-empty-keyword.vas:1:1\n  |\n1 | : a\n  | ^\n",
+    "stderr": "read error: a `:` must be followed by a name\n --> read-empty-keyword.vas:1:1\n  |\n1 | : a\n  | ^\n  = for example: {:age 3}\n",
     "stdout": ""
   },
   "read-error-on-second-line": {
@@ -4676,7 +4676,7 @@
   "read-odd-map": {
     "exit": 1,
     "mode": "file",
-    "stderr": "read error: a map needs an even number of forms (key/value pairs)\n --> read-odd-map.vas:1:1\n  |\n1 | {:a}\n  | ^^^^\n",
+    "stderr": "read error: a map needs an even number of forms (key/value pairs)\n --> read-odd-map.vas:1:1\n  |\n1 | {:a}\n  | ^^^^\n  = for example: {:name \"Ana\" :age 3}\n",
     "stdout": ""
   },
   "read-unclosed": {
@@ -4892,7 +4892,7 @@
   "return-type-refusals": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "type error: expected String, found number\n  | (fn area [width height]::String (* width height))\n  |                                 ^^^^^^^^^^^^^^^^\n  = as written: `[width height]::String`\ntype error: expected String, found number\n3 |   double)\n  |   ^^^^^^\n  = as written: `[n]::String`\ntype error: expected String, found number\n  | (map (fn [n]::String (inc n)) [1 2])\n  |                      ^^^^^^^\n  = as written: `[n]::String`\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | (fn area::Int [width height] (* width height))\n  |     ^^^^^^^^^\nname error: unknown type `int`\n  | (fn area [width height]::int (* width height))\n  |                          ^^^\n  try: (fn area [width height]::Int (* width height))\nread error: `::` must be followed by a type, with no space\n  | (fn area [width height]:: Int (* width height))\n  |                        ^^\n  = for example: (let seed::U32 1)\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | [1 2]::Int\n  | ^^^^^^^^^^\ntype error: `twice` takes an Int, and this is a Float\n  | (twice 1.5)\n  |        ^^^\n  = in argument 1 of `twice`\n  = an Int and a Float don't mix: convert with to-float\n",
+    "stderr": "type error: expected String, found number\n  | (fn area [width height]::String (* width height))\n  |                                 ^^^^^^^^^^^^^^^^\n  = as written: `[width height]::String`\ntype error: expected String, found number\n3 |   double)\n  |   ^^^^^^\n  = as written: `[n]::String`\ntype error: expected String, found number\n  | (map (fn [n]::String (inc n)) [1 2])\n  |                      ^^^^^^^\n  = as written: `[n]::String`\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | (fn area::Int [width height] (* width height))\n  |     ^^^^^^^^^\n  = for example: (fn area [width::Int height::Int]::Int (* width height))\nname error: unknown type `int`\n  | (fn area [width height]::int (* width height))\n  |                          ^^^\n  try: (fn area [width height]::Int (* width height))\nread error: `::` must be followed by a type, with no space\n  | (fn area [width height]:: Int (* width height))\n  |                        ^^\n  = for example: (let seed::U32 1)\nsyntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n  | [1 2]::Int\n  | ^^^^^^^^^^\n  = for example: (fn area [width::Int height::Int]::Int (* width height))\ntype error: `twice` takes an Int, and this is a Float\n  | (twice 1.5)\n  |        ^^^\n  = in argument 1 of `twice`\n  = an Int and a Float don't mix: convert with to-float\n",
     "stdout": "vastra> vastra>   ...>   ...> vastra> vastra> vastra> vastra> vastra> vastra> twice : (Fn Int Int)\nvastra> vastra> vastra> \n"
   },
   "return-type-tells-the-decoding": {
@@ -5108,13 +5108,13 @@
   "short-fn-inside-short-fn": {
     "exit": 1,
     "mode": "file",
-    "stderr": "read error: `#(...)` inside `#(...)`: write the outer one with `fn`\n --> short-fn-inside-short-fn.vas:1:12\n  |\n1 | (map #(map #(+ % 1) %) [[1]])\n  |            ^^\n",
+    "stderr": "read error: `#(...)` inside `#(...)`: write the outer one with `fn`\n --> short-fn-inside-short-fn.vas:1:12\n  |\n1 | (map #(map #(+ % 1) %) [[1]])\n  |            ^^\n  = for example: (map (fn [row] (map #(* % 2) row)) rows)\n",
     "stdout": ""
   },
   "short-fn-parameters-only-inside": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "read error: `%` is a parameter of `#(...)` only\n  | (let % 1)\n  |      ^\nread error: `%2` is a parameter of `#(...)` only\n  | (+ %2 1)\n  |    ^^\nread error: `%1` is a parameter of `#(...)` only\n  | (fn [%1] %1)\n  |      ^^\n",
+    "stderr": "read error: `%` is a parameter of `#(...)` only\n  | (let % 1)\n  |      ^\n  = for example: (map #(+ % 1) numbers)\nread error: `%2` is a parameter of `#(...)` only\n  | (+ %2 1)\n  |    ^^\n  = for example: (map #(+ % 1) numbers)\nread error: `%1` is a parameter of `#(...)` only\n  | (fn [%1] %1)\n  |      ^^\n  = for example: (map #(+ % 1) numbers)\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> \n"
   },
   "short-fn-percent-is-the-first-parameter": {
@@ -5162,7 +5162,7 @@
   "special-form-as-value": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: `if` is a special form and cannot be used as a value\n --> special-form-as-value.vas:1:1\n  |\n1 | if\n  | ^^\n",
+    "stderr": "syntax error: `if` is a special form and cannot be used as a value\n --> special-form-as-value.vas:1:1\n  |\n1 | if\n  | ^^\n  = call it directly, as in (if ...)\n",
     "stdout": ""
   },
   "sqrt-takes-a-float": {
@@ -5498,7 +5498,7 @@
   "type-not-top-level": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: type is only allowed at the top level\n --> type-not-top-level.vas:1:13\n  |\n1 | (do (let x (type T {:a Int})) x)\n  |             ^^^^\n",
+    "stderr": "syntax error: type is only allowed at the top level\n --> type-not-top-level.vas:1:13\n  |\n1 | (do (let x (type T {:a Int})) x)\n  |             ^^^^\n  = write it on a line of the file, outside the form it is in\n",
     "stdout": ""
   },
   "type-redefined": {
@@ -5666,7 +5666,7 @@
   "view-only-at-top-level": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: view is only allowed at the top level\n --> view-only-at-top-level.vas:1:15\n  |\n1 | (fn reset [] (view \"#app\" 1))\n  |               ^^^^\n",
+    "stderr": "syntax error: view is only allowed at the top level\n --> view-only-at-top-level.vas:1:15\n  |\n1 | (fn reset [] (view \"#app\" 1))\n  |               ^^^^\n  = write it on a line of the file, outside the form it is in\n",
     "stdout": ""
   },
   "what-a-call-stores-in-the-state-stays-when-the-state-changes": {
@@ -5864,13 +5864,13 @@
   "written-type-not-in-an-expression": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n",
+    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-in-an-expression.vas:1:6\n  |\n1 | (str count::Int)\n  |      ^^^^^^^^^^\n  = for example: (fn area [width::Int height::Int]::Int (* width height))\n",
     "stdout": ""
   },
   "written-type-not-on-a-function-name": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n",
+    "stderr": "syntax error: a type is written on a name, a let's, a pattern's or a function's parameter, or after a function's parameters\n --> written-type-not-on-a-function-name.vas:1:5\n  |\n1 | (fn title::String [p] (:name p))\n  |     ^^^^^^^^^^^^^\n  = for example: (fn area [width::Int height::Int]::Int (* width height))\n",
     "stdout": ""
   },
   "written-type-of-a-parameter-checks-the-body": {

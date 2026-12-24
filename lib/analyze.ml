@@ -127,14 +127,12 @@ let check_variable name span =
       (syntax ~why:"no-nil" span "there is no `nil` in this language"
       |> Diagnostic.note
            "use Option for a value that may be missing: None or (Some value)");
-  if List.mem name special_forms then
-    fail ~why:"not-a-value" span
-      (Printf.sprintf "`%s` is a special form and cannot be used as a value" name);
-  if !is_macro name then
-    Diagnostic.fail
-      (syntax ~why:"not-a-value" span
-        (Printf.sprintf "`%s` is a macro and cannot be used as a value" name)
-      |> Diagnostic.note (Printf.sprintf "call it directly, as in (%s ...)" name));
+  let form = List.mem name special_forms in
+  if form || !is_macro name then
+    fail_usage ~why:"not-a-value" span
+      (Printf.sprintf "`%s` is a %s and cannot be used as a value" name
+         (if form then "special form" else "macro"))
+      (Printf.sprintf "call it directly, as in (%s ...)" name);
   no_bang name span
 
 (* A name with dots, as window.innerWidth, reaches into the JavaScript value named
@@ -158,9 +156,10 @@ let no_dot span name =
       "a dot reaches into JavaScript, as in window.innerWidth"
 
 let misplaced_type (node : Reader.node) =
-  fail ~why:"written-types" node.span
+  fail_usage ~why:"written-types" node.span
     "a type is written on a name, a let's, a pattern's or a function's parameter, or \
      after a function's parameters"
+    "for example: (fn area [width::Int height::Int]::Int (* width height))"
 
 let binding (node : Reader.node) =
   match node.form with
@@ -184,16 +183,23 @@ let binding (node : Reader.node) =
       no_bang name node.span;
       name_at name node.span
   | List [ { form = Symbol "::"; _ }; _; _ ] -> misplaced_type node
-  | _ -> fail node.span "expected a name (a symbol) here"
+  | _ ->
+      fail_usage node.span "expected a name (a symbol) here"
+        "for example: (let total 3), or (fn add [a b] (+ a b))"
 
 (* Local names cannot contain '/', so a qualified global name in a macro's
    expansion can never be captured by a local. *)
 let local (node : Reader.node) =
   let b = binding node in
-  if String.contains b.name '/' && b.name <> "/" then
-    fail ~why:"names" node.span
-      (Printf.sprintf "`%s` cannot be used as a local name: local names cannot contain /"
-         b.name);
+  (match String.rindex_opt b.name '/' with
+  | Some i when b.name <> "/" ->
+      let after = String.sub b.name (i + 1) (String.length b.name - i - 1) in
+      Diagnostic.fail
+        (syntax ~why:"names" node.span
+           (Printf.sprintf
+              "`%s` cannot be used as a local name: local names cannot contain /" b.name)
+        |> Diagnostic.fix (Edit (b.name_span, fun _ -> Some after)))
+  | _ -> ());
   b
 
 (* A let's name or a parameter, with its written type if it has one. *)
@@ -412,7 +418,9 @@ let rec analyze (node : Reader.node) : expr =
   | Keyword key -> make (Keyword (plain_key node.span key))
   | Vector items -> make (Vector (Util.map_in_order analyze items))
   | Map entries -> make (Record (record entries))
-  | List [] -> fail node.span "an empty list () cannot be evaluated"
+  | List [] ->
+      fail_usage node.span "an empty list () cannot be evaluated"
+        "for example: (f) calls f with nothing, and [] is an empty vector"
   | List ({ form = Keyword key; span; _ } :: rest) -> (
       let key = plain_key span key in
       match rest with
@@ -446,7 +454,9 @@ let rec analyze (node : Reader.node) : expr =
   | List [ { form = Symbol "quote"; _ }; x ] -> make (Quote x)
   | List [ { form = Symbol "quasiquote"; _ }; x ] -> make (Quasi (quasi x))
   | List ({ form = Symbol (("quote" | "quasiquote") as q); _ } :: _) ->
-      fail ~why:"quasiquote" node.span (Printf.sprintf "%s takes exactly one form" q)
+      fail_usage ~why:"quasiquote" node.span
+        (Printf.sprintf "%s takes exactly one form" q)
+        (Printf.sprintf "for example: %s(+ 1 2)" (if q = "quote" then "'" else "`"))
   | List ({ form = Symbol ("unquote" | "unquote-splicing"); _ } :: _) ->
       fail_usage ~why:"quasiquote" node.span
         "~ and ~@ are only allowed inside a quasiquote"
@@ -488,8 +498,9 @@ let rec analyze (node : Reader.node) : expr =
   | List ({ form = Symbol "await"; _ } :: _) ->
       fail_usage node.span "@ goes before one task" "for example: @clock/now"
   | List ({ form = Symbol name; span; _ } :: _) when List.mem name top_level_only ->
-      fail ~why:"top-level" span
+      fail_usage ~why:"top-level" span
         (Printf.sprintf "%s is only allowed at the top level" name)
+        "write it on a line of the file, outside the form it is in"
   | List (({ form = Symbol name; _ } as head) :: args) when dotted head.span name <> None
     ->
       let owner, path = Option.get (dotted head.span name) in
@@ -617,7 +628,16 @@ and docstring = function
    does not define. *)
 and body_of ?(value = analyze) ?(last = Fun.id) span what own forms =
   match List.rev forms with
-  | [] -> fail span (Printf.sprintf "%s needs a body" what)
+  | [] ->
+      let example =
+        match what with
+        | "fn" -> "(fn add [a b] (+ a b))"
+        | "macro" -> "(macro twice [x] `(+ ~x ~x))"
+        | "on" -> "(on Reset (set! count 0))"
+        | "view" -> "(view \"#app\" (html [:p \"hello\"]))"
+        | _ -> "(do (let x 2) (* x x))"
+      in
+      fail_usage span (Printf.sprintf "%s needs a body" what) ("for example: " ^ example)
   | final :: before ->
       scoped @@ fun () ->
       gives own;
@@ -765,7 +785,9 @@ and with_ (node : Reader.node) rest =
         wrong ~fix p.span "the steps have named what each Ok holds"
     | Symbol n when not (is_upper n) ->
         wrong ~fix:(Edit (p.span, fun name -> Some ("(Err " ^ name ^ ")"))) p.span only
-    | _ -> wrong p.span only
+    | _ ->
+        fail_usage ~why:"with" p.span only
+          "for example: [(Err why) (str \"failed: \" why)]"
   in
   let ok, errors = List.partition (fun (c, _, _) -> is_ok c) clauses in
   let step ((n : Reader.node), value) =
@@ -1163,7 +1185,8 @@ and quasi (n : Reader.node) =
   match n.form with
   | List [ { form = Symbol "unquote"; _ }; e ] -> Unquote (analyze e)
   | List [ { form = Symbol "unquote-splicing"; _ }; _ ] ->
-      fail ~why:"quasiquote" n.span "~@ is only allowed inside a list or a vector"
+      fail_usage ~why:"quasiquote" n.span "~@ is only allowed inside a list or a vector"
+        "for example: `(+ ~@numbers)"
   | Symbol s when String.length s > 1 && String.ends_with ~suffix:"#" s ->
       let name = String.sub s 0 (String.length s - 1) in
       Diagnostic.fail
@@ -1182,7 +1205,9 @@ and item (n : Reader.node) =
   | _ -> Item (quasi n)
 
 and single_body span what = function
-  | [] -> fail ~why:"parallel" span (Printf.sprintf "%s needs a body" what)
+  | [] ->
+      fail_usage ~why:"parallel" span (Printf.sprintf "%s needs a body" what)
+        "for example: (par/let [a (f x) b (g y)] (+ a b))"
   | [ body ] -> analyze body
   | _ :: (extra : Reader.node) :: _ ->
       Diagnostic.fail
@@ -1215,20 +1240,24 @@ let operator op (e : expr) =
       | a :: b :: more when op <> "range" ->
           List.fold_left (fun left x -> call func [ left; x ]) (call func [ a; b ]) more
       | _ ->
-          fail ~why:"arity" e.span
-            (Printf.sprintf "`%s` takes %s, but was given %d" op
-               (match op with
-               | "-" -> "one or more arguments"
-               | "range" -> "one or two arguments"
-               | _ -> "two or more arguments")
-               (List.length args)))
+          let takes, example =
+            match op with
+            | "-" -> ("one or more", "(- x), or (- a b)")
+            | "range" -> ("one or two", "(range 5), or (range 2 5)")
+            | _ -> ("two or more", Printf.sprintf "(%s a b)" op)
+          in
+          fail_usage ~why:"arity" e.span
+            (Printf.sprintf "`%s` takes %s arguments, but was given %d" op takes
+               (List.length args))
+            ("for example: " ^ example))
   | _ -> e
 
 let type_name (node : Reader.node) =
   match node.form with
   | Symbol (("Fn" | "Fn!") as name) ->
-      fail ~why:"written-types" node.span
+      fail_usage ~why:"written-types" node.span
         (Printf.sprintf "`%s` is how a function's type is written" name)
+        (Printf.sprintf "for example: (fn twice [f::(%s Int Int) x] (f (f x)))" name)
   | Symbol name when is_upper name ->
       no_dot node.span name;
       no_bang name node.span;
@@ -1351,7 +1380,8 @@ let macro ~trusted (node : Reader.node) (rest : Reader.node list) =
         | [] -> ([], None)
         | [ ({ form = Symbol "&"; _ } : Reader.node); r ] -> ([], Some (local r))
         | ({ form = Symbol "&"; span; _ } : Reader.node) :: _ ->
-            fail span "& must be followed by exactly one name"
+            fail_usage span "& must be followed by exactly one name"
+              "for example: (macro all [first & rest] ...)"
         | p :: more ->
             let p = local p in
             let ps, r = params more in
@@ -1443,7 +1473,7 @@ let ns (node : Reader.node) (rest : Reader.node list) =
             | Symbol s ->
                 no_bang s n.span;
                 s
-            | _ -> fail ~why:"modules" n.span "expected a name to refer"
+            | _ -> fail_usage ~why:"modules" n.span "expected a name to refer" usage
           in
           options { r with refer = r.refer @ List.map name names } more
       | [] -> r

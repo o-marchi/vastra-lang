@@ -291,17 +291,24 @@ let of_read_error (e : Reader.error) =
   | Invalid_escape c ->
       d (Printf.sprintf "unknown escape `\\%s`" c)
       |> note {|supported escapes are \" \\ \n \t|}
-  | Odd_map_entries -> d "a map needs an even number of forms (key/value pairs)"
+  | Odd_map_entries ->
+      d "a map needs an even number of forms (key/value pairs)"
+      |> note {|for example: {:name "Ana" :age 3}|}
   | Invalid_number -> d "invalid number" |> note "numbers are written like 42, -7, 1.5 or 0xff"
   | Exponent ->
       d "a number is written without an exponent" |> note "for example: 1500.0, not 1.5e3"
-  | Empty_keyword -> d "a `:` must be followed by a name"
+  | Empty_keyword ->
+      d "a `:` must be followed by a name" |> note "for example: {:age 3}"
   | Dangling mark -> d (Printf.sprintf "`%s` must be followed by a form" mark)
   | Not_a_reader_form ->
       d "`#` must be followed by `(`"
       |> note "the only reader form starting with # is #(...), a small function like #(+ % 1)"
-  | Nested_short_fn -> d "`#(...)` inside `#(...)`: write the outer one with `fn`"
-  | Parameter_outside name -> d (Printf.sprintf "`%s` is a parameter of `#(...)` only" name)
+  | Nested_short_fn ->
+      d "`#(...)` inside `#(...)`: write the outer one with `fn`"
+      |> note "for example: (map (fn [row] (map #(* % 2) row)) rows)"
+  | Parameter_outside name ->
+      d (Printf.sprintf "`%s` is a parameter of `#(...)` only" name)
+      |> note "for example: (map #(+ % 1) numbers)"
   | Caret_without_name ->
       d "`^` must be followed by a name" |> note "^map is par/map, as in (^map f xs)"
   | No_type ->

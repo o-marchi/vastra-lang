@@ -646,13 +646,21 @@ let reset_note name = function
 let call_macro s (m : macro) name (items : Reader.node list) span =
   let args = List.tl items in
   let n = List.length args in
-  if n < m.params || ((not m.rest) && n > m.params) then
+  if n < m.params || ((not m.rest) && n > m.params) then (
+    let written =
+      match m.run with
+      | Closure { lambda; _ } ->
+          let names = List.map (fun (b : Ast.binding) -> b.name) lambda.params in
+          String.concat " " (name :: names) ^ if m.rest then " ..." else ""
+      | _ -> name
+    in
     Diagnostic.fail
       (Diagnostic.make ~why:"arity" Syntax span
          (Printf.sprintf "`%s` expects %s%s, but was given %d" name
             (Diagnostic.plural m.params "form")
             (if m.rest then " or more" else "")
-            n));
+            n)
+      |> Diagnostic.note (Printf.sprintf "it is written (%s)" written)));
   let form n = Value.Form n in
   let fixed = List.filteri (fun i _ -> i < m.params) args in
   let extra = List.filteri (fun i _ -> i >= m.params) args in
