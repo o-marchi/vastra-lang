@@ -166,8 +166,9 @@ let by_type name (ty : Types.t) (given : summary option list) =
 
 (* A value the checker follows. *)
 type value = {
-  origin : (int * string list) option; (* a parameter, and the keys to this part of it *)
-  base : (int * string list) option; (* what it was written from, and the keys written *)
+  origins : (int * string list) option list;
+      (* what it may be: a parameter, and the keys to this part of it, or made here *)
+  base : int option; (* what it was written from *)
   mutable fields : (string * int) list;
   mutable held : int list; (* what a function made inside reads from outside *)
   members : int list; (* a value that may be any of these *)
@@ -234,22 +235,44 @@ let still x = Printf.sprintf "`%s` still holds it" x
    gives it; [line] and [text] read the source. *)
 let top ~global ~state ~key ~line ~text (t : top) =
   let heap = Dynarray.create () in
-  let make ?origin ?base ?(fields = []) ?(held = []) ?(members = []) ?outer ?inside
-      ?branch () =
-    (* What a buffer is written into is one too. *)
-    let buffer =
-      Option.fold base ~none:false ~some:(fun (b, _) -> (Dynarray.get heap b).buffer)
+  let get = Dynarray.get heap in
+  (* [id], and all that [next] leads to from it, once each. *)
+  let all next id =
+    let seen = Hashtbl.create 8 in
+    let rec go found id =
+      if Hashtbl.mem seen id then found
+      else (
+        Hashtbl.add seen id ();
+        List.fold_left go (id :: found) (next id))
     in
+    List.rev (go [] id)
+  in
+  (* The values [id] may be. *)
+  let atoms id =
+    List.filter (fun a -> (get a).members = []) (all (fun a -> (get a).members) id)
+  in
+  let make ?(origins = [ None ]) ?base ?(fields = []) ?(held = []) ?(members = [])
+      ?outer ?inside ?branch () =
+    (* What a write gives is what was written, a buffer if that is one. *)
+    let from = List.map get (Option.fold base ~none:[] ~some:atoms) in
+    let origins =
+      if from = [] then origins
+      else List.sort_uniq compare (List.concat_map (fun v -> v.origins) from)
+    and buffer = List.exists (fun v -> v.buffer) from in
     Dynarray.add_last heap
-      { origin; base; fields; held; members; outer; inside; branch; buffer };
+      { origins; base; fields; held; members; outer; inside; branch; buffer };
     Dynarray.length heap - 1
   in
-  let get = Dynarray.get heap in
   let plain = make () in
-  let rec atoms id =
-    match (get id).members with [] -> [ id ] | ms -> List.concat_map atoms ms
+  (* One of [vs], which is what they all are, on whatever branch. *)
+  let rec bare v = match (get v).members with [ m ] -> bare m | _ -> v in
+  let union = function
+    | [ v ] -> v
+    | vs -> (
+        match List.sort_uniq compare (List.map bare vs) with
+        | [ v ] -> v
+        | _ -> make ~members:vs ())
   in
-  let union = function [ v ] -> v | vs -> make ~members:vs () in
   (* [id] where the checker's type says Buffer: a buffer from then on. *)
   let mark id =
     List.iter (fun a -> if a <> plain then (get a).buffer <- true) (atoms id)
@@ -263,7 +286,6 @@ let top ~global ~state ~key ~line ~text (t : top) =
      how many ifs and matches have been. A write waits on the branches it is
      in, and only what is seen on them can see it. *)
   let now = ref [] and branched = ref 0 in
-  let tagged on x = List.fold_left (fun x b -> make ~members:[ x ] ~branch:b ()) x on in
   let meets p q =
     List.for_all
       (fun (k, i) -> Option.fold (List.assoc_opt k q) ~none:true ~some:(( = ) i))
@@ -314,57 +336,82 @@ let top ~global ~state ~key ~line ~text (t : top) =
   in
   (* The values held so far, newest first, with what held them before. *)
   let holds = ref [] in
-  (* The keys [id] holds, those it shares with its old value included. *)
-  let rec fields_of id =
+  (* What [id] holds at key [k]: what its old value holds there, unless written;
+     else a value found now, held as [id] is. *)
+  let rec field id k =
     let v = get id in
-    v.fields
-    @
-    match v.base with
-    | Some (b, written) when v.inside = None ->
-        List.filter
-          (fun (k, _) -> not (List.mem k written || List.mem_assoc k v.fields))
-          (fields_of b)
-    | _ -> []
+    match List.assoc_opt k v.fields with
+    | Some f -> f
+    | None ->
+        let f =
+          match v with
+          | { members = _ :: _ as ms; _ } -> like id (List.map (fun m -> field m k) ms)
+          | { base = Some b; inside = None; _ } -> field b k
+          | _ ->
+              let at = Option.map (fun (i, p) -> (i, p @ [ k ])) in
+              let outer = if v.outer = None then v.inside else v.outer in
+              make ~origins:(List.map at v.origins) ?outer ()
+        in
+        v.fields <- (k, f) :: v.fields;
+        f
   in
-  (* What [id] may be, or all it holds, each with the branches it is on. *)
-  let rec atoms_on ?(on = []) id =
-    let v = get id in
-    let on = Option.to_list v.branch @ on in
-    match v.members with [] -> [ (id, on) ] | ms -> List.concat_map (atoms_on ~on) ms
-  in
-  let reach_on id =
-    let rec go seen (id, on) =
-      if List.mem (id, on) seen then seen
-      else
-        let v = get id in
-        let on = Option.to_list v.branch @ on in
-        let holds = v.members @ List.map snd (fields_of id) @ v.held in
-        List.fold_left (fun seen x -> go seen (x, on)) ((id, on) :: seen) holds
+  let path id p = List.fold_left field id p in
+  (* What [id] holds at each key known, those of its old value included. *)
+  let fields_of id =
+    let next a =
+      let v = get a in
+      v.members @ if v.inside = None then Option.to_list v.base else []
     in
-    go [] (id, [])
+    List.concat_map (fun a -> List.map fst (get a).fields) (all next id)
+    |> List.sort_uniq compare
+    |> List.map (fun k -> (k, field id k))
   in
-  let reach id = List.sort_uniq compare (List.map fst (reach_on id)) in
-  (* [id] seen at [span], at [key] or whole: the writes waiting on it there,
-     on the branches it is seen on, copy. *)
-  let see ?why ?key ?(on = []) st span id =
-    let one st (a, on) =
-      let seen (_, p, keys) =
-        meets p (on @ !now)
-        && match (key, keys) with Some k, Some ks -> List.mem k ks | _ -> true
+  (* What [id] may be, each with the branches it can only be on. *)
+  let atoms_on id =
+    let known = Hashtbl.create 8 in
+    let rec go on id =
+      let v = get id and was = Hashtbl.find_opt known id in
+      let on = Option.to_list v.branch @ on in
+      let on = Option.fold was ~none:on ~some:(List.filter (fun b -> List.mem b on)) in
+      if was <> Some on then (
+        Hashtbl.replace known id on;
+        List.iter (go on) v.members)
+    in
+    go [] id;
+    List.map (fun a -> (a, Hashtbl.find known a)) (atoms id)
+  in
+  (* [id] and all it may be on the branches [on], and with [deep] what that holds. *)
+  let reach ?(on = []) ?(deep = true) id =
+    let next a =
+      let v = get a in
+      if not (meets on (Option.to_list v.branch)) then []
+      else if deep && v.members = [] then List.map snd (fields_of a) @ v.held
+      else v.members
+    in
+    all next id
+  in
+  (* [id] seen at [span], at [key] or whole, and with [deep] what it holds: the
+     writes waiting on it there, on the branches it is seen on, copy. *)
+  let see ?why ?key ?(deep = false) st span id =
+    let why = Option.value why ~default:(still (short (text span))) in
+    let on st p =
+      let seen (_, p', keys) =
+        p = p' && match (key, keys) with Some k, Some ks -> List.mem k ks | _ -> true
       in
-      match Ids.find_opt a st with
-      | None -> st
-      | Some ws ->
-          let copied, waiting = List.partition seen ws in
-          let why = Option.value why ~default:(still (short (text span))) in
-          List.iter (fun (w, _, _) -> copy ~of_:a w why) copied;
-          if waiting = [] then Ids.remove a st else Ids.add a waiting st
+      let one st a =
+        match Ids.find_opt a st with
+        | None -> st
+        | Some ws ->
+            let copied, waiting = List.partition seen ws in
+            List.iter (fun (w, _, _) -> copy ~of_:a w why) copied;
+            if waiting = [] then Ids.remove a st else Ids.add a waiting st
+      in
+      if meets p !now then List.fold_left one st (reach ~on:p ~deep id) else st
     in
-    List.fold_left one st (atoms_on ~on id)
+    let waiting = Ids.fold (fun _ ws l -> List.map (fun (_, p, _) -> p) ws @ l) st [] in
+    List.fold_left on st (List.sort_uniq compare waiting)
   in
-  let see_all ?why st span id =
-    List.fold_left (fun st (a, on) -> see ?why ~on st span a) st (reach_on id)
-  in
+  let see_all ?why st span id = see ?why ~deep:true st span id in
   let see_each st xs vs =
     List.fold_left2 (fun st (x : expr) v -> see_all st x.span v) st xs vs
   in
@@ -376,12 +423,12 @@ let top ~global ~state ~key ~line ~text (t : top) =
         if a <> plain && v.members = [] && v.outer = None then (
           holds := (a, v.outer) :: !holds;
           v.outer <- Some why);
-        Option.iter (fun (i, _) -> kept := i :: !kept) v.origin)
+        List.iter (Option.iter (fun (i, _) -> kept := i :: !kept)) v.origins)
       (reach id)
   in
   (* A write [w] of [id], at [keys] or whole: a copy now if something unseen
      holds it, else waiting for anything to see the old value there. *)
-  let wait ?keys ?(on = []) st w id =
+  let wait ?keys st w id =
     List.fold_left
       (fun st (a, on) ->
         match (get a).outer with
@@ -393,7 +440,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
             waited := (a, w) :: !waited;
             let ws = Option.value (Ids.find_opt a st) ~default:[] in
             Ids.add a ((w, on @ !now, keys) :: ws) st)
-      st (atoms_on ~on id)
+      st (atoms_on id)
   in
   (* Where branch [b] of [bs] starts, each vector of numbers bound here that
      another branch names: a write of it waits there, asking whether [b] lets
@@ -408,16 +455,16 @@ let top ~global ~state ~key ~line ~text (t : top) =
           [ x ]
       | _ -> List.concat_map vectors (Ast.children e)
     in
-    let unheld (a, _) =
+    let unheld a =
       let real ((_, where, _, _), _, _) = match where with Gone _ -> false | _ -> true in
-      (get a).origin = None
+      (get a).origins = [ None ]
       && not (List.exists real (Option.value (Ids.find_opt a st) ~default:[]))
     in
     List.fold_left
       (fun st x ->
         let w = (b.span, Gone x, x, []) in
         match List.assoc_opt x scope with
-        | Some (Val v) when List.for_all unheld (atoms_on v) ->
+        | Some (Val v) when List.for_all unheld (atoms v) ->
             tell b;
             probed := (b, x, w) :: !probed;
             wait st w v
@@ -428,23 +475,6 @@ let top ~global ~state ~key ~line ~text (t : top) =
       st
       (List.sort_uniq compare (List.concat_map vectors (List.filter (( != ) b) bs)))
   in
-  (* What [id] holds at key [k]: what its old value holds there, unless written;
-     else a value found now, held as [id] is. *)
-  let rec field id k =
-    let v = get id in
-    if v.members <> [] then like id (List.map (fun m -> field m k) v.members)
-    else
-      match (List.assoc_opt k v.fields, v.base) with
-      | Some f, _ -> f
-      | None, Some (b, written) when v.inside = None && not (List.mem k written) ->
-          field b k
-      | None, _ ->
-          let origin = Option.map (fun (i, p) -> (i, p @ [ k ])) v.origin in
-          let f = make ?origin ?outer:(if v.outer = None then v.inside else v.outer) () in
-          v.fields <- (k, f) :: v.fields;
-          f
-  in
-  let path id p = List.fold_left field id p in
   (* The same, through a value of type [ty]: a key whose type says Buffer holds
      one. *)
   let typed_path ty id p =
@@ -491,9 +521,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
   (* For each name of the state among [named], with what each holds: the keys
      to what it shares with another, or that is held elsewhere, and why. *)
   let share named =
-    let rec family a =
-      a :: Option.fold (get a).base ~none:[] ~some:(fun (b, _) -> family b)
-    in
+    let family = all (fun a -> (get a).members @ Option.to_list (get a).base) in
     let found = List.map (fun (x, shown, v) -> (x, shown, parts [] v)) named in
     let at = Hashtbl.create 16 in
     List.iter
@@ -556,22 +584,18 @@ let top ~global ~state ~key ~line ~text (t : top) =
   in
   (* [id] once written at [paths], the keys to each part written. *)
   let rec version ?inside id paths =
-    let v = get id in
-    if v.members <> [] then
-      like id (List.map (fun m -> version ?inside m paths) v.members)
-    else
-      let keys =
-        List.sort_uniq compare
-          (List.filter_map (function k :: _ -> Some k | [] -> None) paths)
-      in
-      let under k =
-        List.filter_map (function k' :: p when k' = k -> Some p | _ -> None) paths
-      in
-      let fields =
-        if inside <> None then []
-        else List.map (fun k -> (k, version (field id k) (under k))) keys
-      in
-      make ?origin:v.origin ~base:(id, keys) ~fields ?inside ()
+    let keys =
+      List.sort_uniq compare
+        (List.filter_map (function k :: _ -> Some k | [] -> None) paths)
+    in
+    let under k =
+      List.filter_map (function k' :: p when k' = k -> Some p | _ -> None) paths
+    in
+    let fields =
+      if inside <> None then []
+      else List.map (fun k -> (k, version (field id k) (under k))) keys
+    in
+    make ~base:id ~fields ?inside ()
   in
   (* A call at [w] of a function [f] doing [s] with [args], named [names] in the
      list: it reads all it is given, then writes and gives back as [s] says. A
@@ -976,49 +1000,35 @@ let top ~global ~state ~key ~line ~text (t : top) =
      written in place; past an index, the element is held by its vector, and
      copies. *)
   and along st (w : expr) what ty steps last id =
-    let one (st, vs) (id, on) =
-      let st = see ~why:(still (render what)) ~on st w.span id in
-      let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
-      let st =
-        let level = Level (List.length (snd what)) in
-        if is_dict ty then st
-        else wait ?keys ~on st (w.span, level, fst what, snd what) id
-      in
-      let st, v =
-        match steps with
-        | Key (k, _) :: rest ->
-            let what = (fst what, snd what @ [ ":" ^ k ]) in
-            (* What is there is on the branches [id] is on. *)
-            let old = tagged on (field id k) in
-            promise (Option.bind ty (fun t -> at_key t k)) old;
-            let st, child =
-              match rest with
-              | [] -> last st old what
-              | _ -> along st w what (Option.bind ty (fun t -> at_key t k)) rest last old
-            in
-            (st, make ?origin:(get id).origin ~base:(id, [ k ]) ~fields:[ (k, child) ] ())
-        | At i :: rest ->
-            let held =
-              if is_dict ty then "a dictionary holds it" else "a vector holds it"
-            in
-            let what = (fst what, snd what @ [ short (text i.span) ]) in
-            let old = make ~outer:held () in
-            let st =
-              match rest with
-              | [] ->
-                  let st, v = last st old what in
-                  let st = see_all ~why:(still (render what)) st w.span v in
-                  hold held v;
-                  st
-              | _ -> fst (along st w what (element ty) rest last old)
-            in
-            (st, version id [ [] ])
-        | [] -> last st id what
-      in
-      (st, tagged on v :: vs)
+    let st = see ~why:(still (render what)) st w.span id in
+    let keys = match steps with Key (k, _) :: _ -> Some [ k ] | _ -> None in
+    let st =
+      let level = Level (List.length (snd what)) in
+      if is_dict ty then st else wait ?keys st (w.span, level, fst what, snd what) id
     in
-    let st, vs = List.fold_left one (st, []) (atoms_on id) in
-    (st, union (List.rev vs))
+    match steps with
+    | Key (k, _) :: rest ->
+        let what = (fst what, snd what @ [ ":" ^ k ]) and old = field id k in
+        let ty = Option.bind ty (fun t -> at_key t k) in
+        promise ty old;
+        let st, child =
+          if rest = [] then last st old what else along st w what ty rest last old
+        in
+        (st, make ~base:id ~fields:[ (k, child) ] ())
+    | At i :: rest ->
+        let held = if is_dict ty then "a dictionary holds it" else "a vector holds it" in
+        let what = (fst what, snd what @ [ short (text i.span) ]) in
+        let old = make ~outer:held () in
+        let st =
+          if rest = [] then (
+            let st, v = last st old what in
+            let st = see_all ~why:(still (render what)) st w.span v in
+            hold held v;
+            st)
+          else fst (along st w what (element ty) rest last old)
+        in
+        (st, version id [ [] ])
+    | [] -> last st id what
   (* The function [l] made at [e]: what it does, and the value it is, holding
      what it reads from outside, which is seen now and at each call. What a
      function made inside it reads from outside this one, it reads too. *)
@@ -1058,7 +1068,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
       let params =
         List.mapi
           (fun i (p : binding) ->
-            let v = make ~origin:(i, []) () in
+            let v = make ~origins:[ Some (i, []) ] () in
             if written_buffer p then mark v;
             (p.name, Val v))
           l.params
@@ -1109,7 +1119,7 @@ let top ~global ~state ~key ~line ~text (t : top) =
   and summarise r =
     let writes =
       List.filter_map
-        (fun (a, w) -> if Hashtbl.mem !copies w then None else (get a).origin)
+        (fun (a, w) -> if Hashtbl.mem !copies w then None else Some (get a).origins)
         !waited
     in
     let gives = ref [] and made = ref false and outer = ref None and inside = ref None in
@@ -1118,55 +1128,63 @@ let top ~global ~state ~key ~line ~text (t : top) =
       List.iter
         (fun a ->
           let v = get a in
-          Option.iter
-            (fun (i, _) ->
-              keeps := i :: !keeps;
-              if !inside = None then inside := Some "what the call was given holds it")
-            v.origin;
+          let keep (i, _) =
+            keeps := i :: !keeps;
+            if !inside = None then inside := Some "what the call was given holds it"
+          in
+          List.iter (Option.iter keep) v.origins;
           if !inside = None then inside := v.outer)
         (reach id)
     in
     (* The keys [at] of what it gives hold [a]. *)
     let rec part at a =
       let v = get a in
-      match (v.outer, v.origin) with
+      let one = function
+        | Some o ->
+            parts := (at, Of o) :: !parts;
+            from at o a
+        | None ->
+            parts := (at, Made) :: !parts;
+            fresh at a
+      in
+      match v.outer with
       | _ when a = plain -> ()
-      | Some why, _ -> parts := (at, Elsewhere why) :: !parts
-      | None, Some o ->
-          parts := (at, Of o) :: !parts;
-          from at o a
-      | None, None ->
-          parts := (at, Made) :: !parts;
-          List.iter (fun (k, f) -> List.iter (part (at @ [ k ])) (atoms f)) (fields_of a);
-          List.iter foreign v.held
+      | Some why -> parts := (at, Elsewhere why) :: !parts
+      | None -> List.iter one v.origins
+    (* [a], at the keys [at] of what it gives, was made here. *)
+    and fresh at a =
+      List.iter (fun (k, f) -> List.iter (part (at @ [ k ])) (atoms f)) (fields_of a);
+      List.iter foreign (get a).held
     (* [a], at the keys [at] of what it gives, is the part [p] of parameter [i]. *)
     and from at (i, p) a =
       List.iter
         (fun (k, f) ->
+          let at = at @ [ k ] and o = (i, p @ [ k ]) in
           List.iter
             (fun b ->
-              if (get b).origin = Some (i, p @ [ k ]) then
-                from (at @ [ k ]) (i, p @ [ k ]) b
-              else part (at @ [ k ]) b)
+              let its = (get b).origins in
+              if List.mem (Some o) its then from at o b;
+              if its <> [ Some o ] then part at b)
             (atoms f))
         (fields_of a)
     in
+    let one a = function
+      | Some o ->
+          gives := o :: !gives;
+          from [] o a
+      | None ->
+          made := true;
+          fresh [] a
+    in
     List.iter
       (fun a ->
-        let v = get a in
-        match (v.outer, v.origin) with
-        | Some why, _ -> if !outer = None then outer := Some why
-        | None, Some o ->
-            gives := o :: !gives;
-            from [] o a
-        | None, None ->
-            made := true;
-            List.iter (fun (k, f) -> List.iter (part [ k ]) (atoms f)) (fields_of a);
-            List.iter foreign v.held)
+        match (get a).outer with
+        | Some why -> if !outer = None then outer := Some why
+        | None -> List.iter (one a) (get a).origins)
       (atoms r);
     let sorted l = List.sort_uniq compare l in
     {
-      writes = sorted writes;
+      writes = sorted (List.filter_map Fun.id (List.concat writes));
       gives = sorted !gives;
       made = !made;
       outer = !outer;

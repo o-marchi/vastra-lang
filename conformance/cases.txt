@@ -3863,6 +3863,47 @@ state.vas
   (let t (if true (set m :x 1) m))
   {:m m :t t})
 
+;;; file: a-map-written-in-many-ifs-in-a-row
+(let game {:a 0 :b 0})
+(fn step [n]
+  (if (> n 1) (set! game :a 1) (set! game :b 1))
+  (if (> n 2) (set! game :a 2) (set! game :b 2))
+  (if (> n 3) (set! game :a 3) (set! game :b 3))
+  (if (> n 4) (set! game :a 4) (set! game :b 4))
+  (if (> n 5) (set! game :a 5) (set! game :b 5))
+  (if (> n 6) (set! game :a 6) (set! game :b 6))
+  (if (> n 7) (set! game :a 7) (set! game :b 7))
+  (if (> n 8) (set! game :a 8) (set! game :b 8))
+  (if (> n 9) (set! game :a 9) (set! game :b 9))
+  (if (> n 10) (set! game :a 10) (set! game :b 10))
+  (if (> n 11) (set! game :a 11) (set! game :b 11))
+  (if (> n 12) (set! game :a 12) (set! game :b 12))
+  (if (> n 13) (set! game :a 13) (set! game :b 13))
+  (if (> n 14) (set! game :a 14) (set! game :b 14))
+  (if (> n 15) (set! game :a 15) (set! game :b 15))
+  (if (> n 16) (set! game :a 16) (set! game :b 16))
+  game)
+(step 9)
+(fn made [m n]
+  (let g1 (if (> n 1) (set m :a 1) (set m :b 1)))
+  (let g2 (if (> n 2) (set g1 :a 2) (set g1 :b 2)))
+  (let g3 (if (> n 3) (set g2 :a 3) (set g2 :b 3)))
+  (let g4 (if (> n 4) (set g3 :a 4) (set g3 :b 4)))
+  (let g5 (if (> n 5) (set g4 :a 5) (set g4 :b 5)))
+  (let g6 (if (> n 6) (set g5 :a 6) (set g5 :b 6)))
+  (let g7 (if (> n 7) (set g6 :a 7) (set g6 :b 7)))
+  (let g8 (if (> n 8) (set g7 :a 8) (set g7 :b 8)))
+  (let g9 (if (> n 9) (set g8 :a 9) (set g8 :b 9)))
+  (let g10 (if (> n 10) (set g9 :a 10) (set g9 :b 10)))
+  (let g11 (if (> n 11) (set g10 :a 11) (set g10 :b 11)))
+  (let g12 (if (> n 12) (set g11 :a 12) (set g11 :b 12)))
+  (let g13 (if (> n 13) (set g12 :a 13) (set g12 :b 13)))
+  (let g14 (if (> n 14) (set g13 :a 14) (set g13 :b 14)))
+  (let g15 (if (> n 15) (set g14 :a 15) (set g14 :b 15)))
+  (let g16 (if (> n 16) (set g15 :a 16) (set g15 :b 16)))
+  g16)
+[(made game 5) game]
+
 ;;; file: a-map-a-function-holds-is-copied-at-a-set
 (do
   (let m {:n 1})
