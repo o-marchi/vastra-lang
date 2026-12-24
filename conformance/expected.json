@@ -2159,6 +2159,18 @@
     "stderr": "",
     "stdout": "seen : Int\nlook : (Fn! Float Bool)\nstep : (Fn Float Float Float Int)\n32 : Int\n0 : Int\n0 : Int\n22 : Int\nchecked : (Fn! Float Float)\n0.0 : Float\n-2.0 : Float\n0.0 : Float\n3 : Int\n"
   },
+  "an-if-that-gives-a-value-needs-its-else": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "type error: this if gives a String, and has no else\n  | (if (> n 3) \"big\")\n  | ^^^^^^^^^^^^^^^^^^\n  = write the else: only an if that just acts goes without it\ntype error: this if gives a String, and has no else\n  | (fn label [n] (let label (if (> n 3) \"big\")) label)\n  |                          ^^^^^^^^^^^^^^^^^^\n  = write the else: only an if that just acts goes without it\ntype error: this cond gives a String, and has no last [_ ...]\n  | (cond [(> n 9) (set! n 1)] [(> n 3) \"big\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = write that clause: only a cond that just acts goes without it\ntype error: this cond gives an (Option integer), and has no last [_ ...]\n  | (fn half [n] (if (> n 3) (cond [(> n 5) (quot n 2)])))\n  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = write that clause: only a cond that just acts goes without it\ntype error: this if gives a (Task number), and has no else\n  | (if true (play))\n  | ^^^^^^^^^^^^^^^^\n  = write the else: only an if that just acts goes without it\n  = a task runs where @ is written before it\ntype error: this if gives a Running, and has no else\n  | (fn last [loud] (if loud @(later (play) [_ unit])))\n  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = write the else: only an if that just acts goes without it\ntype error: this line gives (Result _ String), which may hold a failure, and nothing takes it\n  | (if true @(task/succeed (Err \"lost\")))\n  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  = take it with match or with, or drop it on purpose with (let _ ...)\nsyntax error: this line does nothing: its value is not used\n  | (fn line [loud] (if loud 3) n)\n  |                          ^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\nsyntax error: this line does nothing: its value is not used\n  | (on Go (if (> n 3) (inc n)))\n  |                    ^^^^^^^\n  = a body's last form gives its value; the lines before it name values with let, and change them with set!\nsyntax error: cond needs a clause\n  | (cond)\n  | ^^^^^^\n  = for example: (cond [(< n 0) \"below\"] [_ \"not below\"])\n",
+    "stdout": "vastra> n : Int\nvastra> vastra> There is no nil. A value that may be missing is an Option, None or\n(Some value), and code that reads it says what happens in each case:\nnothing is missing where nobody looked. So an if that gives a value has an\nelse, a cond a last [_ ...], and nil is no name. One that only acts goes\nwithout, and gives unit.\n\n  (if (> n 0) \"positive\")           ; refused: no else\n  (if (> n 0) \"positive\" \"not\")\n  (if (> n 0) (set! n 0))\n  (cond [(< n 0) \"below\"])          ; refused: no [_ ...]\n  (cond [(< n 0) \"below\"] [_ \"not below\"])\nvastra> vastra> vastra> vastra> play : (Fn (Task number))\nvastra> vastra> vastra> unit : Unit\nvastra> vastra> vastra> type Message\nvastra> vastra> vastra> vastra> \n"
+  },
+  "an-if-that-only-acts-needs-no-else": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "7 29 [\"one\" \"two\" \"again\" \"played\" \"loud\" \"played\" \"two long\"]\n[\"late\" \"played\" \"later\"]\n"
+  },
   "an-import-is-a-name-or-a-module": {
     "exit": 1,
     "mode": "file",
@@ -2534,7 +2546,7 @@
   "cond-errors": {
     "exit": 0,
     "mode": "repl",
-    "stderr": "syntax error: cond needs a [_ ...] clause at the end\n  | (cond [(< 1 2) \"yes\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = there is no nil to give when no test holds\nsyntax error: `_` can only be the last test of a cond\n  | (cond [_ 1] [(< 1 2) 2])\n  |        ^\n  = for example: (cond [(< n 0) \"below\"] [_ \"not below\"])\nsyntax error: a clause of cond needs a test and its lines: [test line ...]\n  | (cond [(< 1 2) 1] [(> 1 2)])\n  |                   ^^^^^^^^^\nsyntax error: a clause of cond goes in brackets: [test line ...]\n  | (cond (< 1 2) 1 _ 2)\n  |       ^^^^^^^^^\n  try: (cond [(< 1 2) 1] [_ 2])\nsyntax error: a cond ends with [_ ...], not [:else ...]\n  | (cond [(< 1 2) 1] [:else 2])\n  |                    ^^^^^\n  = `_` takes what no test before it took, as in a match\n  try: (cond [(< 1 2) 1] [_ 2])\ntype error: a cond's test is a Bool, and this is a number\n  | (cond [1 2] [_ 3])\n  |        ^\ntype error: this result is a String, and the one before a number\n  | (cond [(< 1 2) 1] [_ \"one\"])\n  |                      ^^^^^\nsyntax error: `cond` is a special form and cannot be used as a value\n  | cond\n  | ^^^^\n",
+    "stderr": "type error: this cond gives a String, and has no last [_ ...]\n  | (cond [(< 1 2) \"yes\"])\n  | ^^^^^^^^^^^^^^^^^^^^^^\n  = write that clause: only a cond that just acts goes without it\nsyntax error: `_` can only be the last test of a cond\n  | (cond [_ 1] [(< 1 2) 2])\n  |        ^\n  = for example: (cond [(< n 0) \"below\"] [_ \"not below\"])\nsyntax error: a clause of cond needs a test and its lines: [test line ...]\n  | (cond [(< 1 2) 1] [(> 1 2)])\n  |                   ^^^^^^^^^\nsyntax error: a clause of cond goes in brackets: [test line ...]\n  | (cond (< 1 2) 1 _ 2)\n  |       ^^^^^^^^^\n  try: (cond [(< 1 2) 1] [_ 2])\nsyntax error: a cond ends with [_ ...], not [:else ...]\n  | (cond [(< 1 2) 1] [:else 2])\n  |                    ^^^^^\n  = `_` takes what no test before it took, as in a match\n  try: (cond [(< 1 2) 1] [_ 2])\ntype error: a cond's test is a Bool, and this is a number\n  | (cond [1 2] [_ 3])\n  |        ^\ntype error: this result is a String, and the one before a number\n  | (cond [(< 1 2) 1] [_ \"one\"])\n  |                      ^^^^^\nsyntax error: `cond` is a special form and cannot be used as a value\n  | cond\n  | ^^^^\n",
     "stdout": "vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> vastra> \n"
   },
   "cond-gives-the-first-that-holds": {
@@ -3110,7 +3122,7 @@
   "if-without-else": {
     "exit": 1,
     "mode": "file",
-    "stderr": "syntax error: if needs an else branch\n --> if-without-else.vas:1:1\n  |\n1 | (if true 1)\n  | ^^^^^^^^^^^\n  = there is no nil, so both branches must produce a value\n",
+    "stderr": "type error: this if gives a number, and has no else\n --> if-without-else.vas:1:1\n  |\n1 | (if true 1)\n  | ^^^^^^^^^^^\n  = write the else: only an if that just acts goes without it\n",
     "stdout": ""
   },
   "if-wrong-shape": {

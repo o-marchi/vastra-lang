@@ -166,11 +166,13 @@ caught before the program runs. Each key comes once, and with a value.
 ## no-nil
 There is no nil. A value that may be missing is an Option, None or
 (Some value), and code that reads it says what happens in each case:
-nothing is missing where nobody looked. So an if has an else, a cond a
-last [_ ...], and nil is no name.
+nothing is missing where nobody looked. So an if that gives a value has an
+else, a cond a last [_ ...], and nil is no name. One that only acts goes
+without, and gives unit.
 
   (if (> n 0) "positive")           ; refused: no else
   (if (> n 0) "positive" "not")
+  (if (> n 0) (set! n 0))
   (cond [(< n 0) "below"])          ; refused: no [_ ...]
   (cond [(< n 0) "below"] [_ "not below"])
 
@@ -233,8 +235,9 @@ lines are a body, as a function's are: the last gives the clause's value.
     [None 0])
   (match pair [[a b] (+ a b)])       ; a vector pattern, inside
 
-A cond's last clause is [_ ...], as a match's catch-all is. Inside html a
-[:keyword ...] is an element, so [:else ...] would be one.
+The last clause of a cond that gives a value is [_ ...], as a match's
+catch-all is. Inside html a [:keyword ...] is an element, so [:else ...]
+would be one.
 
   (cond [(< n 0) "below"] [:else "not"])    ; refused: :else
   (cond [(< n 0) "below"] [_ "not"])

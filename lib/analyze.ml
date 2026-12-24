@@ -608,16 +608,17 @@ and docstring = function
   | rest -> (None, rest)
 
 (* A body: lines, then its last form, which gives its value. [own]: the
-   names it starts with, a function's parameters. [last]: around that form.
-   Also gives the names it changes that it does not define. *)
-and body_of ?(last = Fun.id) span what own forms =
+   names it starts with, a function's parameters. [value]: what makes the last
+   form's value, and [last]: around it. Also gives the names it changes that it
+   does not define. *)
+and body_of ?(value = analyze) ?(last = Fun.id) span what own forms =
   match List.rev forms with
   | [] -> fail span (Printf.sprintf "%s needs a body" what)
-  | value :: before ->
+  | final :: before ->
       scoped @@ fun () ->
       gives own;
       let wrap, changed = lines own (List.rev before) in
-      (wrap (last (analyze value)), List.filter (( <> ) ran) changed)
+      (wrap (last (value final)), List.filter (( <> ) ran) changed)
 
 (* A body that gives a value, a do's or a clause's: a change to a name it
    doesn't own would end with it. *)
@@ -904,6 +905,11 @@ and branch_line (form : Reader.node) =
       join form [ b ] (fun value -> (fst b (value ())).kind)
   | _ -> nothing form.span
 
+(* A line whose value nothing takes, on its own: a handler's last one, or one at the
+   top level that ends by running a task. *)
+and alone (form : Reader.node) =
+  fst (lines [] [ form ]) (fresh form.span (Var "unit"))
+
 (* The names the branches of a line change: each branch gives them as its
    [value], one name as itself and more in a map, and they are named again
    after the line. A line whose branches only act gives unit. *)
@@ -992,9 +998,10 @@ and if_parts : 'a. span -> Reader.node list -> (Reader.node -> 'a) -> expr * 'a 
       let condition = analyze c in
       let t = branch t in
       (condition, t, branch e)
-  | [ _; _ ] ->
-      fail_usage ~why:"no-nil" span "if needs an else branch"
-        "there is no nil, so both branches must produce a value"
+  (* No else is unit, which spans the whole if (Ast.no_else). *)
+  | [ c; t ] ->
+      let condition = analyze c in
+      (condition, branch t, branch { form = Symbol "unit"; span; origin = None })
   | _ ->
       fail_usage span "if expects a condition, a then branch and an else branch"
         "for example: (if condition then else)"
@@ -1139,11 +1146,12 @@ and cond (node : Reader.node) rest =
           (syntax ~why:"clauses" span "a cond ends with [_ ...], not [:else ...]"
           |> Diagnostic.note "`_` takes what no test before it took, as in a match"
           |> Diagnostic.fix (Edit (span, fun _ -> Some "_")))
+    | [ (c, test, lines) ] -> made (List [ made (Symbol "if"); test; body c lines ])
     | (c, test, lines) :: more ->
         made (List [ made (Symbol "if"); test; body c lines; ifs more ])
     | [] ->
-        fail_usage ~why:"no-nil" node.span "cond needs a [_ ...] clause at the end"
-          "there is no nil to give when no test holds"
+        fail_usage ~why:"clauses" node.span "cond needs a clause"
+          "for example: (cond [(< n 0) \"below\"] [_ \"not below\"])"
   in
   ifs (clauses_of "cond" rest)
 
@@ -1347,14 +1355,40 @@ let macro ~trusted (node : Reader.node) (rest : Reader.node list) =
       Macro { name; doc; params; rest = rest_param; body }
   | _ -> fail_usage node.span "macro needs a parameter vector and a body" usage
 
+(* Whether an if or a cond with no else ends by running a task: as after any @ line at
+   the top level, nothing takes its value. *)
+let runs_alone (node : Reader.node) =
+  let rec runs (n : Reader.node) =
+    match n.form with
+    | List ({ form = Symbol "await"; _ } :: _) -> true
+    | List ({ form = Symbol "do"; _ } :: (_ :: _ as lines)) | Vector (_ :: _ as lines) ->
+        runs (List.hd (List.rev lines))
+    | List [ { form = Symbol "if"; _ }; _; branch ] -> runs branch
+    | List ({ form = Symbol "cond"; _ } :: clauses) ->
+        let is_last (c : Reader.node) =
+          match c.form with Vector ({ form = Symbol "_"; _ } :: _) -> true | _ -> false
+        in
+        List.exists runs clauses && not (List.exists is_last clauses)
+    | _ -> false
+  in
+  match node.form with
+  | List ({ form = Symbol ("if" | "cond"); _ } :: _) -> runs node
+  | _ -> false
+
 (* (on pattern ...): a handler, the function that, given an event,
    gives (Some run) where run runs the body if the event matches, else None.
    Code made here says it comes from on: the body is top-level code. *)
 let handler (node : Reader.node) (pattern_node : Reader.node) body =
+  let value (n : Reader.node) =
+    match n.form with
+    | List ({ form = Symbol ("if" | "cond" | "match" | "platform" | "do"); _ } :: _) ->
+        alone n
+    | _ -> analyze n
+  in
   let p = pattern pattern_node in
   new_names pattern_node p;
   let made kind = fresh ~origin:"on" node.span kind in
-  let run = fst (body_of node.span "on" (List.map fst (pattern_vars p)) body) in
+  let run = fst (body_of ~value node.span "on" (List.map fst (pattern_vars p)) body) in
   let thunk = made (Fn { params = []; gives = None; body = run }) in
   let some = made (Call { func = made (Var "Some"); args = [ thunk ] }) in
   let rest =
@@ -1509,4 +1543,4 @@ let analyze_top ~trusted (node : Reader.node) =
       | _ ->
           fail_usage node.span "ocaml needs a name, a type and the OCaml value it is"
             "for example: (ocaml cube-root (Fn Float Float) \"Float.cbrt\")")
-  | _ -> Expr (analyze node)
+  | _ -> Expr (if runs_alone node then alone node else analyze node)

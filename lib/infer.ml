@@ -168,6 +168,7 @@ type site =
   | Callee of string option
   | Condition of string option (* the macro that wrote the if *)
   | Branches of string option
+  | No_else of string option
   | Key_access of string
   | Changed_key of string
   | Path_step
@@ -998,6 +999,11 @@ let explain c error expected found span site =
         ("a clause's condition is a Bool, and this is " ^ got, true)
     | _, Branches None ->
         (Printf.sprintf "this branch gives %s, and the other %s" got want, true)
+    | _, No_else origin ->
+        let form, last =
+          if origin = Some "cond" then ("cond", "last [_ ...]") else ("if", "else")
+        in
+        (Printf.sprintf "this %s gives %s, and has no %s" form got last, false)
     | _, (Branches (Some "cond") | Clauses (None | Some "later")) ->
         (Printf.sprintf "this result is %s, and the one before %s" got want, true)
     | _, Platforms None ->
@@ -1190,6 +1196,9 @@ let explain c error expected found span site =
         Printf.sprintf "in this use of `%s`" (f m)
     | Condition None -> "the condition of an if must be a Bool"
     | Branches None -> "both branches of an if must have the same type"
+    | No_else (Some "cond") ->
+        "write that clause: only a cond that just acts goes without it"
+    | No_else _ -> "write the else: only an if that just acts goes without it"
     | Platforms None -> "both clauses of a platform must have the same type"
     | Platforms (Some p) ->
         Printf.sprintf
@@ -1272,6 +1281,8 @@ let explain c error expected found span site =
     | Gives _, Mismatch (a, b) when is_task (zonk c b) && not (is_task (zonk c a)) ->
         let wanted = show_with n (zonk c a) in
         note (Printf.sprintf "a function that gives a task says so: (Task %s)" wanted) d
+    | No_else _, Mismatch (_, b) when is_task (zonk c b) ->
+        note "a task runs where @ is written before it" d
     | Pattern, Mismatch (a, b)
       when zonk c a = con "Float" && show_with n (zonk c b) = "integer" ->
         let decimal n = Some (Z.to_string (Z.of_string n) ^ ".0") in
@@ -1285,6 +1296,7 @@ let explain c error expected found span site =
     | _, Returned { origin = Some "later"; _ }
     | _, Argument { func = Some "macro/later-dropping"; _ } ->
         "later"
+    | _, No_else _ -> "no-nil"
     | (Missing_key _ | Extra_key _ | Recursive_row), _ -> "keys"
     | Occurs _, _ -> "infinite-type"
     | Outside _, _ -> "number-fits"
@@ -3099,8 +3111,18 @@ and infer_kind c expected (e : Ast.expr) =
       let quiet = if else_branch.kind = Pass then Some condition_only else c.quiet in
       let ty = quietly c quiet (fun () -> infer c condition) in
       unify_at c bool ty condition.span (Condition e.origin);
-      let branch b = (b, fun () -> infer ?expected c b) in
-      joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
+      if Ast.no_else e then (
+        let given = infer c then_branch in
+        let unit = infer c else_branch in
+        (* One that waits is a task, and what it gives is the if's. *)
+        (match (resolve c unit, resolve c given) with
+        | Con ("Task", [ unit ]), Con ("Task", [ given ]) ->
+            unify_at c unit given e.span (No_else e.origin)
+        | _ -> unify_at c unit given e.span (No_else e.origin));
+        unit)
+      else
+        let branch b = (b, fun () -> infer ?expected c b) in
+        joined c (Branches e.origin) [ branch then_branch; branch else_branch ]
   | Platform { native; js; only } ->
       let chosen =
         match c.platform with

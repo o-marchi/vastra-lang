@@ -3121,6 +3121,60 @@ not=
 (not= 1 "one")
 (not= 1 2 3)
 
+;;; run: an-if-that-only-acts-needs-no-else
+acts.vas
+;;;; file: acts.vas
+(ns acts (:require [vastra.console :as console]))
+(enum Message (Click Int) Late Shown)
+(let clicks 0)
+(let log [])
+(fn note [what] (update! log #(conj % what)) (count log))
+(fn play [] (note "played") @(task/succeed 3))
+
+(fn click [n]
+  (if (> n 1) (set! clicks n))
+  (cond [(= n 1) (note "one") unit]
+        [(= n 2) (note "two") (note "again") unit]))
+; What its branch gives is dropped, as any line's is.
+(fn most [loud xs]
+  (let top 0)
+  (if loud (note "loud"))
+  (if loud @(play))
+  (if (> (count xs) 1) (set! top (count xs)))
+  (cond [(> top 2) (set! top 9)] [(> top 1) (note "two long")])
+  top)
+
+(on (Click n) (if (> n 0) @(later (play) [_ (note "later") unit])))
+(on Late (cond [(> clicks 5) (note "late")] [(> clicks 1) @(play)]))
+(on Shown @(console/print (str log)))
+
+(let _ (map click [1 2 3]))
+(if (> clicks 2) (set! clicks 7))
+(if (> clicks 9) (set! clicks 0))
+(if true @(play))
+@(console/print (str clicks " " @(most true [1 2]) @(most false [1 2 3]) " " log))
+(set! log [])
+(if (> clicks 2) (if (> clicks 3) (send Late)))
+(if (> clicks 2) (send (Click 3)))
+(send Shown)
+
+;;; repl: an-if-that-gives-a-value-needs-its-else
+(let n 4)
+(if (> n 3) "big")
+:why
+(fn label [n] (let label (if (> n 3) "big")) label)
+(cond [(> n 9) (set! n 1)] [(> n 3) "big"])
+(fn half [n] (if (> n 3) (cond [(> n 5) (quot n 2)])))
+(fn play [] (task/succeed 3))
+(if true (play))
+(fn last [loud] (if loud @(later (play) [_ unit])))
+(if true @(later (play) [_ unit]))
+(if true @(task/succeed (Err "lost")))
+(fn line [loud] (if loud 3) n)
+(enum Message Go)
+(on Go (if (> n 3) (inc n)))
+(cond)
+
 ;;; file: cond-gives-the-first-that-holds
 (fn status [p]
   (cond [(< p 3) 500]

@@ -252,6 +252,16 @@ let with_lines body e =
       { body with kind = If { i with then_branch = e } }
   | _ -> e
 
+(* Whether an if was written with no else, whose unit spans the whole if, or a cond, the
+   ifs it stands for, with no last [_ ...]. A task may give that unit (Lift). *)
+let rec no_else e =
+  match e.kind with
+  | If { else_branch = { span; kind; _ } as other; _ } when span = e.span -> (
+      match kind with
+      | Var "unit" | Call { args = [ { kind = Var "unit"; _ } ]; _ } -> true
+      | _ -> e.origin = Some "cond" && no_else other)
+  | _ -> false
+
 (* What gives [e]'s value: a body's last form, after its lines. *)
 let rec value_of e =
   match e.kind with Let { body; _ } | Par_let { body; _ } -> value_of body | _ -> e
