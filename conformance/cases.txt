@@ -4249,6 +4249,11 @@ across.vas
   @(clock/sleep 0.02)
   (count before))
 
+;;; file: a-buffer-a-function-made-inside-writes-is-refused
+(fn plot [screen::(Buffer Int)]
+  (let put (fn [i] (set screen i 1)))
+  (count (put 0)))
+
 ;;; file: a-vector-made-by-repeat-copies-a-row-it-writes
 (set (repeat 3 [0 0]) 0 1 9)
 (do

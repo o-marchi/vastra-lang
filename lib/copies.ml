@@ -430,6 +430,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
       | None ->
           let outer = "a function that can be called again holds it" in
           let mine = make ~origins:[ Some (Captured v, []) ] ~outer () in
+          if List.exists (fun a -> (get a).buffer) (atoms v) then mark mine;
           captured := (v, mine) :: !captured;
           mine
   in

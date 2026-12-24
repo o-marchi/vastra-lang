@@ -17,6 +17,12 @@
     "stderr": "type error: `screen` is a buffer, and (draw screen 7) would copy it, as the call reads it after the file's `screen` may change\n --> a-buffer-a-call-reads-once-it-has-changed-is-refused.vas:3:1\n  |\n3 | (draw screen 7)\n  | ^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "a-buffer-a-function-made-inside-writes-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `screen` is a buffer, and (set screen i 1) would copy it, as a function that can be called again holds it\n --> a-buffer-a-function-made-inside-writes-is-refused.vas:2:20\n  |\n2 |   (let put (fn [i] (set screen i 1)))\n  |                    ^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-buffer-given-to-a-call-that-changes-the-state-beside-it": {
     "exit": 0,
     "mode": "file",
