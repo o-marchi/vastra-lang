@@ -956,7 +956,7 @@ let within_loops ~direct range_of entries =
 
 (* Each form's type variables are numbered from zero by its own check: shifted
    apart, a number names one variable across the program, as the analyses of
-   which variables are generic need. *)
+   which variables are generic need. What a name's uses fixed is known by now. *)
 let unique_vars entries =
   let offset = ref 0 in
   let rec walk f (e : expr) =
@@ -983,7 +983,7 @@ let unique_vars entries =
         | Fun (ps, r, a) -> Fun (List.map shift ps, shift r, shift a)
         | Record r -> Record (shift r)
         | Row_extend (l, t, r) -> Row_extend (l, shift t, shift r)
-        | t -> t
+        | t -> Infer.resolved !Rewrite.env t
       in
       let num = function
         | Hidden v ->
@@ -1022,9 +1022,9 @@ let telling (fn : expr) env =
   | _ -> env
 
 let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
-    ?(types = Infer.Env.empty) ?(worked = fun _ -> None) entries =
+    ?(env = Infer.empty_env) ?(worked = fun _ -> None) entries =
   let entries = Rewrite.copies_in entries in
-  Rewrite.types := types;
+  Rewrite.env := env;
   unique_vars entries;
   (* A buffer is its vector, once the copy it may take is written in. *)
   let rec unbuffered (e : expr) =
@@ -1366,7 +1366,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* As the natives give and take it: most of it is only parsed, then decoded. *)
     | Con ("vastra.json/Json", []) -> RValue
     | Con (key, args) when not (List.exists Rewrite.has_var args) -> (
-        match Infer.Env.find_opt key types with
+        match Infer.Env.find_opt key env.types with
         | Some ({ Infer.ctors = _ :: _; shape = None; _ } as d) -> variant key args d
         | Some { Infer.shape = Some t; holds_itself = false; _ } ->
             rep_closed (close (Rewrite.given args t))
@@ -5203,7 +5203,7 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
       orders []
   in
   "[@@@warning \"-a\"]\nopen Vastra\n\n" ^ small_ints
-  ^ (if !asks_types then shapes !Rewrite.types else "")
+  ^ (if !asks_types then shapes !Rewrite.env.types else "")
   ^ (if parts then "" else one_cell)
   ^ (if Ranges.Nodes.length bounds > 0 then int_bounds else "")
   ^ p "let () = Rt.places %d\nlet () = Rt.draws %d\n" !places !draws
@@ -5260,8 +5260,7 @@ let program ~show path source =
           @ List.sort_uniq compare packages)
       in
       let worked = Hashtbl.find_opt s.worked in
-      let types = s.state.env.types in
-      match generate ~show ~window ~desktop ~names ~types ~worked entries with
+      match generate ~show ~window ~desktop ~names ~env:s.state.env ~worked entries with
       | code -> Ok (code, library, Session.copy_list s)
       | exception Unsupported (what, span) ->
           Error

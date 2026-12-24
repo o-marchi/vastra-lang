@@ -483,7 +483,7 @@ let program ~show ?(typed = []) ?entry path source =
       | Ok _ -> ())
     entry;
   let entries = Rewrite.copies_in (List.rev (Option.value s.trace ~default:[])) in
-  Rewrite.types := s.state.env.types;
+  Rewrite.env := s.state.env;
   Compile.unique_vars entries;
   let acts (top, _, _) =
     match top with Def { value = e; _ } | Expr e -> Ast.acts e | _ -> false
@@ -1826,10 +1826,11 @@ let program ~show ?(typed = []) ?entry path source =
              | Some d -> d.ctors <> [] || d.holds_itself
              | None -> false ->
           helper k args t
-      (* A value of a type nothing fixed is never made: an empty vector's, None's. *)
       (* A function isn't told a type it compares: that is a number or a String. *)
       | Some (Types.Var _ | Types.Gen _) when json -> native "json-plain"
-      | Some (Types.Var _ | Types.Gen _ | Types.Unknown _) -> "String"
+      (* Nor what a call that acts gives, at the types it is used at. *)
+      | Some (Types.Var _ | Types.Gen _ | Types.Unknown _) ->
+          native (if quoted then "show-plain" else "text-plain")
       | Some t -> fail ("printing a " ^ Types.show_with (Types.namer ()) t)
       | None -> fail "printing a value of a type the printer does not know"
     and with_quotes = function

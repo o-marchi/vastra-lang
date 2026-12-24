@@ -6,8 +6,8 @@ open Ast
 
 let p = Printf.sprintf
 
-(* The program's types, which say what a named one is; each printer sets it. *)
-let types = ref Infer.Env.empty
+(* What the checker knows of the program's names and types; each printer sets it. *)
+let env = ref Infer.empty_env
 
 let has_var = Types.has_var
 
@@ -240,7 +240,7 @@ let rec taking ty value = function
   | (({ takes = Some (_, takes); _ }, body) as c) :: rest -> (
       let takes = retype ty takes in
       let shape n args =
-        match Infer.Env.find_opt n !types with
+        match Infer.Env.find_opt n !env.types with
         | Some { Infer.shape = Some t; holds_itself = true; _ } -> Some (given args t)
         | _ -> None
       in

@@ -3403,6 +3403,20 @@ cond
 (let once (counted describe))
 [(once 1) (once "a") (str made)]
 
+;;; file: what-a-function-prints-is-fixed-later
+; What a name holds comes from its uses, below the function that prints it.
+(let seen [])
+(fn see [x] (set! seen (conj seen x)) (str seen))
+(see (Some 1.0))
+(see None)
+; A call that acts makes a function once, whatever it is used at.
+(fn describe [x] (str x))
+(let made 0)
+(fn counted [f] (set! made (inc made)) f)
+(let shown (counted describe))
+[(shown {:n (Some 1)}) (shown [None (Some "a")]) (shown {:length 2}) (shown "b")]
+made
+
 ;;; file: a-function-of-any-type-that-counts-too
 ; One told its number type, given as a value or giving a function back.
 (fn both [x n] (str x (+ n n)))

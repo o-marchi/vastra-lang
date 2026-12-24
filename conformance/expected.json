@@ -5867,6 +5867,12 @@
     "stderr": "",
     "stdout": "grid : (Fn Int Int [{:at Int, :xs [Int]}])\nsum : (Fn [{:at number, :xs [number] | r}] number)\nouter : (Fn Int Int)\ninner : (Fn Int Int Int)\n26 : Int\n5 : Int\n80 : Int\n"
   },
+  "what-a-function-prints-is-fixed-later": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "seen : [?seen]\nsee : (Fn! ?seen String)\n\"[(Some 1.0)]\" : String\n\"[(Some 1.0) None]\" : String\ndescribe : (Fn a String)\nmade : Int\ncounted : (Fn! a a)\nshown : (Fn a String)\n[\"{:n (Some 1)}\" \"[None (Some \\\"a\\\")]\" \"{:length 2}\" \"b\"] : [String]\n1 : Int\n"
+  },
   "what-a-function-promises-about-the-functions-it-takes": {
     "exit": 0,
     "mode": "file",
