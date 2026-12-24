@@ -3303,9 +3303,10 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
         (p "(g_%s := %s)" (mangle n) (want env (cell_rep n) value), RUnit)
     | Change _ -> raise (Unsupported ("set! of what is not a name", e.span))
     | Send x -> (p "(Value.send %s)" (want env RValue x), RUnit)
-    | Copy { value; keys; all } ->
+    | Copy { value; keys; all; rerun } ->
         let c, h = gen env value in
-        ((if all then copied_all h c else copied_part h keys c), h)
+        let copy = if all then copied_all h c else copied_part h keys c in
+        ((if rerun then p "(if once then %s else %s)" c copy else copy), h)
     | Fn l -> (
         match fn_signature e l with
         | Some (reps, r) ->
@@ -3447,6 +3448,12 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     (* A match on a vector's element, by Some and None, checks the index. *)
     | Match { scrutinee; clauses } when element_clauses env e scrutinee clauses <> None ->
         Option.get (element_clauses env e scrutinee clauses)
+    | Call _ when Ast.delayed e <> None ->
+        let body = Option.get (Ast.delayed e) in
+        let made =
+          if Ast.reruns body then "Builtins.rerun (fun once" else "Value.Task (fun"
+        in
+        (p "(%s k -> Builtins.run_task %s k))" made (want env RValue body), RValue)
     (* (to-int (floor x)) of a Float the ranges keep small truncates it, and
        takes one off where that went up, as C's floor_int does: no floor is
        called. *)
@@ -3654,6 +3661,8 @@ let generate ~show ?(window = false) ?(desktop = false) ?(names = [])
     | Quasi _ -> raise (Unsupported ("quasiquote in a compiled program", e.span))
     | Pass -> raise (Unsupported ("a clause that passes, on its own", e.span))
     | Await _ -> raise (Unsupported ("@ inside a macro", e.span))
+    | Task_of ({ copies = { contents = Some cs }; _ } as x) when List.mem Once cs ->
+        (p "(Builtins.at_once %s)" (want env RValue x), RValue)
     | Task_of x -> (want env RValue x, RValue)
     (* Lift puts Run only at a definition's top, which [statement] compiles. *)
     | Run _ -> raise (Unsupported ("a task run inside a value", e.span))

@@ -281,6 +281,7 @@ let rec copied_all v =
   | Record fields -> Record (Array.map (fun (k, v) -> (k, copied_all v)) fields)
   | Dict entries -> Dict (List.map (fun (k, v) -> (k, copied_all v)) entries)
   | Ctor (c, args) -> Ctor (c, List.map copied_all args)
+  | Task t -> Task (fun k -> t (fun v -> k (copied_all v)))
   | v -> v
 
 (* As text, for str: strings as they are. *)

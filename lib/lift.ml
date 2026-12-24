@@ -29,6 +29,12 @@ let chain binds tail =
         ])
     binds tail
 
+(* A function that waits gives a task, and each run of the task runs all of its
+   body, the lines before the first @ too. *)
+let delayed (task : expr) =
+  let body = Fn { params = [ name_at "@" task.span ]; gives = None; body = task } in
+  call task "task/and-then" [ succeed (var task "unit"); at task body ]
+
 (* [e] with its awaits replaced by names, and the tasks giving those names, in
    the order they run. *)
 let rec anf (e : expr) =
@@ -74,7 +80,9 @@ let rec anf (e : expr) =
   | Call { func; args } ->
       let binds, parts = each (func :: args) in
       (binds, rebuild (Call { func = List.hd parts; args = List.tl parts }))
-  | Fn l -> ([], rebuild (Fn { l with body = fst (lifted l.body) }))
+  | Fn l ->
+      let body, task = lifted l.body in
+      ([], rebuild (Fn { l with body = (if task then delayed body else body) }))
   (* Branches are boundaries: if one awaits, the others become tasks too, and
      the if, match or platform is a task, awaited where it is. *)
   | If { condition; then_branch; else_branch } ->

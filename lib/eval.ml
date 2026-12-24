@@ -243,7 +243,10 @@ and run ev (e : Ast.expr) locals =
           Closure { name = None; lambda; locals; globals = ev.globals; source })
   | Await _ -> internal e.span "@ that Lift did not pull out"
   | Copy _ -> internal e.span "a copy written in for a printer"
-  | Task_of x -> here x
+  | Task_of x -> (
+      match !(x.copies) with
+      | Some copies when List.mem Ast.Once copies -> Builtins.at_once (here x)
+      | _ -> here x)
   | Run x -> (
       match here x with
       | Task run -> (
@@ -331,6 +334,21 @@ and run ev (e : Ast.expr) locals =
               | CMap -> Map (pairs items))
       in
       Form (template q)
+  | Call _ when e.origin <> None && Ast.delayed e <> None ->
+      let body = Option.get (Ast.delayed e) in
+      let globals = ev.globals and source = !source in
+      let copies = Option.value !(e.copies) ~default:[] in
+      let copy locals = function
+        | Ast.Rerun { name; keys; all } ->
+            let v = List.assoc name locals in
+            (name, if all then copied_all v else copied v keys) :: locals
+        | _ -> locals
+      in
+      let run once k =
+        let locals = if once then locals else List.fold_left copy locals copies in
+        Builtins.run_task (eval_from ev globals source body locals) k
+      in
+      if copies = [] then Task (run true) else Builtins.rerun run
   | Call { func; args } -> (
       let f = match here func with Global (cell, types) -> at !cell types | f -> f in
       let args = given ev e (Util.map_in_order here args) in
@@ -344,20 +362,23 @@ and run ev (e : Ast.expr) locals =
 and apply ev f args span =
   match f with
   | Global (cell, types) -> apply ev (at !cell types) args span
-  | Closure c ->
-      let globals = ev.globals and here = !source in
-      ev.globals <- c.globals;
-      source := c.source;
-      let v = eval ev c.lambda.body (scope f c args) in
-      ev.globals <- globals;
-      source := here;
-      v
+  | Closure c -> eval_from ev c.globals c.source c.lambda.body (scope f c args)
   | Builtin b -> ( try b.run args with Internal m -> internal span m)
   | Keyword k -> (
       match args with
       | [ r ] -> field span k r
       | _ -> internal span "a keyword applied to more than one value")
   | _ -> internal span "calling a value that is not a function"
+
+(* The value of code from elsewhere, with its globals and its source. *)
+and eval_from ev globals from body locals =
+  let was = ev.globals and here = !source in
+  ev.globals <- globals;
+  source := from;
+  let v = eval ev body locals in
+  ev.globals <- was;
+  source := here;
+  v
 
 let eval_def ev name (value : Ast.expr) =
   match value.kind with

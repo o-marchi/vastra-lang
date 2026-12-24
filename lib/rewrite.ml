@@ -145,8 +145,8 @@ let rec copies_written (e : expr) =
     | _ -> map_children go e
   in
   let cs = Option.value !(e.copies) ~default:[] in
-  let copy (value : expr) keys all =
-    let c = Ast.fresh value.span (Copy { value; keys; all }) in
+  let copy ?(rerun = false) (value : expr) keys all =
+    let c = Ast.fresh value.span (Copy { value; keys; all; rerun }) in
     c.typed <- value.typed;
     c
   in
@@ -159,6 +159,17 @@ let rec copies_written (e : expr) =
   in
   let e, first =
     match e.kind with
+    | Call { func; args = [ first; ({ kind = Fn l; _ } as fn) ] }
+      when Ast.delayed e <> None ->
+        let given = function
+          | Rerun { name; keys; all } ->
+              let value = Ast.fresh e.span (Var name) in
+              Some (binding_of e name, copy ~rerun:true value keys all)
+          | _ -> None
+        in
+        let body = let_ (List.filter_map given cs) l.body in
+        let fn = { fn with kind = Fn { l with body } } in
+        ({ e with kind = Call { func; args = [ first; fn ] } }, [])
     | Call { func; args } ->
         let arg i a =
           let a =

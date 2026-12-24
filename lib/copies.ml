@@ -44,8 +44,9 @@ type late = (int * string list * bool) * (string * string list) option
    parameters it writes, and the names of the state, by the keys to the part
    written; whether it calls a function that isn't known here, one it is given
    or another, which may write any name; what it reads [late]; its [result]; what
-   it leaves in each name it [sets]; and the parameters it keeps where keys don't
-   lead, as in a vector. *)
+   it leaves in each name it [sets]; the parameters it keeps where keys don't
+   lead, as in a vector; and, for a function that waits, all its parameters, which
+   the task it gives holds until it runs: [later]. *)
 type summary = {
   writes : (from * string list) list;
   calls : acting;
@@ -53,12 +54,21 @@ type summary = {
   result : left;
   sets : (string * left) list;
   keeps : int list;
+  later : int list;
 }
 
 let empty = { gives = []; made = false; outer = None; parts = []; inside = None }
 
 let nothing =
-  { writes = []; calls = Never; late = []; result = empty; sets = []; keeps = [] }
+  {
+    writes = [];
+    calls = Never;
+    late = [];
+    result = empty;
+    sets = [];
+    keeps = [];
+    later = [];
+  }
 
 (* All [n] arguments, read late. *)
 let all_late n = List.init n (fun i -> ((i, [], true), None))
@@ -95,6 +105,7 @@ let join a b =
     result = either_left a.result b.result;
     sets = List.sort compare (List.fold_left set a.sets b.sets);
     keeps = both a.keeps b.keeps;
+    later = both a.later b.later;
   }
 
 (* Those of [parts] that are a parameter's, by its place, or a name's. *)
@@ -110,6 +121,39 @@ let kept_by s =
     l.gives @ List.filter_map (function _, Of part -> Some part | _ -> None) l.parts
   in
   s.keeps @ List.map fst (params_in (List.concat_map stored s.sets))
+
+(* The same, with those in what it gives back. *)
+let kept_or_given s = kept_by { s with sets = ("", s.result) :: s.sets }
+
+(* What a task that can run again copies first, each time, of what its function
+   was given: the parts it writes, by keys, and all of what it keeps or gives
+   back, which others may write from then on. *)
+let reruns s =
+  let whole = sorted (kept_or_given s) in
+  let written (i, p) = if List.mem i whole then None else Some (i, p, false) in
+  List.map (fun i -> (i, [], true)) whole
+  @ List.filter_map written (params_in s.writes)
+
+(* What a function does where the task it gives may run later, and again. What that
+   leaves is no part of what the function was given, which it copied. *)
+let stored s =
+  let given = function Param _, _ -> true | _ -> false in
+  let again l =
+    let part = function at, Of from when given from -> (at, Made) | p -> p in
+    let lent, gives = List.partition given l.gives in
+    { l with gives; made = l.made || lent <> []; parts = List.map part l.parts }
+  in
+  if s.later = [] then s
+  else
+    {
+      s with
+      writes = List.filter (fun w -> not (given w)) s.writes;
+      late = [];
+      result = again s.result;
+      sets = List.map (fun (x, l) -> (x, again l)) s.sets;
+      keeps = s.later;
+      later = [];
+    }
 
 (* What a global name is: a function worked out, one known by its type (a
    native, or the prelude's), or a value the file holds. *)
@@ -374,6 +418,8 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
      writes something read after, or that a working out didn't let ask. *)
   let probed = ref [] and spoilt = Hashtbl.create 4 in
   let captured = ref [] and fns = Hashtbl.create 16 and seen = Hashtbl.create 64 in
+  (* What the @ being worked out runs: a task made there, which runs once. *)
+  let running = ref None in
   (* [v] inside the function being worked out, whose values start at [begun]. One
      from outside it, the function holds and may be called again: writing it
      copies. *)
@@ -1034,7 +1080,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         let st, t = walk scope st target in
         let st = indices scope st path in
         let st, f = walk scope st func in
-        let s = Option.value (Hashtbl.find_opt fns f) ~default:(unknown 1) in
+        let s = Option.fold (Hashtbl.find_opt fns f) ~none:(unknown 1) ~some:stored in
         along st e
           (short (text target.span), [])
           (typed e) path
@@ -1087,7 +1133,8 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         in
         let ends = branches go clauses in
         (List.fold_left either Ids.empty (List.map fst ends), union (List.map snd ends))
-    (* The code after an @ runs once, as part of this function. *)
+    | Call _ when delayed e <> None -> walk ~tail scope st (Option.get (delayed e))
+    (* The code after an @ runs once in each run of the task. *)
     | Call
         {
           func = { kind = Var "task/and-then"; _ };
@@ -1109,10 +1156,11 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         List.iter (hold "a constructor holds it") vs;
         (st, make ~inside:"a constructor holds it" ())
     | Call { func; args } ->
+        let once = match !running with Some x -> x == e | None -> false in
         let st, f = walk scope st func in
         let st, vs = walk_all scope st args in
         let names = List.map (fun (a : expr) -> (short (text a.span), [])) args in
-        let known v = Hashtbl.find_opt fns v in
+        let known v = Option.map stored (Hashtbl.find_opt fns v) in
         let local = match func.kind with Var x -> List.assoc_opt x scope | _ -> None in
         let native =
           match (func.kind, local) with
@@ -1131,7 +1179,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
                     "a vector holds them")
                 spread;
               s
-          | _ -> Option.value (known f) ~default:(unknown (List.length vs))
+          | _ -> Option.value (Hashtbl.find_opt fns f) ~default:(unknown (List.length vs))
         in
         (* A function of the program's, given a function that keeps or gives back
            what is held elsewhere, may too, with what it is given. *)
@@ -1161,6 +1209,25 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
               { nothing with writes = all; result = { empty with gives = all } }
           | _ -> s
         in
+        let s =
+          if s.later = [] then s
+          else if once then (
+            let told = Option.value !(e.copies) ~default:[] in
+            if reruns s <> [] && not (List.mem Once told) then
+              e.copies := Some (Once :: told);
+            s)
+          else (
+            List.iter
+              (fun (i, p, all) ->
+                let root, steps = List.nth names i and a = List.nth vs i in
+                let part = typed_path (typed (List.nth args i)) a p in
+                let where = Rerun { name = root; keys = p; all } in
+                let what = (e.span, where, root, steps @ List.map (( ^ ) ":") p) in
+                if part <> plain then
+                  copy ~of_:part what "a task that can run again holds it")
+              (reruns s);
+            stored s)
+        in
         let st = see_all st func.span f in
         apply ~types:(List.map typed args) e st s f vs names
     | Quasi q ->
@@ -1177,7 +1244,10 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
           | Leaf _ | Gensym _ -> st
         in
         (template st q, make ())
-    | Await x | Task_of x | Run x | Copy { value = x; _ } -> walk scope st x
+    | Task_of x ->
+        running := Some x;
+        walk scope st x
+    | Await x | Run x | Copy { value = x; _ } -> walk scope st x
     | Platform _ -> assert false (* the checker chose *)
   and walk_all scope st es =
     let st, vs =
@@ -1198,7 +1268,15 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
     | Some (Local (_, c)) -> c
     | None -> (
         match global x with
-        | Held when Analyze.is_upper x -> plain
+        | Held when Analyze.is_upper x -> (
+            match typed e with
+            | Some (Fun (ps, _, _)) ->
+                let c = make () and keeps = List.mapi (fun i _ -> i) ps in
+                let inside = Some "a constructor holds it" in
+                let result = { empty with made = true; inside } in
+                Hashtbl.replace fns c { nothing with result; keeps };
+                c
+            | _ -> plain)
         | Held when state x <> None ->
             if not !own then inside_reads := (x, text e.span) :: !inside_reads;
             memo x (text e.span)
@@ -1326,14 +1404,22 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
          buffer would: a copy where they still hold it. *)
       let s =
         let s = summarise r in
-        let held i = List.mem i (kept_by { s with sets = ("", s.result) :: s.sets }) in
+        let held i = List.mem i (kept_or_given s) in
         let promised =
           List.concat
             (List.mapi
                (fun i p -> if written_buffer p && held i then [ (Param i, []) ] else [])
                l.params)
         in
-        { s with writes = both promised s.writes }
+        let s = { s with writes = both promised s.writes } in
+        if delayed l.body = None then s
+        else
+          let s = { s with later = List.mapi (fun i _ -> i) l.params } in
+          let rerun (i, keys, all) =
+            Rerun { name = (List.nth l.params i).name; keys; all }
+          in
+          l.body.copies := Some (List.map rerun (reruns s));
+          s
       in
       let keeps = List.filter_map (function Captured v -> Some v | _ -> None) !kept in
       let found = (!copies, List.map fst !captured, keeps) in
@@ -1447,6 +1533,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
       result;
       sets;
       keeps = sorted !keeps;
+      later = [];
     }
   in
   let worked =

@@ -61,13 +61,18 @@ and acting = Never | When_given | Always
    of each element of an argument; or of a part of a name of the file's
    state, before a call, or a function made, that may change it. [Gone x], on
    a branch, is no copy: the vector x is let go as it starts, as nothing after
-   reads what it holds, so a copy may be written into it. *)
+   reads what it holds, so a copy may be written into it. [Rerun], where the
+   body of a function that waits starts, copies a part of a parameter, or all of
+   it, each time the task it gives runs: the same value is there for the next
+   run. Unless the call says the task runs [Once], there and then. *)
 and copy =
   | Level of int
   | Arg of int * string list
   | Each of int
   | State of string * string list
   | Gone of string
+  | Rerun of { name : string; keys : string list; all : bool }
+  | Once
 
 (* The types running code needs, and a printer. *)
 and typed =
@@ -100,10 +105,10 @@ and kind =
   | Change of { target : expr; value : expr }
     (* set! or update!: the file's name [target] gets [value] *)
   | Send of expr (* a message of the file's, handled after the current one *)
-  | Copy of { value : expr; keys : string list; all : bool }
+  | Copy of { value : expr; keys : string list; all : bool; rerun : bool }
       (* a copy the checker placed, written in for a printer: of the vector or
          map at [keys] and each map on the way, or with [all], of each vector
-         and map in [value] *)
+         and map in [value]; with [rerun], only if the task can run again *)
   | Fn of lambda
   | Let of { bindings : (binding * expr) list; body : expr; how : how }
   | Par_let of { bindings : (binding * expr) list; body : expr }
@@ -268,6 +273,23 @@ let rec names p =
   | PMap { parts; _ } -> List.concat_map (fun (_, p) -> names p) parts
   | _ -> []
 
+(* The body of a function that waits, which Lift keeps for when its task runs. *)
+let delayed e =
+  match e.kind with
+  | Call { func = { kind = Var "task/and-then"; _ }; args = [ made; { kind = Fn l; _ } ] }
+    when made.origin = Some "@" -> (
+      match made.kind with
+      | Call { func = { kind = Var "task/succeed"; _ }; _ } -> Some l.body
+      | _ -> None)
+  | _ -> None
+
+(* Whether the task [e] gives copies what it was given when it can run again. *)
+let rec reruns e =
+  match e.kind with
+  | Copy c -> c.rerun
+  | Fn _ -> false
+  | _ -> List.exists reruns (children e)
+
 (* What [e] does before it waits: the messages it sends, by their
    constructors, and the functions it calls. What a function value does,
    an @'s rest included, comes later. *)
@@ -278,7 +300,10 @@ let rec before_waiting e =
     | Call { func = { kind = Var f; _ }; _ } -> [ `Calls f ]
     | _ -> []
   in
-  match e.kind with Fn _ -> [] | _ -> own @ List.concat_map before_waiting (children e)
+  match (e.kind, delayed e) with
+  | _, Some body -> before_waiting body
+  | Fn _, _ -> []
+  | _ -> own @ List.concat_map before_waiting (children e)
 
 (* The pattern of a handler, as Analyze builds it. *)
 let handler_pattern e =

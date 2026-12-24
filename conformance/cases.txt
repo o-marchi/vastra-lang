@@ -4047,6 +4047,101 @@ twice.vas
   [(set a 0 1) b])
 @(console/print (str @(twice)))
 
+;;; run: a-task-runs-all-of-its-function-each-time
+clicks.vas
+;;;; file: clicks.vas
+(ns clicks (:require [vastra.console :as console]))
+(let clicks 0)
+(fn click []
+  (set! clicks (+ clicks 1))
+  @(console/print "clicked")
+  clicks)
+(let once (click))
+@(console/print (str "made " clicks))
+(let a @once)
+(let b @once)
+@(console/print (str a " " b " " clicks))
+(fn inside [n]
+  (let add (fn [k] (set! clicks (+ clicks k)) @(console/print "added") clicks))
+  (let task (add n))
+  (let before clicks)
+  (str before " " @task " " @task))
+@(console/print @(inside 10))
+(let both (map #(do (set! clicks (+ clicks %)) @(console/print "each") clicks) [1 2]))
+@(console/print (str @(task/all both) " " @(task/all both)))
+
+;;; run: what-a-task-is-made-with-is-worked-out-once
+made.vas
+;;;; file: made.vas
+(ns made (:require [vastra.console :as console]))
+(let count-up 0)
+(fn next [] (set! count-up (+ count-up 1)) count-up)
+(fn show [n] @(console/print (str "show " n)) n)
+(let first-shown (show (next)))
+(let line (console/print (str "count " count-up)))
+;; Without an @ of its own, a function that gives a task runs as any other does.
+(fn next-task [] (set! count-up (+ count-up 1)) (task/succeed count-up))
+(let after (next-task))
+@(console/print (str "made " count-up))
+@line
+@line
+@(console/print (str @first-shown @first-shown @after @after count-up))
+(fn given [f x] (f x))
+(let shown (given show 5))
+@(console/print (str @shown @shown))
+(let all (map show [1 2]))
+@(console/print (str @(task/all all) @(task/all all)))
+(let world [1 2 3])
+(fn same [xs] @(console/print "same") xs)
+(fn main []
+  (let t (task/map (same world) (fn [xs] (set xs 0 9))))
+  (set! world (set world 1 8))
+  (str @t world))
+@(console/print @(main))
+
+;;; run: a-task-that-runs-again-finds-what-it-was-given
+again.vas
+;;;; file: again.vas
+(ns again (:require [vastra.console :as console]))
+(fn numbers [n] (map inc [1 2 n]))
+(fn head [xs] (option/or (get xs 0) 0))
+(fn bump [xs] @(console/print "bump") (set xs 0 (+ 1 (head xs))))
+(fn grow [n] (let xs (numbers n)) @(console/print "grow") (set xs 0 (+ 1 (head xs))))
+(fn same [xs] @(console/print "same") xs)
+(fn total [xs] (let n (reduce + 0 xs)) @(console/print "total") n)
+(fn twice [t] (str @t " " @t))
+@(console/print @(twice (bump (numbers 3))))
+@(console/print @(twice (grow 3)))
+@(console/print @(twice (task/map (same (numbers 3)) (fn [xs] (set xs 0 7)))))
+@(console/print @(twice (task/all (map bump [(numbers 3) (numbers 4)]))))
+;; The task holds xs until it runs, so the set makes a new vector.
+(fn after-a-set [xs] (let t (total xs)) (let ys (set xs 0 100)) (str @t " " ys))
+@(console/print @(after-a-set (numbers 3)))
+(fn back [xs] (let t (same xs)) (let a (set @t 0 9)) (str a " " @t))
+@(console/print @(back (numbers 3)))
+;; One that runs where it is made, and only then, writes xs itself.
+(fn frames [xs n]
+  (if (= n 0)
+    xs
+    (do
+      (let k @(task/succeed n))
+      @(frames (set xs 0 k) (- n 1)))))
+@(console/print (str @(frames (numbers 3) 3) " " @(twice (frames (numbers 3) 3))))
+(let kept [1 2 3])
+@(console/print (str @(bump kept) kept))
+
+;;; run: a-buffer-is-not-copied-for-a-task-that-runs-again
+buffer.vas
+;;;; file: buffer.vas
+(ns buffer (:require [vastra.console :as console]))
+(fn frame [screen::(Buffer Int) n] @(console/print "frame") (set screen 0 n))
+@(console/print (str @(frame (buffer (repeat 3 0)) 7)))
+(fn kept []
+  (let screen (buffer (repeat 3 0)))
+  (let t (frame screen 8))
+  (str @t @t))
+@(console/print @(kept))
+
 ;;; run: a-race-may-stop-a-task-that-writes-a-vector
 race.vas
 ;;;; file: race.vas

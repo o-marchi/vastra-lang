@@ -485,19 +485,43 @@ let program ~show ?(typed = []) ?entry path source =
   let used n = Hashtbl.mem needed n in
   let shown n = Infer.shown s.state.env n in
   let tag n = let n = unversioned n in match String.rindex_opt n '/' with Some i -> String.sub n (i + 1) (String.length n - i - 1) | None -> n in
+  let tasks = Hashtbl.create 16 and bodies = Hashtbl.create 64 in
+  let cell n = Hashtbl.find_opt how n = Some Compile.Cell in
+  (* Whether it matters when [e] runs: it reads a name that changes, or acts. *)
+  let timely e =
+    let seen = Hashtbl.create 8 in
+    let rec go (e : expr) =
+      match e.kind with
+      | Change _ | Send _ | Task_of _ -> true
+      | Var n when cell n -> true
+      | Var n when Hashtbl.mem seen n -> false
+      | Var n ->
+          Hashtbl.add seen n ();
+          List.exists go (Option.value (Hashtbl.find_opt bodies n) ~default:[])
+      (* What makes a task runs none of it. *)
+      | Call { func = { kind = Var n; _ }; args } when Hashtbl.mem tasks n ->
+          List.exists given args
+      | Call { func = { kind = Var n; _ }; _ } when not (Hashtbl.mem bodies n) -> true
+      | Call _ when !(e.acts) <> Never -> true
+      | _ -> List.exists go (Ast.children e)
+    and given e = match e.kind with Fn _ -> false | Var n -> cell n | _ -> go e in
+    given e
+  in
   (* What gives a task: natives by their written type, functions by their checked one.
-     A function filled where it is defined is printed as a value, which gives a task
-     value, so its callers start what it gives, as they do a parameter's. *)
-  let tasks = Hashtbl.create 16 in
+     Their call is printed as the task's, which runs all of them when it runs. So a
+     function that doesn't wait is one only where that can't be told apart. *)
   List.iter
     (fun (top, outcome, _) ->
       match (top, outcome) with
-      | Native { name; ty; _ }, _ when gives_task ty -> Hashtbl.replace tasks name.name ()
-      | Def { name; _ }, Session.Defined { ty; _ }
-        when Hashtbl.find_opt how name.name <> Some Compile.Cell -> (
-          match read_type ty with
-          | Some t when gives_task t -> Hashtbl.replace tasks name.name ()
-          | _ -> ())
+      | Native { name; ty; _ }, _ ->
+          Hashtbl.replace bodies name.name [];
+          if gives_task ty then Hashtbl.replace tasks name.name ()
+      | Def { name; value = { kind = Fn l; _ }; _ }, Session.Defined { ty; _ } ->
+          Hashtbl.replace bodies name.name [ l.body ];
+          let task = Option.fold (read_type ty) ~none:false ~some:gives_task in
+          if task && (not (cell name.name))
+             && (Ast.delayed l.body <> None || not (timely l.body))
+          then Hashtbl.replace tasks name.name ()
       | _ -> ())
     entries;
   let gives_task n = Hashtbl.mem tasks n in
@@ -983,6 +1007,10 @@ let program ~show ?(typed = []) ?entry path source =
       [ p "return %s(%s);" (native "tail") (String.sub v 6 (String.length v - 6)) ]
     else [ p "return %s;" v ]
   in
+  (* Whether the call [e] makes a task to run there and then, and never again. *)
+  let at_once (e : expr) =
+    match !(e.copies) with Some cs -> List.mem Once cs | None -> false
+  in
   let ending lines = match List.rev lines with "return;" :: rest -> List.rev rest | _ -> lines in
 
   (* The program's functions defined once, by name. *)
@@ -1217,6 +1245,18 @@ let program ~show ?(typed = []) ?entry path source =
         | _ -> (value_of n, atom))
     | Var n when Analyze.is_upper (tag n) -> (ctor_js n, atom)
     | Var "unit" -> ("undefined", atom)
+    (* A function given as a value gives a task that can run again, not one begun. *)
+    | Var n when gives_task n ->
+        let dots =
+          match type_of e with
+          | Some (Types.Fun (ps, _, _)) -> List.map (fun _ -> "") ps
+          | _ -> [ "..." ]
+        in
+        let arg dots = dots ^ snd (bind env "a") in
+        let args = in_function (fun () -> String.concat ", " (List.map arg dots)) in
+        let copied = Hashtbl.mem generics n || Hashtbl.mem poly n in
+        let f = if copied then reach n (copy_for n e None) else value_of n in
+        (p "(%s) => () => %s(%s)" args f args, arrow)
     | Var n when Hashtbl.mem generics n || Hashtbl.mem poly n -> (reach n (copy_for n e None), atom)
     | Var (("+" | "-" | "*") as n) when on_ints e -> (native (int_op n), atom)
     | Var "/" -> (native "divide", atom)
@@ -1347,6 +1387,14 @@ let program ~show ?(typed = []) ?entry path source =
         ( p "%s(%s, [%s], %s, false%s)" (native "change") (go target) (steps path) f
             (levels e),
           call )
+    | Copy ({ value; rerun = true; _ } as c) ->
+        let copy = go ~level:ternary { e with kind = Copy { c with rerun = false } } in
+        (conditional (List.assoc "#once" env) (go ~level:ternary value) copy, ternary)
+    | Copy { value; all = true; _ }
+      when (match type_of value with Some (Con ("Task", _)) -> true | _ -> false) ->
+        let _, made = bind env "#made" in
+        let given = p "return %s(yield %s());" (native "copied-all") made in
+        (p "((%s) => function* () {\n%s\n})(%s)" made (block [ given ]) (go value), call)
     | Copy { value; all = true; _ } -> (p "%s(%s)" (native "copied-all") (go value), call)
     | Copy { value; keys; _ } -> (copied_part (go value) keys, call)
     | Fn l ->
@@ -1365,6 +1413,22 @@ let program ~show ?(typed = []) ?entry path source =
         | _ -> (conditional (go ~level:(ternary + 1) condition) (go ~level:ternary then_branch) (go ~level:ternary else_branch), ternary))
     | Call { func = { kind = Var n; _ }; args = xs } when Analyze.is_upper (tag n) && not (List.mem_assoc n env) ->
         (layout (ctor_js n ^ "(") (args xs) ")", call)
+    (* A task's arguments are worked out once, where it is made. *)
+    | Call ({ func = { kind = Var n; _ }; args } as c)
+      when (not (List.mem_assoc n env)) && gives_task n && List.exists timely args ->
+        let inner = ref env and names = ref [] and values = ref [] in
+        let arg i (a : expr) =
+          if not (timely a) then a
+          else
+            let name = p "#arg~%d" i in
+            let env', js = bind !inner name in
+            inner := env'; names := js :: !names; values := fst (expr env a) :: !values;
+            { a with kind = Var name }
+        in
+        let args = List.mapi arg args in
+        let task = paren ternary (expr !inner { e with kind = Call { c with args } }) in
+        let list l = String.concat ", " (List.rev l) in
+        (p "((%s) => %s)(%s)" (list !names) task (list !values), call)
     | Call { func = { kind = Var n; _ } as f; args = xs } when not (List.mem_assoc n env) -> (
         let task = gives_task n in
         let settled (x : expr) = { x with kind = Call { func = { x with kind = Var "#settled" }; args = [ x ] } } in
@@ -1862,6 +1926,13 @@ let program ~show ?(typed = []) ?entry path source =
                 if leaves inner then test :: from rest else [ test ^ p " else {\n%s\n}" (block (from rest)) ]
         in
         lines @ from clauses
+    (* A generator runs nothing until its task does. *)
+    | Call _ when task && Ast.delayed e <> None ->
+        let body = Option.get (Ast.delayed e) in
+        if Ast.reruns body then
+          let env, once = bind env "#once" in
+          p "const %s = %s();" once (native "once") :: more env body ret
+        else more env body ret
     | Call { func = { kind = Var "task/and-then"; _ }; args = [ t; { kind = Fn { params = [ x ]; body = { kind = Call { func = { kind = Var "task/succeed"; _ }; args = [ { kind = Var y; _ } ] }; _ }; _ }; _ } ] }
       when task && x.name = y ->
         more env t ret
@@ -1877,7 +1948,7 @@ let program ~show ?(typed = []) ?entry path source =
         let env, js = bind env x.name in
         p "const %s = %s;" js code :: more env body ret
     | Call { func = { kind = Var "task/succeed"; _ }; args = [ v ] } when task -> ret (fst (expr env v))
-    | Task_of x when task -> more env x ret
+    | Task_of x when task && not (at_once x) -> more env x ret
     | Set { target = { kind = Var _; _ } as target; path = [ At _ ] as path; value }
       when chain_in_place e = None && in_place e && element (type_of target) <> None
            && not (brief (fst (expr env value))) ->
@@ -2037,16 +2108,16 @@ let program ~show ?(typed = []) ?entry path source =
         :: List.map (fun (q, t, _) -> p "%s = %s;" q t) next)
     @ [ "continue;" ]
   (* Runs a task: a call to what gives one, or a task value, yielded to the
-     runtime, which runs it. A task value is a function that gives the task,
-     unless a function given as a parameter made it: then it is the task. *)
+     runtime, which runs it. A task value is a function that gives the task. *)
   and run env (e : expr) =
     match e.kind with
+    | Task_of x when at_once x ->
+        let made = run env x in
+        p "yield %s(%s)" (native "at-once") (String.sub made 6 (String.length made - 6))
     | Task_of x -> run env x
     | Call { func = { kind = Var ("vastra.console/print" as n); _ } as f; args } -> fst (native_call env n f args)
     | Call { func = { kind = Var n; _ } as f; args } when gives_task n && not (List.mem_assoc n env) ->
         "yield " ^ fst (native_call env n f args)
-    | Call { func = { kind = Var n; _ }; _ } when List.mem_assoc n env ->
-        p "yield %s(%s)" (native "started") (fst (expr env e))
     | _ -> p "yield %s()" (paren call (expr env e))
   and function_ ~env ?(task = false) ?self js (l : lambda) =
     in_function (fun () ->

@@ -113,6 +113,22 @@ let print = ref print_endline
 let print_error = ref prerr_endline
 let run_task task k = match task with Task t -> t k | _ -> wrong "a task"
 
+(* A task that copies what its function was given, unless it runs only once.
+   [at_once t] is t for its only run, where t has just been made. *)
+let newest = ref None
+
+let rerun run =
+  let t = Task (run false) in
+  newest := Some (t, run);
+  t
+
+let at_once t =
+  match !newest with
+  | Some (made, run) when made == t ->
+      newest := None;
+      Task (run true)
+  | _ -> t
+
 (* par/: [| f 0; ...; f (n - 1) |]. A native build computes it on every
    core (Rt.parallel); [f] is pure, so the result is the same. *)
 let parallel : (int -> (int -> Value.t) -> Value.t array) ref = ref Array.init
