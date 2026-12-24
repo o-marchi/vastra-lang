@@ -810,7 +810,7 @@ save.vas
 @(save)
 (set! model 2)
 @(save)
-@(task/all (save-both))
+@(task/one-by-one (save-both))
 
 ;;; file: a-plain-function-does-not-read-a-modules-changing-name
 (ns app (:require [scores]))
@@ -4119,7 +4119,7 @@ clicks.vas
   (str before " " @task " " @task))
 @(console/print @(inside 10))
 (let both (map #(do (set! clicks (+ clicks %)) @(console/print "each") clicks) [1 2]))
-@(console/print (str @(task/all both) " " @(task/all both)))
+@(console/print (str @(task/one-by-one both) " " @(task/one-by-one both)))
 
 ;;; run: what-a-task-is-made-with-is-worked-out-once
 made.vas
@@ -4141,7 +4141,7 @@ made.vas
 (let shown (given show 5))
 @(console/print (str @shown @shown))
 (let all (map show [1 2]))
-@(console/print (str @(task/all all) @(task/all all)))
+@(console/print (str @(task/one-by-one all) @(task/one-by-one all)))
 (let world [1 2 3])
 (fn same [xs] @(console/print "same") xs)
 (fn main []
@@ -4164,7 +4164,7 @@ again.vas
 @(console/print @(twice (bump (numbers 3))))
 @(console/print @(twice (grow 3)))
 @(console/print @(twice (task/map (same (numbers 3)) (fn [xs] (set xs 0 7)))))
-@(console/print @(twice (task/all (map bump [(numbers 3) (numbers 4)]))))
+@(console/print @(twice (task/one-by-one (map bump [(numbers 3) (numbers 4)]))))
 ;; The task holds xs until it runs, so the set makes a new vector.
 (fn after-a-set [xs] (let t (total xs)) (let ys (set xs 0 100)) (str @t " " ys))
 @(console/print @(after-a-set (numbers 3)))
@@ -4228,7 +4228,7 @@ across.vas
 (fn read [] @(slow world))
 @(console/print (str @(task/concurrent [(read) (task/map (write 0 30 0.01) (fn [u] ""))])))
 (fn each [is]
-  @(task/all
+  @(task/one-by-one
      (map (fn [i]
             (let old world)
             @(write 1 i 0.0)
@@ -6079,7 +6079,7 @@ clock.vas
 clock.vas
 ;;;; file: clock.vas
 (ns clock (:require [vastra.clock :as clock] [vastra.console :as console]))
-(let readings @(task/all (map (fn [_] clock/elapsed) (range 0 1000))))
+(let readings @(task/one-by-one (map (fn [_] clock/elapsed) (range 0 1000))))
 @(console/print (str "in order: " (= readings (sort readings))))
 @(clock/sleep 0.01)
 (let after-sleep @clock/elapsed)
@@ -6367,7 +6367,7 @@ clicks.vas
 (click)
 @(console/print (str "clicks: " clicks))
 
-;;; run: task-all-runs-tasks-one-at-a-time
+;;; run: task-one-by-one-runs-tasks-one-at-a-time
 counter.vas
 ;;;; file: counter.vas
 ; Each task reads counter after the one before has changed it.
@@ -6376,10 +6376,10 @@ counter.vas
 (fn bump [_]
   @(task/succeed unit)
   (set! counter (+ counter 1)))
-(let _ @(task/all (map bump (range 0 100000))))
+(let _ @(task/one-by-one (map bump (range 0 100000))))
 @(console/print (str "counter: " counter))
 
-;;; run: task-all-changes-names-in-order
+;;; run: task-one-by-one-changes-names-in-order
 log.vas
 ;;;; file: log.vas
 (ns log (:require [vastra.console :as console]))
@@ -6387,8 +6387,18 @@ log.vas
 (fn note [i]
   @(task/succeed unit)
   (update! log #(conj % i)))
-(let _ @(task/all (map note (range 1 1000))))
+(let _ @(task/one-by-one (map note (range 1 1000))))
 @(console/print (str "in order: " (= log (range 0 1000))))
+
+;;; repl: task-one-by-one-gives-every-result
+(let seen []) (fn note [x] @(task/succeed unit) (update! seen (fn [s] (conj s x))) x)
+@(task/one-by-one [(note (Ok 1)) (note (Err "boom")) (note (Ok 3))])
+seen
+@(task/one-by-one [])
+
+;;; repl: task-all-is-written-task-one-by-one
+(task/all [(task/succeed 1) (task/succeed 2)])
+(map task/all [[(task/succeed 1)]])
 
 ;;; repl: task-concurrent-runs-every-task-to-the-end
 (let seen ["start"]) (fn note [x] @(task/succeed unit) (update! seen (fn [s] (conj s x))))

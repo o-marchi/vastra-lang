@@ -5075,17 +5075,11 @@
     "stderr": "",
     "stdout": "count-down : (Fn number String)\n\"done\" : String\nloop-sum : (Fn integer integer integer)\n5000050000 : Int\n"
   },
-  "task-all-changes-names-in-order": {
+  "task-all-is-written-task-one-by-one": {
     "exit": 0,
-    "mode": "run",
-    "stderr": "",
-    "stdout": "in order: true\n"
-  },
-  "task-all-runs-tasks-one-at-a-time": {
-    "exit": 0,
-    "mode": "run",
-    "stderr": "",
-    "stdout": "counter: 100000\n"
+    "mode": "repl",
+    "stderr": "name error: `task/all` is written `task/one-by-one`\n  | (task/all [(task/succeed 1) (task/succeed 2)])\n  |  ^^^^^^^^\n  = it runs each task after the one before it ends\n  = task/concurrent starts them all at once, and they wait together\nname error: `task/all` is written `task/one-by-one`\n  | (map task/all [[(task/succeed 1)]])\n  |      ^^^^^^^^\n  = it runs each task after the one before it ends\n  = task/concurrent starts them all at once, and they wait together\n",
+    "stdout": "vastra> vastra> vastra> vastra> \n"
   },
   "task-concurrent-many-tasks-that-finish-at-once": {
     "exit": 0,
@@ -5098,6 +5092,24 @@
     "mode": "repl",
     "stderr": "",
     "stdout": "vastra> seen : [String]\nnote : (Fn String (Task Unit))\nvastra> [unit unit unit] : [Unit]\nvastra> [\"start\" \"a\" \"b\" \"c\"] : [String]\nvastra> [1 2 3] : [Int]\nvastra> [] : [a]\nvastra> [(Ok 1) (Err \"first\") (Err \"second\")] : [(Result Int String)]\nvastra> vastra> \n"
+  },
+  "task-one-by-one-changes-names-in-order": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "in order: true\n"
+  },
+  "task-one-by-one-gives-every-result": {
+    "exit": 0,
+    "mode": "repl",
+    "stderr": "",
+    "stdout": "vastra> seen : [?seen]\nnote : (Fn ?seen (Task ?seen))\nvastra> [(Ok 1) (Err \"boom\") (Ok 3)] : [(Result Int String)]\nvastra> [(Ok 1) (Err \"boom\") (Ok 3)] : [(Result Int String)]\nvastra> [] : [a]\nvastra> vastra> \n"
+  },
+  "task-one-by-one-runs-tasks-one-at-a-time": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "counter: 100000\n"
   },
   "task-type-errors": {
     "exit": 1,

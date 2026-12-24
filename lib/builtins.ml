@@ -147,8 +147,8 @@ let at_once t =
 let parallel : (int -> (int -> Value.t) -> Value.t array) ref = ref Array.init
 let cores = Domain.recommended_domain_count () (* 1 in JavaScript *)
 
-(* task/all, one task after another, everywhere: tasks change names. *)
-let all_tasks tasks k =
+(* task/one-by-one, one task after another, everywhere: tasks change names. *)
+let tasks_in_turn tasks k =
   let results = Array.make (Array.length tasks) Unit in
   (* A task that finishes at once is followed from here, not from inside it, so
      the stack does not grow with the number of tasks (JavaScript's is small). *)
@@ -557,9 +557,9 @@ let all =
     fn "task/and-then" (function
       | [ Task t; f ] -> Task (fun k -> t (fun v -> run_task (call f [ v ]) k))
       | _ -> wrong "task/and-then");
-    fn "task/all" (function
-      | [ Vector tasks ] -> Task (fun k -> all_tasks tasks k)
-      | _ -> wrong "task/all");
+    fn "task/one-by-one" (function
+      | [ Vector tasks ] -> Task (fun k -> tasks_in_turn tasks k)
+      | _ -> wrong "task/one-by-one");
     fn "task/concurrent" (function
       | [ Vector tasks ] -> Task (fun k -> concurrent_tasks tasks k)
       | _ -> wrong "task/concurrent");

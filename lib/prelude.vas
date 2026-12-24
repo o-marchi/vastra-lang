@@ -195,7 +195,7 @@
 (native task/map (Fn (Task a) (Fn! a b) (Task b)) :later)
 (native task/and-then (Fn (Task a) (Fn! a (Task b)) (Task b)) :later)
 ; Runs every task, one at a time, and gives their values in order.
-(native task/all (Fn [(Task a)] (Task [a])))
+(native task/one-by-one (Fn [(Task a)] (Task [a])))
 ; Starts every task, so tasks waiting for requests wait together. Each runs
 ; to the end, and it gives every task's value, in the tasks' order.
 (native task/concurrent (Fn [(Task a)] (Task [a])))

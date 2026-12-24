@@ -1683,6 +1683,13 @@ let lookup c (e : Ast.expr) name =
       | Some s ->
           if c.readers <> [] && Env.mem name c.env.changing then reads c name span;
           generic s
+      | None when name = "task/all" ->
+          Diagnostic.fail
+            (Diagnostic.make ~why:"unknown-name" Name span
+               "`task/all` is written `task/one-by-one`"
+            |> Diagnostic.note "it runs each task after the one before it ends"
+            |> Diagnostic.note
+                 "task/concurrent starts them all at once, and they wait together")
       | None when String.starts_with ~prefix:"^" name ->
           Diagnostic.fail
             (Diagnostic.make ~why:"parallel" Name span

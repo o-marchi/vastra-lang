@@ -31,14 +31,15 @@
     [(Err why::http/Error) (http/describe-error why)]))
 
 (fn requests [folder twice]
-  (let lines @(task/all [(people (str folder "users.json"))
-                         (people (str folder "wrong.json"))
-                         (people (str folder "hello.txt"))
-                         (people (str folder "missing.json"))
-                         (answer (str folder "hello.txt") "cache-control")
-                         (answer twice "x-twice")
-                         (people "http://127.0.0.1:1/users.json")
-                         (people "users.json")]))
+  (let lines @(task/one-by-one
+                [(people (str folder "users.json"))
+                 (people (str folder "wrong.json"))
+                 (people (str folder "hello.txt"))
+                 (people (str folder "missing.json"))
+                 (answer (str folder "hello.txt") "cache-control")
+                 (answer twice "x-twice")
+                 (people "http://127.0.0.1:1/users.json")
+                 (people "users.json")]))
   @(console/print (string/join "\n" lines)))
 
 (fn main [args]
