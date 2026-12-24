@@ -523,6 +523,9 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
      written so far, by the branches it did so on; and what it calls and reads
      late, as in a summary. *)
   let written = ref [] and calls = ref Never and late = ref [] in
+  (* What the tasks made there may give of the state's: a part, by its name and
+     keys, as it is when one runs. *)
+  let lent = ref [] in
   let wrote on part =
     let known = Option.value (List.assoc_opt on !written) ~default:[] in
     if not (List.mem part known) then
@@ -743,6 +746,22 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
     in
     memos := List.map after !memos
   in
+  (* Each name of the state holds what a task may have given of it. *)
+  let hold_lent () =
+    let one (x, keys, part) =
+      let rec under id = function
+        | [] -> union [ id; part ]
+        | k :: keys ->
+            let f = under (field id k) keys in
+            let put a = (get a).fields <- (k, f) :: List.remove_assoc k (get a).fields in
+            List.iter put (atoms id);
+            id
+      in
+      let v = under (holds_of x) keys in
+      memos := (x, (Value.unqualified x, v)) :: List.remove_assoc x !memos
+    in
+    List.iter one !lent
+  in
   (* What the names hold, held by what each shares it with. *)
   let hold_shared () =
     let shares (x, (_, v)) = List.iter (fun (p, why) -> hold why (path v p)) (shared x) in
@@ -819,11 +838,14 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
         st args names
     in
     let changed = changes acts s args types and copied = ref [] in
+    let waits = match typed e with Some (Con ("Task", _)) -> true | _ -> false in
     let late_in = Printf.sprintf "the call reads it after the file's `%s` may change" in
     let reads_late (p, all) parts a =
       let known = List.filter_map Fun.id parts in
       let known, calls =
-        if List.mem None parts then (known @ fst changed, snd changed) else (known, Never)
+        if List.mem None parts then
+          (known @ fst changed, if waits then Always else snd changed)
+        else (known, Never)
       in
       (* First, as it finds the parts that those of the argument are looked up in. *)
       let written = parts_written (known, calls) in
@@ -904,6 +926,10 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
     let part_of arg (from, p) =
       let whole =
         match from with
+        | (Name x | After x) when waits ->
+            let v = make ~origins:[ Some (Name x, []) ] () in
+            lent := (x, p, path v p) :: !lent;
+            Some v
         | Param i -> arg i
         | Name x when List.mem_assoc x before -> List.assoc_opt x before
         | Name x | After x -> Some (holds_of x)
@@ -959,7 +985,6 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
       let sets = List.map left sets in
       memos := sets @ List.filter (fun (x, _) -> not (List.mem_assoc x sets)) !memos
     in
-    let waits = match typed e with Some (Con ("Task", _)) -> true | _ -> false in
     let arg = List.nth_opt after in
     set ~maybe:waits arg s.sets;
     (* A function given may run any number of times, on what isn't known here. *)
@@ -1144,7 +1169,9 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
           Printf.sprintf "the file's `%s` holds it while line %d waits" x
             (line task.span.start)
         in
-        let st = if !own then checkpoint st e.span waits else st in
+        let st = checkpoint ~writes:([], Always) st e.span waits in
+        wrote !now None;
+        hold_lent ();
         walk ~tail
           (List.map (fun (p : binding) -> (p.name, Val t)) l.params @ scope)
           st l.body
@@ -1370,7 +1397,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
   and lambda ?self ?(mine = false) scope (l : lambda) =
     let try_with assumed =
       let was = (!copies, !waited, !kept, !captured) and was_now = !now in
-      let was_state = (!written, !calls, !late) in
+      let was_state = (!written, !calls, !late, !lent) in
       let was_own = !own and was_memos = !memos and was_begun = !begun in
       own := mine;
       begun := Dynarray.length heap;
@@ -1383,6 +1410,7 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
       written := [];
       calls := Never;
       late := [];
+      lent := [];
       let params =
         List.mapi
           (fun i (p : binding) ->
@@ -1422,10 +1450,11 @@ let top ~global ~state ~keys ~key ~line ~text (t : top) =
       waited := w;
       kept := k;
       captured := cap;
-      (let w, c, l = was_state in
+      (let w, c, l, given = was_state in
        written := w;
        calls := c;
-       late := l);
+       late := l;
+       lent := given);
       now := was_now;
       own := was_own;
       memos := was_memos;

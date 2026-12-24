@@ -47,6 +47,12 @@
     "stderr": "type error: `screen` is a buffer, and (frame screen 8) would copy it, as a task that can run again holds it\n --> buffer.vas:6:10\n  |\n6 |   (let t (frame screen 8))\n  |          ^^^^^^^^^^^^^^^^\n",
     "stdout": ""
   },
+  "a-buffer-kept-over-a-wait-is-refused": {
+    "exit": 1,
+    "mode": "file",
+    "stderr": "type error: `screen` is a buffer, and @(clock/sleep 0.02) would copy it, as `before` still holds it\n  --> a-buffer-kept-over-a-wait-is-refused.vas:10:3\n   |\n10 |   @(clock/sleep 0.02)\n   |   ^^^^^^^^^^^^^^^^^^^\n",
+    "stdout": ""
+  },
   "a-buffer-parameter-is-a-promise": {
     "exit": 0,
     "mode": "file",
@@ -1150,6 +1156,12 @@
     "mode": "file",
     "stderr": "name error: unknown name `widht`\n --> a-name-is-wrong-in-either-clause.vas:1:21\n  |\n1 | (platform [:native (widht 1)] [:js 1])\n  |                     ^^^^^\n",
     "stdout": ""
+  },
+  "a-name-keeps-its-value-while-a-wait-changes-the-state": {
+    "exit": 0,
+    "mode": "run",
+    "stderr": "",
+    "stdout": "[1 2 3][10 2 3]\n[10 2 3][20 2 3]\n[\"[20 2 3][30 2 3]\" \"\"]\n[\"[30 2 3]\" \"[30 5 3]\"]\n"
   },
   "a-name-no-use-fixes": {
     "exit": 0,

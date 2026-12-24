@@ -4202,6 +4202,53 @@ race.vas
 (let w [0 0])
 @(console/print (str @(f w) " " w))
 
+;;; run: a-name-keeps-its-value-while-a-wait-changes-the-state
+across.vas
+;;;; file: across.vas
+(ns across (:require [vastra.console :as console] [vastra.clock :as clock]))
+(let world [1 2 3])
+(fn write [i x seconds]
+  @(clock/sleep seconds)
+  (set! world (set world i x)))
+; A name keeps what it was given before the wait.
+(fn before []
+  (let old world)
+  @(write 0 10 0.0)
+  (str old world))
+@(console/print @(before))
+; So does one a task gives.
+(fn current [] @(clock/sleep 0.0) world)
+(fn given []
+  (let old @(current))
+  (set! world (set world 0 20))
+  (str old world))
+@(console/print @(given))
+; And a parameter, while another task runs.
+(fn slow [then] @(clock/sleep 0.03) (str then world))
+(fn read [] @(slow world))
+@(console/print (str @(task/concurrent [(read) (task/map (write 0 30 0.01) (fn [u] ""))])))
+(fn each [is]
+  @(task/all
+     (map (fn [i]
+            (let old world)
+            @(write 1 i 0.0)
+            (str old))
+       is)))
+@(console/print (str @(each [5 6])))
+
+;;; file: a-buffer-kept-over-a-wait-is-refused
+(ns frames (:require [vastra.clock :as clock]))
+(let screen (buffer (repeat 4 0)))
+(fn draw [i] (set! screen (set screen i 1)))
+(fn next []
+  @(clock/sleep 0.02)
+  (draw 0)
+  (count screen))
+(fn frame []
+  (let before screen)
+  @(clock/sleep 0.02)
+  (count before))
+
 ;;; file: a-vector-made-by-repeat-copies-a-row-it-writes
 (set (repeat 3 [0 0]) 0 1 9)
 (do
