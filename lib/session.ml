@@ -2524,6 +2524,7 @@ type problem = {
   message : string;
   start : int; (* a span of the submitted source; empty if none *)
   stop : int;
+  others : (int * int) list; (* the places underlined more quietly *)
   notes : string list;
   text : string; (* with the source line and carets *)
 }
@@ -2531,7 +2532,8 @@ type problem = {
 type part = Outcome of outcome | Problem of problem | Note of string | Output of string
 
 let refused message =
-  Problem { label = ""; message; start = 0; stop = 0; notes = []; text = message }
+  Problem
+    { label = ""; message; start = 0; stop = 0; others = []; notes = []; text = message }
 
 (* What the REPL asks for again by itself, watched or shown last, only reads. *)
 let not_asked =
@@ -2547,6 +2549,7 @@ let problem source (d : Diagnostic.t) =
       message = d.message;
       start = (if here then d.span.start else 0);
       stop = (if here then d.span.stop else 0);
+      others = List.map (fun ((at : Reader.span), _) -> (at.start, at.stop)) d.marks;
       notes = d.notes @ Diagnostic.tried d source;
       text = Diagnostic.render ~on_screen:true d source "repl";
     }
@@ -2624,7 +2627,7 @@ let decode text =
         | "problem" ->
             read "%S %S %d %d %S %S" (fun label message start stop notes text ->
                 let notes = if notes = "" then [] else String.split_on_char '\n' notes in
-                Problem { label; message; start; stop; notes; text })
+                Problem { label; message; start; stop; others = []; notes; text })
         | "note" -> read "%S" (fun t -> Note t)
         | _ -> read "%S" (fun t -> Output t))
   in

@@ -245,7 +245,7 @@ let checked = ref ("", []) (* the input last checked, and what it gave *)
 let edited_at = ref 0.
 let quiet_for t = Unix.gettimeofday () -. !edited_at >= t
 let problem_of = List.find_map (function Session.Problem p -> Some p | _ -> None)
-let wavy (st : Look.style) = { st with wavy = Some (Theme.error ()) }
+let wavy colour (st : Look.style) = { st with wavy = Some colour }
 
 (* Errors wait for a longer pause than types. *)
 let shown_problem () =
@@ -278,7 +278,11 @@ let marks () =
   (match if bracket i then Syntax.matching t cls i else None with
   | Some j -> [ (i, i + 1, lit); (j, j + 1, lit) ]
   | None -> [])
-  @ (match shown_problem () with Some p when p.start < p.stop -> [ (p.start, p.stop, wavy) ] | _ -> [])
+  @ (match shown_problem () with
+    | Some p when p.start < p.stop ->
+        List.map (fun (a, b) -> (a, b, wavy (Theme.muted ()))) p.others
+        @ [ (p.start, p.stop, wavy (Theme.error ())) ]
+    | _ -> [])
   @
   match Term.find t history.typed with
   | Some k when history.at >= 0 && history.typed <> "" -> [ (k, k + String.length history.typed, deep) ]
