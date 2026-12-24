@@ -3863,6 +3863,12 @@ state.vas
   (let t (if true (set m :x 1) m))
   {:m m :t t})
 
+;;; file: a-definition-that-changes-the-state-runs-though-nothing-uses-its-name
+(let score 1)
+(fn hit [] (set! score 5) 9)
+(let points (hit))
+score
+
 ;;; file: a-map-held-elsewhere-is-copied-when-a-key-is-set-to-what-it-holds
 (let before {:log [1] :best 2})
 (let game {:log [3] :best 4})

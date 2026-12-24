@@ -266,8 +266,10 @@ let needed ?(roots = []) entries =
       | Expr e when shown -> List.iter visit (references e)
       | On { handler = e; _ } -> List.iter visit (references e)
       | View { place; draw; _ } -> List.iter visit (references place @ references draw)
-      (* A definition that runs a task runs, even if nothing uses its name. *)
+      (* A definition that runs a task or changes the state runs, even if nothing
+         uses its name. *)
       | Def { name; value = { kind = Run _; _ }; _ } -> visit name.name
+      | Def { name; value; _ } when Ast.acts value -> visit name.name
       | _ -> ())
     entries;
   List.iter visit roots;

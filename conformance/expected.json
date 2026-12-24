@@ -203,6 +203,12 @@
     "stderr": "type error: `Reset`'s handler sends `Reset`, and would never stop\n --> a-cycle-through-a-function.vas:3:1\n  |\n3 | (on Reset (again))\n  | ^^^^^^^^^^^^^^^^^^\n  = a handler that waits first, with an @, is a retry, and is fine\n",
     "stdout": ""
   },
+  "a-definition-that-changes-the-state-runs-though-nothing-uses-its-name": {
+    "exit": 0,
+    "mode": "file",
+    "stderr": "",
+    "stdout": "score : Int\nhit : (Fn! number)\npoints : Int\n5 : Int\n"
+  },
   "a-desktop-window-shows-a-page": {
     "exit": 0,
     "mode": "file",
